@@ -41,10 +41,12 @@ import {
   buildOfficialRecordForDragonflyProfile,
   findDragonflyComparisonsForSpecies,
   findDragonflyProfile,
+  findHkbihProfile,
   findOfficialSpeciesForCurated,
   getEcologicalRelationsForInsect,
-  loadAllOfficialAnimalia,
+  loadAllOfficialBiodiversity,
   loadDragonflyGuide,
+  loadHkbihProfiles,
 } from '../../services/officialChecklist';
 import {
   getTagsForSpecies,
@@ -59,6 +61,8 @@ import type {
   EcoSpot,
   EcologyJumpRequest,
   GbifHKStats,
+  HkbihCompactProfile,
+  HkbihProfilesBundle,
   HostCategory,
   HostRelationRecord,
   INatObservationRecord,
@@ -176,6 +180,14 @@ export function SpeciesDetailModal({
     DragonflyVsComparison[]
   >([]);
 
+  // HKBIH (bih.gov.hk) official structured species profile (for all 15 groups)
+  const [hkbihBundle, setHkbihBundle] = useState<HkbihProfilesBundle | null>(
+    null
+  );
+  const [hkbihProfile, setHkbihProfile] = useState<HkbihCompactProfile | null>(
+    null
+  );
+
   const activeOfficial = officialSpecies ?? autoOfficial;
 
   const primaryTitle =
@@ -223,7 +235,7 @@ export function SpeciesDetailModal({
     if (!allAnimalia) {
       setLoadingSiblings(true);
       try {
-        const list = await loadAllOfficialAnimalia();
+        const list = await loadAllOfficialBiodiversity();
         setAllAnimalia(list);
       } catch {
         setAllAnimalia([]);
@@ -438,7 +450,9 @@ export function SpeciesDetailModal({
     if (!onSelectOfficialSpecies) return;
     try {
       const [all, guide] = await Promise.all([
-        loadAllOfficialAnimalia().catch(() => [] as OfficialChecklistSpecies[]),
+        loadAllOfficialBiodiversity().catch(
+          () => [] as OfficialChecklistSpecies[]
+        ),
         dragonflyBundle
           ? Promise.resolve(dragonflyBundle)
           : loadDragonflyGuide().catch(() => null),
@@ -544,12 +558,40 @@ export function SpeciesDetailModal({
   const photoSummary = useMemo(
     () =>
       getSpeciesPhotoSummary(photoProgressMap, scientificName, {
+        kingdom: activeOfficial?.kingdom,
         order: activeOfficial?.order,
         className: activeOfficial?.className,
         taxonGroup: species?.taxonGroup,
+        hkbihGroupId: activeOfficial?.hkbihGroupId,
       }),
     [photoProgressMap, scientificName, activeOfficial, species]
   );
+
+  // Resolve official HKBIH species profile (lazy-decrypted & cached)
+  useEffect(() => {
+    if (!scientificName) {
+      setHkbihProfile(null);
+      return;
+    }
+    let cancelled = false;
+    loadHkbihProfiles()
+      .then((bundle) => {
+        if (cancelled) return;
+        setHkbihBundle(bundle);
+        const found = findHkbihProfile(
+          bundle,
+          scientificName,
+          activeOfficial?.hkbihSpeciesId
+        );
+        setHkbihProfile(found);
+      })
+      .catch(() => {
+        if (!cancelled) setHkbihProfile(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scientificName, activeOfficial?.hkbihSpeciesId]);
 
   function handleCustomTagSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -584,7 +626,9 @@ export function SpeciesDetailModal({
                     ? activeOfficial.isPart2Fallback
                       ? `AFCD 昆蟲名錄第二版 Part II P.${activeOfficial.pdfPage}`
                       : `AFCD 昆蟲名錄第二版 P.${activeOfficial.pdfPage}`
-                    : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
+                    : activeOfficial.sourceKind === 'hkbih'
+                      ? `HKBIH 官方資料庫 · ${activeOfficial.hkbihGroupZh || activeOfficial.kingdomZh || ''}`
+                      : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
                 </span>
               )}
               {activeOfficial?.zhNameSource && (
@@ -1056,6 +1100,225 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
+            </section>
+          )}
+
+          {/* HKBIH (bih.gov.hk) Official Structured Species Profile */}
+          {hkbihProfile && (
+            <section
+              aria-label="香港生物多樣性資訊站官方檔案"
+              className="rounded-xl border border-teal-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div>
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <ShieldCheck className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                    香港生物多樣性資訊站（HKBIH）官方檔案
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    類群：{hkbihProfile.gz}
+                    {hkbihProfile.sg ? ` · ${hkbihProfile.sg}` : ''}
+                    {hkbihProfile.pt ? ` · ${hkbihProfile.pt}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <a
+                    href={hkbihProfile.u}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-teal-500/40 bg-teal-500/10 px-2.5 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
+                  >
+                    前往 HKBIH 原頁 <ExternalLink className="h-3 w-3" />
+                  </a>
+                  {hkbihProfile.du && (
+                    <a
+                      href={hkbihProfile.du}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+                    >
+                      香港植物標本室 <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* Legal Protection, Origin & Conservation Status Badges */}
+              {(hkbihProfile.c170 ||
+                hkbihProfile.c586 ||
+                hkbihProfile.c96 ||
+                hkbihProfile.nat ||
+                hkbihProfile.end ||
+                hkbihProfile.inv ||
+                hkbihProfile.iucn ||
+                hkbihProfile.hkr ||
+                hkbihProfile.fel ||
+                hkbihProfile.cvr ||
+                hkbihProfile.rpp ||
+                hkbihProfile.cpr ||
+                hkbihProfile.cit) && (
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {hkbihProfile.c170 && (
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                      香港法例第 170 章保護
+                    </span>
+                  )}
+                  {hkbihProfile.c586 && (
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                      香港法例第 586 章保護
+                    </span>
+                  )}
+                  {hkbihProfile.c96 && (
+                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                      香港法例第 96 章保護
+                    </span>
+                  )}
+                  {hkbihProfile.nat && (
+                    <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 font-medium text-[var(--text-primary)]">
+                      {hkbihProfile.nat}
+                    </span>
+                  )}
+                  {hkbihProfile.end && (
+                    <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                      {hkbihProfile.end}
+                    </span>
+                  )}
+                  {hkbihProfile.inv && (
+                    <span className="rounded-md bg-red-500/15 px-2 py-0.5 font-semibold text-red-700 dark:text-red-300">
+                      {hkbihProfile.inv}
+                    </span>
+                  )}
+                  {hkbihProfile.iucn && (
+                    <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent-primary)]">
+                      IUCN：{hkbihProfile.iucn}
+                    </span>
+                  )}
+                  {hkbihProfile.hkr && (
+                    <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 text-[var(--text-secondary)]">
+                      香港紅皮書：{hkbihProfile.hkr}
+                    </span>
+                  )}
+                  {hkbihProfile.fel && (
+                    <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 text-[var(--text-secondary)]">
+                      Fellowes (2002)：{hkbihProfile.fel}
+                    </span>
+                  )}
+                  {hkbihProfile.cvr && (
+                    <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 text-[var(--text-secondary)]">
+                      中國脊椎動物紅皮書：{hkbihProfile.cvr}
+                    </span>
+                  )}
+                  {hkbihProfile.rpp && (
+                    <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+                      香港珍稀瀕危植物：{hkbihProfile.rpp}
+                    </span>
+                  )}
+                  {hkbihProfile.cpr && (
+                    <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 text-[var(--text-secondary)]">
+                      中國植物紅皮書：{hkbihProfile.cpr}
+                    </span>
+                  )}
+                  {hkbihProfile.cit && (
+                    <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 text-[var(--text-secondary)]">
+                      CITES：{hkbihProfile.cit}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Plant Flowering & Fruiting Periods */}
+              {(hkbihProfile.fl || hkbihProfile.fr) && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {hkbihProfile.fl && (
+                    <div className="rounded-lg bg-[var(--bg-elevated)] p-2.5 text-xs">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                        開花期
+                      </span>
+                      <p className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                        {hkbihProfile.fl}
+                      </p>
+                    </div>
+                  )}
+                  {hkbihProfile.fr && (
+                    <div className="rounded-lg bg-[var(--bg-elevated)] p-2.5 text-xs">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                        結果期
+                      </span>
+                      <p className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                        {hkbihProfile.fr}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Official Description, Habitat & Distribution */}
+              {(hkbihProfile.dt || hkbihProfile.de) && (
+                <div className="rounded-lg bg-[var(--bg-elevated)] p-3 text-xs leading-relaxed text-[var(--text-primary)]">
+                  <p className="mb-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                    官方形態與生態描述
+                  </p>
+                  <p className="whitespace-pre-line">
+                    {hkbihProfile.dt || hkbihProfile.de}
+                  </p>
+                </div>
+              )}
+
+              {(hkbihProfile.ht || hkbihProfile.ld || hkbihProfile.gd) && (
+                <dl className="grid grid-cols-1 gap-2 rounded-lg bg-[var(--bg-elevated)] p-3 text-xs sm:grid-cols-2">
+                  {hkbihProfile.ht && (
+                    <div>
+                      <dt className="text-[11px] font-semibold text-[var(--text-muted)]">
+                        典型生境
+                      </dt>
+                      <dd className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                        {hkbihProfile.ht}
+                      </dd>
+                    </div>
+                  )}
+                  {hkbihProfile.ld && (
+                    <div>
+                      <dt className="text-[11px] font-semibold text-[var(--text-muted)]">
+                        香港本地分佈
+                      </dt>
+                      <dd className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                        {hkbihProfile.ld}
+                      </dd>
+                    </div>
+                  )}
+                  {hkbihProfile.gd && (
+                    <div className="sm:col-span-2">
+                      <dt className="text-[11px] font-semibold text-[var(--text-muted)]">
+                        全球分佈
+                      </dt>
+                      <dd className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                        {hkbihProfile.gd}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+
+              {(hkbihProfile.az || hkbihProfile.syn || hkbihProfile.rm) && (
+                <div className="space-y-1 text-[11px] text-[var(--text-secondary)]">
+                  {hkbihProfile.az && <p>別名：{hkbihProfile.az}</p>}
+                  {hkbihProfile.syn && (
+                    <p>
+                      異名：
+                      <span className="font-mono-sci italic">
+                        {hkbihProfile.syn}
+                      </span>
+                    </p>
+                  )}
+                  {hkbihProfile.rm && <p>備註：{hkbihProfile.rm}</p>}
+                </div>
+              )}
+
+              <p className="border-t border-[var(--border-subtle)] pt-2 text-[10px] text-[var(--text-muted)]">
+                資料來源：{hkbihBundle?.copyright || '漁農自然護理署 香港生物多樣性資訊站（HKBIH · bih.gov.hk）'}
+                {hkbihProfile.dp ? ` · 資料提供者：${hkbihProfile.dp}` : ''}
+                {hkbihProfile.do ? ` · 資料擁有人：${hkbihProfile.do}` : ''}
+              </p>
             </section>
           )}
 

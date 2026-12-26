@@ -190,7 +190,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.6.0 Default Guide Landing, Suborder/Subfamily Filters, Species Tags, Order Photo Progress & Spot Months', () => {
+describe('HK BioAtlas v2.7.0 Multi-Kingdom HKBIH Integration, Suborder/Subfamily Filters, Tags & Photo Progress', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -439,6 +439,114 @@ describe('HK BioAtlas v2.6.0 Default Guide Landing, Suborder/Subfamily Filters, 
         salt,
         5000
       ),
+      'vault-hkbih-species.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-26T13:20:00.000Z',
+          sourceTitle: '漁農自然護理署 香港生物多樣性資訊站（HKBIH）',
+          sourceSiteUrl: 'https://bih.gov.hk/tc/species-database/index.html',
+          totalHkbihSpecies: 2,
+          matchedExistingCount: 0,
+          addedSpeciesCount: 2,
+          kingdomAddedCounts: { Animalia: 1, Plantae: 1, Algae: 0, Fungi: 0 },
+          groupStats: [],
+          species: [
+            [
+              'hkbih-9001',
+              'Araneus samplei',
+              'Author, 1969',
+              '示例園蛛',
+              'Sample Orb-weaver',
+              'Animalia',
+              '動物界',
+              'Arthropoda',
+              '節肢動物門',
+              'Arachnida',
+              '蛛形綱',
+              'Araneae',
+              '蜘蛛目',
+              'Araneidae',
+              '園蛛科',
+              'Araneus',
+              '園蛛屬',
+              9001,
+              17,
+              '蜘蛛',
+              '',
+              '',
+              '原生',
+              0,
+            ],
+            [
+              'hkbih-9002',
+              'Flora samplei',
+              'L.',
+              '示例山花',
+              'Sample Wildflower',
+              'Plantae',
+              '植物界',
+              'Tracheophyta',
+              '維管植物門',
+              'Magnoliopsida',
+              '雙子葉植物',
+              'Angiosperms (dicotyledons)',
+              '被子植物 (雙子葉植物)',
+              'Acanthaceae',
+              '爵床科',
+              'Flora',
+              '示例花屬',
+              9002,
+              8,
+              '植物',
+              '',
+              '被子植物 (雙子葉植物)',
+              '原生',
+              1,
+            ],
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-hkbih-profiles.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-26T13:20:00.000Z',
+          sourceTitle: '漁農自然護理署 香港生物多樣性資訊站（HKBIH）',
+          sourceSiteUrl: 'https://bih.gov.hk/tc/species-database/index.html',
+          copyright: '© 香港特別行政區政府 漁農自然護理署（HKBIH · bih.gov.hk）',
+          totalProfiles: 2,
+          byId: {
+            '9001': {
+              id: 9001,
+              u: 'https://bih.gov.hk/tc/species-database/species-information/index.html?id=9001',
+              g: 17,
+              gz: '蜘蛛',
+              dt: '示例蜘蛛形態描述：腹部綠色呈菱形。',
+              dp: '示例研究員',
+            },
+            '9002': {
+              id: 9002,
+              u: 'https://bih.gov.hk/tc/species-database/species-information/index.html?id=9002',
+              g: 8,
+              gz: '植物',
+              pt: '被子植物 (雙子葉植物)',
+              nat: '原生',
+              c96: 1,
+              fl: '4月、5月、6月',
+              fr: '7月、8月',
+              dt: '示例原生受保護植物描述。',
+              dp: '香港植物標本室',
+            },
+          },
+          bySci: {
+            'araneus samplei': 9001,
+            'flora samplei': 9002,
+          },
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -475,9 +583,9 @@ describe('HK BioAtlas v2.6.0 Default Guide Landing, Suborder/Subfamily Filters, 
     );
   });
 
-  it('starts in Simple Mode (v2.6.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.7.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.6.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.7.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -549,11 +657,29 @@ describe('HK BioAtlas v2.6.0 Default Guide Landing, Suborder/Subfamily Filters, 
       const navBtns = within(nav).getAllByRole('button');
       expect(navBtns[0]).toHaveTextContent('物種名錄與圖鑑');
       expect(screen.getByRole('button', { name: '寄主生態與文獻' })).toBeInTheDocument();
-      // Automatically landed on Species Guide & Checklist without extra click
-      expect(screen.getByText(/全部動物界 \(10,996\)/)).toBeInTheDocument();
+      // Automatically landed on Multi-Kingdom Species Guide & Checklist without extra click
+      expect(screen.getByRole('group', { name: '生物界別切換' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /植物界 \(1\)/ })).toBeInTheDocument();
     });
     // Passphrase was never persisted into saved notes
     expect(screen.queryByText(TEST_PASSPHRASE)).not.toBeInTheDocument();
+
+    // 2b) Switch to Plantae kingdom -> open HKBIH plant -> verify HKBIH official profile & Plant photo checklist
+    fireEvent.click(screen.getByRole('button', { name: /植物界 \(1\)/ }));
+    const plantCard = await screen.findByText('示例山花');
+    fireEvent.click(plantCard);
+    await waitFor(() => {
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByLabelText('香港生物多樣性資訊站官方檔案')).toBeInTheDocument();
+      expect(within(dialog).getByText('香港法例第 96 章保護')).toBeInTheDocument();
+      expect(within(dialog).getByText('4月、5月、6月')).toBeInTheDocument();
+      expect(within(dialog).getByText('示例原生受保護植物描述。')).toBeInTheDocument();
+      expect(within(dialog).getByText(/植物界 Plantae 專屬拍攝清單/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+
+    // Switch back to Animalia kingdom before taxonomy filter tests
+    fireEvent.click(screen.getByRole('button', { name: /動物界/ }));
 
     // 3) Expand collapsible Advanced Filters -> test Suborder, Subfamily & Genus cascading filters
     fireEvent.click(screen.getByRole('button', { name: /進階篩選/ }));
@@ -651,7 +777,7 @@ describe('HK BioAtlas v2.6.0 Default Guide Landing, Suborder/Subfamily Filters, 
     // Verify a dragonfly with NO similar species & NO VS comparison hides similar-species block entirely
     fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
     await waitFor(() => {
-      expect(screen.getByText(/全部動物界 \(10,996\)/)).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: '生物界別切換' })).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: /進階篩選/ }));
     await waitFor(() => {

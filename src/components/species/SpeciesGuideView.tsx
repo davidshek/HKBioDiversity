@@ -32,8 +32,11 @@ import {
 } from '../../data/searchAndFilter';
 import {
   findDragonflyProfile,
+  findHkbihProfile,
   loadChordataChecklist,
   loadDragonflyGuide,
+  loadHkbihAddedSpecies,
+  loadHkbihProfiles,
   loadInsectsChecklist,
   loadTaxonomyIndex,
 } from '../../services/officialChecklist';
@@ -48,9 +51,11 @@ import {
 } from '../../services/speciesPhotoProgressStorage';
 import type {
   ActivityPeriod,
+  BioKingdom,
   DragonflyGuideBundle,
   EcoSpot,
   HabitatType,
+  HkbihProfilesBundle,
   IUCNStatus,
   OfficialChecklistSpecies,
   Species,
@@ -107,7 +112,7 @@ export function SpeciesGuideView({
     DEFAULT_SPECIES_FILTER
   );
 
-  // Official AFCD Taxonomic Backbone state
+  // Official AFCD + HKBIH Multi-Kingdom Taxonomic Backbone state
   const [taxIndex, setTaxIndex] = useState<TaxonomyIndex | null>(null);
   const [chordataList, setChordataList] = useState<OfficialChecklistSpecies[]>(
     []
@@ -115,9 +120,17 @@ export function SpeciesGuideView({
   const [insectsList, setInsectsList] = useState<OfficialChecklistSpecies[]>(
     []
   );
+  const [hkbihAddedList, setHkbihAddedList] = useState<
+    OfficialChecklistSpecies[]
+  >([]);
+  const [hkbihProfiles, setHkbihProfiles] =
+    useState<HkbihProfilesBundle | null>(null);
   const [loadingOfficial, setLoadingOfficial] = useState(true);
   const [officialError, setOfficialError] = useState<string | null>(null);
 
+  const [selectedKingdom, setSelectedKingdom] = useState<'all' | BioKingdom>(
+    'all'
+  );
   const [selectedPhylum, setSelectedPhylum] = useState<string>('all');
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [selectedOrder, setSelectedOrder] = useState<string>('all');
@@ -132,6 +145,8 @@ export function SpeciesGuideView({
   const [onlyWithZh, setOnlyWithZh] = useState(false);
   const [onlyCuratedLinked, setOnlyCuratedLinked] = useState(false);
   const [onlyWithDragonflyGuide, setOnlyWithDragonflyGuide] = useState(false);
+  const [onlyWithHkbih, setOnlyWithHkbih] = useState(false);
+  const [onlyHkbihProtected, setOnlyHkbihProtected] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -143,6 +158,7 @@ export function SpeciesGuideView({
   useEffect(() => {
     if (!taxonomyJump) return;
     setMode('official');
+    setSelectedKingdom('all');
     setSelectedPhylum(taxonomyJump.phylum || 'all');
     setSelectedClass(taxonomyJump.className || 'all');
     setSelectedOrder(taxonomyJump.order || 'all');
@@ -156,6 +172,8 @@ export function SpeciesGuideView({
     setOnlyWithZh(false);
     setOnlyCuratedLinked(false);
     setOnlyWithDragonflyGuide(false);
+    setOnlyWithHkbih(false);
+    setOnlyHkbihProtected(false);
     setShowAdvancedFilters(true);
     setPage(1);
     onConsumeTaxonomyJump?.();
@@ -175,13 +193,15 @@ export function SpeciesGuideView({
       loadTaxonomyIndex(),
       loadChordataChecklist(),
       loadInsectsChecklist(),
+      loadHkbihAddedSpecies().catch(() => [] as OfficialChecklistSpecies[]),
       loadDragonflyGuide().catch(() => null),
     ])
-      .then(([idx, chordates, insects, dfGuide]) => {
+      .then(([idx, chordates, insects, hkbihAdded, dfGuide]) => {
         if (cancelled) return;
         setTaxIndex(idx);
         setChordataList(chordates);
         setInsectsList(insects);
+        setHkbihAddedList(hkbihAdded);
         setDragonflyGuide(dfGuide);
       })
       .catch((err) => {
@@ -195,42 +215,129 @@ export function SpeciesGuideView({
         if (!cancelled) setLoadingOfficial(false);
       });
 
+    // Background-load HKBIH detailed profiles for badges & legal filter without delaying list paint
+    loadHkbihProfiles()
+      .then((bundle) => {
+        if (!cancelled) setHkbihProfiles(bundle);
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Cascading taxonomic options derived directly from AFCD official taxonomyTree
-  const availableClasses = useMemo(() => {
-    if (!taxIndex) return [];
-    const phyla =
-      selectedPhylum === 'all'
-        ? taxIndex.taxonomyTree
-        : taxIndex.taxonomyTree.filter((p) => p.name === selectedPhylum);
-    return phyla.flatMap((p) =>
-      p.classes.map((c) => ({ ...c, phylumName: p.name }))
+  // Combined official multi-kingdom biodiversity list (AFCD Animalia + HKBIH multi-kingdom additions)
+  const allOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(
+    () => [
+      ...chordataList.map((c) => ({
+        ...c,
+        kingdom: 'Animalia' as BioKingdom,
+        kingdomZh: '動物界',
+      })),
+      ...insectsList.map((i) => ({
+        ...i,
+        kingdom: 'Animalia' as BioKingdom,
+        kingdomZh: '動物界',
+      })),
+      ...hkbihAddedList,
+    ],
+    [chordataList, insectsList, hkbihAddedList]
+  );
+
+  const kingdomCounts = useMemo(() => {
+    const counts: Record<'all' | BioKingdom, number> = {
+      all: allOfficialSpecies.length,
+      Animalia: 0,
+      Plantae: 0,
+      Algae: 0,
+      Fungi: 0,
+    };
+    for (const item of allOfficialSpecies) {
+      const k = (item.kingdom || 'Animalia') as BioKingdom;
+      counts[k] = (counts[k] || 0) + 1;
+    }
+    return counts;
+  }, [allOfficialSpecies]);
+
+  const kingdomScopedSpecies = useMemo(() => {
+    if (selectedKingdom === 'all') return allOfficialSpecies;
+    return allOfficialSpecies.filter(
+      (item) => (item.kingdom || 'Animalia') === selectedKingdom
     );
-  }, [taxIndex, selectedPhylum]);
+  }, [allOfficialSpecies, selectedKingdom]);
+
+  const availablePhyla = useMemo(() => {
+    const map = new Map<string, { name: string; zh: string; count: number }>();
+    for (const item of kingdomScopedSpecies) {
+      if (!item.phylum) continue;
+      const existing = map.get(item.phylum);
+      if (existing) {
+        existing.count++;
+        if (!existing.zh && item.phylumZh) existing.zh = item.phylumZh;
+      } else {
+        map.set(item.phylum, {
+          name: item.phylum,
+          zh: item.phylumZh || item.phylum,
+          count: 1,
+        });
+      }
+    }
+    return [...map.values()].sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+    );
+  }, [kingdomScopedSpecies]);
+
+  const availableClasses = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; zh: string; phylumName: string; count: number }
+    >();
+    for (const item of kingdomScopedSpecies) {
+      if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
+      if (!item.className) continue;
+      const existing = map.get(item.className);
+      if (existing) {
+        existing.count++;
+        if (!existing.zh && item.classZh) existing.zh = item.classZh;
+      } else {
+        map.set(item.className, {
+          name: item.className,
+          zh: item.classZh || item.className,
+          phylumName: item.phylum,
+          count: 1,
+        });
+      }
+    }
+    return [...map.values()].sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+    );
+  }, [kingdomScopedSpecies, selectedPhylum]);
 
   const availableOrders = useMemo(() => {
-    const classes =
-      selectedClass === 'all'
-        ? availableClasses
-        : availableClasses.filter((c) => c.name === selectedClass);
-    return classes
-      .flatMap((c) => c.orders)
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [availableClasses, selectedClass]);
-
-  // Combined official Animalia list
-  const allOfficialSpecies = useMemo(
-    () => [...chordataList, ...insectsList],
-    [chordataList, insectsList]
-  );
+    const map = new Map<string, { name: string; zh: string; count: number }>();
+    for (const item of kingdomScopedSpecies) {
+      if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
+      if (selectedClass !== 'all' && item.className !== selectedClass) continue;
+      if (!item.order) continue;
+      const existing = map.get(item.order);
+      if (existing) {
+        existing.count++;
+        if (!existing.zh && item.orderZh) existing.zh = item.orderZh;
+      } else {
+        map.set(item.order, {
+          name: item.order,
+          zh: item.orderZh || '',
+          count: 1,
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [kingdomScopedSpecies, selectedPhylum, selectedClass]);
 
   const availableSuborders = useMemo(() => {
     const map = new Map<string, { name: string; zh: string; count: number }>();
-    for (const item of allOfficialSpecies) {
+    for (const item of kingdomScopedSpecies) {
       if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
       if (selectedClass !== 'all' && item.className !== selectedClass) continue;
       if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
@@ -245,41 +352,35 @@ export function SpeciesGuideView({
       }
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [allOfficialSpecies, selectedPhylum, selectedClass, selectedOrder]);
+  }, [kingdomScopedSpecies, selectedPhylum, selectedClass, selectedOrder]);
 
   const availableFamilies = useMemo(() => {
-    if (selectedSuborder !== 'all') {
-      const map = new Map<string, { name: string; zh: string; count: number }>();
-      for (const item of allOfficialSpecies) {
-        if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
-        if (selectedClass !== 'all' && item.className !== selectedClass) continue;
-        if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
-        if ((item.suborder?.trim() || '') !== selectedSuborder) continue;
-        if (!item.family) continue;
-        const existing = map.get(item.family);
-        if (existing) {
-          existing.count++;
-          if (!existing.zh && item.familyZh) existing.zh = item.familyZh;
-        } else {
-          map.set(item.family, {
-            name: item.family,
-            zh: item.familyZh || '',
-            count: 1,
-          });
-        }
+    const map = new Map<string, { name: string; zh: string; count: number }>();
+    for (const item of kingdomScopedSpecies) {
+      if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
+      if (selectedClass !== 'all' && item.className !== selectedClass) continue;
+      if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
+      if (
+        selectedSuborder !== 'all' &&
+        (item.suborder?.trim() || '') !== selectedSuborder
+      )
+        continue;
+      if (!item.family) continue;
+      const existing = map.get(item.family);
+      if (existing) {
+        existing.count++;
+        if (!existing.zh && item.familyZh) existing.zh = item.familyZh;
+      } else {
+        map.set(item.family, {
+          name: item.family,
+          zh: item.familyZh || '',
+          count: 1,
+        });
       }
-      return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
     }
-    const orders =
-      selectedOrder === 'all'
-        ? availableOrders
-        : availableOrders.filter((o) => o.name === selectedOrder);
-    return orders
-      .flatMap((o) => o.families)
-      .sort((a, b) => a.name.localeCompare(b.name));
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [
-    allOfficialSpecies,
-    availableOrders,
+    kingdomScopedSpecies,
     selectedPhylum,
     selectedClass,
     selectedOrder,
@@ -294,7 +395,7 @@ export function SpeciesGuideView({
   const availableSubfamilies = useMemo(() => {
     if (!isSubfamilyFilterEnabled) return [];
     const map = new Map<string, { name: string; zh: string; count: number }>();
-    for (const item of allOfficialSpecies) {
+    for (const item of kingdomScopedSpecies) {
       if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
       if (selectedClass !== 'all' && item.className !== selectedClass) continue;
       if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
@@ -316,7 +417,7 @@ export function SpeciesGuideView({
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [
-    allOfficialSpecies,
+    kingdomScopedSpecies,
     isSubfamilyFilterEnabled,
     selectedPhylum,
     selectedClass,
@@ -325,17 +426,20 @@ export function SpeciesGuideView({
     selectedFamily,
   ]);
 
-  // Genus filter activates once an Order, Suborder, Family or Subfamily is chosen
+  // Genus filter activates once an Order, Suborder, Family or Subfamily is chosen (or within Plantae/Algae/Fungi)
   const isGenusFilterEnabled =
     selectedOrder !== 'all' ||
     selectedSuborder !== 'all' ||
     selectedFamily !== 'all' ||
-    selectedSubfamily !== 'all';
+    selectedSubfamily !== 'all' ||
+    selectedKingdom === 'Plantae' ||
+    selectedKingdom === 'Algae' ||
+    selectedKingdom === 'Fungi';
 
   const availableGenera = useMemo(() => {
     if (!isGenusFilterEnabled) return [];
     const map = new Map<string, { name: string; zh: string; count: number }>();
-    for (const item of allOfficialSpecies) {
+    for (const item of kingdomScopedSpecies) {
       if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
       if (selectedClass !== 'all' && item.className !== selectedClass) continue;
       if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
@@ -362,7 +466,7 @@ export function SpeciesGuideView({
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [
-    allOfficialSpecies,
+    kingdomScopedSpecies,
     isGenusFilterEnabled,
     selectedPhylum,
     selectedClass,
@@ -379,7 +483,7 @@ export function SpeciesGuideView({
 
   const filteredOfficial = useMemo(() => {
     const q = officialQuery.trim().toLowerCase();
-    return allOfficialSpecies.filter((item) => {
+    return kingdomScopedSpecies.filter((item) => {
       if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum)
         return false;
       if (selectedClass !== 'all' && item.className !== selectedClass)
@@ -412,7 +516,12 @@ export function SpeciesGuideView({
         const summary = getSpeciesPhotoSummary(
           photoProgressMap,
           item.scientificName,
-          { order: item.order, className: item.className }
+          {
+            kingdom: item.kingdom,
+            order: item.order,
+            className: item.className,
+            hkbihGroupId: item.hkbihGroupId,
+          }
         );
         if (selectedPhotoStatus === 'started' && summary.completed === 0)
           return false;
@@ -430,16 +539,40 @@ export function SpeciesGuideView({
           return false;
         }
       }
+      if (onlyWithHkbih) {
+        const hasHkbih =
+          item.sourceKind === 'hkbih' ||
+          (hkbihProfiles != null &&
+            findHkbihProfile(
+              hkbihProfiles,
+              item.scientificName,
+              item.hkbihSpeciesId
+            ) !== null);
+        if (!hasHkbih) return false;
+      }
+      if (onlyHkbihProtected) {
+        const prof = hkbihProfiles
+          ? findHkbihProfile(
+              hkbihProfiles,
+              item.scientificName,
+              item.hkbihSpeciesId
+            )
+          : null;
+        const isProtected =
+          item.hkbihHasCap ||
+          Boolean(prof?.c170 || prof?.c586 || prof?.c96);
+        if (!isProtected) return false;
+      }
 
       if (q) {
         const tags = getTagsForSpecies(speciesTagsMap, item.scientificName);
-        const hay = `${item.scientificName} ${item.zhName} ${item.enName} ${item.order} ${item.orderZh} ${item.suborder || ''} ${item.suborderZh || ''} ${item.superfamily || ''} ${item.superfamilyZh || ''} ${item.family} ${item.familyZh} ${item.subfamily || ''} ${item.subfamilyZh || ''} ${item.genus} ${item.genusZh} ${item.authority || ''} ${tags.join(' ')}`.toLowerCase();
+        const hay = `${item.scientificName} ${item.zhName} ${item.enName} ${item.kingdomZh || ''} ${item.hkbihGroupZh || ''} ${item.plantTypeZh || ''} ${item.order} ${item.orderZh} ${item.suborder || ''} ${item.suborderZh || ''} ${item.superfamily || ''} ${item.superfamilyZh || ''} ${item.family} ${item.familyZh} ${item.subfamily || ''} ${item.subfamilyZh || ''} ${item.genus} ${item.genusZh} ${item.authority || ''} ${tags.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [
-    allOfficialSpecies,
+    kingdomScopedSpecies,
     selectedPhylum,
     selectedClass,
     selectedOrder,
@@ -454,7 +587,10 @@ export function SpeciesGuideView({
     onlyWithZh,
     onlyCuratedLinked,
     onlyWithDragonflyGuide,
+    onlyWithHkbih,
+    onlyHkbihProtected,
     dragonflyGuide,
+    hkbihProfiles,
     officialQuery,
   ]);
 
@@ -464,7 +600,12 @@ export function SpeciesGuideView({
       const summary = getSpeciesPhotoSummary(
         photoProgressMap,
         item.scientificName,
-        { order: item.order, className: item.className }
+        {
+          kingdom: item.kingdom,
+          order: item.order,
+          className: item.className,
+          hkbihGroupId: item.hkbihGroupId,
+        }
       );
       if (summary.completed > 0) count++;
     }
@@ -485,6 +626,8 @@ export function SpeciesGuideView({
     if (onlyWithZh) count++;
     if (onlyCuratedLinked) count++;
     if (onlyWithDragonflyGuide) count++;
+    if (onlyWithHkbih) count++;
+    if (onlyHkbihProtected) count++;
     return count;
   }, [
     selectedPhylum,
@@ -499,12 +642,15 @@ export function SpeciesGuideView({
     onlyWithZh,
     onlyCuratedLinked,
     onlyWithDragonflyGuide,
+    onlyWithHkbih,
+    onlyHkbihProtected,
   ]);
 
   // Reset pagination whenever official filters change
   useEffect(() => {
     setPage(1);
   }, [
+    selectedKingdom,
     selectedPhylum,
     selectedClass,
     selectedOrder,
@@ -517,6 +663,8 @@ export function SpeciesGuideView({
     onlyWithZh,
     onlyCuratedLinked,
     onlyWithDragonflyGuide,
+    onlyWithHkbih,
+    onlyHkbihProtected,
     officialQuery,
   ]);
 
@@ -547,6 +695,7 @@ export function SpeciesGuideView({
   }, [filters]);
 
   function resetOfficialFilters() {
+    setSelectedKingdom('all');
     setSelectedPhylum('all');
     setSelectedClass('all');
     setSelectedOrder('all');
@@ -560,6 +709,8 @@ export function SpeciesGuideView({
     setOnlyWithZh(false);
     setOnlyCuratedLinked(false);
     setOnlyWithDragonflyGuide(false);
+    setOnlyWithHkbih(false);
+    setOnlyHkbihProtected(false);
     setPage(1);
   }
 
@@ -616,7 +767,7 @@ export function SpeciesGuideView({
               香港官方物種名錄與圖鑑
             </h2>
             <p className="mt-0.5 hidden text-xs text-[var(--text-muted)] sm:block">
-              以漁護署 data.gov.hk《香港生物多樣性物種名錄》（脊索動物門）及《香港昆蟲名錄 第二版》（2025）作分類骨架
+              整合漁護署官方名錄、《香港昆蟲名錄 第二版》及香港生物多樣性資訊站（HKBIH）全 15 大多界物種資料庫
             </p>
           </div>
 
@@ -633,7 +784,13 @@ export function SpeciesGuideView({
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
               <span>官方名錄</span>
               <span className="font-mono-sci opacity-90">
-                ({taxIndex ? taxIndex.totalAnimaliaSpecies.toLocaleString() : '…'})
+                (
+                {allOfficialSpecies.length > 0
+                  ? allOfficialSpecies.length.toLocaleString()
+                  : taxIndex
+                    ? taxIndex.totalAnimaliaSpecies.toLocaleString()
+                    : '…'}
+                )
               </span>
             </button>
             <button
@@ -695,9 +852,55 @@ export function SpeciesGuideView({
               </button>
             </div>
 
-            {/* Row 2: Single-line Horizontal Scrollable Class Quick Pills + Compact Counts */}
-            {taxIndex && (
-              <div className="mt-2 flex items-center gap-2">
+            {/* Row 2: Multi-Kingdom Switcher Pills (動物界 / 植物界 / 海藻 / 真菌界) */}
+            {allOfficialSpecies.length > 0 && (
+              <div
+                role="group"
+                aria-label="生物界別切換"
+                className="mt-2 flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5"
+              >
+                {(
+                  [
+                    { id: 'all' as const, label: '全部生物' },
+                    { id: 'Animalia' as const, label: '動物界' },
+                    { id: 'Plantae' as const, label: '植物界' },
+                    { id: 'Algae' as const, label: '海藻' },
+                    { id: 'Fungi' as const, label: '真菌界' },
+                  ] as const
+                )
+                  .filter((k) => k.id === 'all' || kingdomCounts[k.id] > 0)
+                  .map((k) => {
+                    const active = selectedKingdom === k.id;
+                    return (
+                      <button
+                        key={k.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedKingdom(k.id);
+                          setSelectedPhylum('all');
+                          setSelectedClass('all');
+                          setSelectedOrder('all');
+                          setSelectedSuborder('all');
+                          setSelectedFamily('all');
+                          setSelectedSubfamily('all');
+                          setSelectedGenus('all');
+                        }}
+                        className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                        }`}
+                      >
+                        {k.label} ({kingdomCounts[k.id].toLocaleString()})
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+
+            {/* Row 3: Single-line Horizontal Scrollable Class / Taxon Group Quick Pills */}
+            {availableClasses.length > 0 && (
+              <div className="mt-1.5 flex items-center gap-2">
                 <div className="flex min-w-0 flex-1 flex-nowrap gap-1.5 overflow-x-auto pb-1">
                   <button
                     type="button"
@@ -716,35 +919,33 @@ export function SpeciesGuideView({
                         : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
                     }`}
                   >
-                    全部動物界 ({taxIndex.totalAnimaliaSpecies.toLocaleString()})
+                    全部類群 ({kingdomScopedSpecies.length.toLocaleString()})
                   </button>
-                  {taxIndex.taxonomyTree.flatMap((phylum) =>
-                    phylum.classes.map((cls) => {
-                      const active = selectedClass === cls.name;
-                      return (
-                        <button
-                          key={`${phylum.name}-${cls.name}`}
-                          type="button"
-                          onClick={() => {
-                            setSelectedPhylum(phylum.name);
-                            setSelectedClass(cls.name);
-                            setSelectedOrder('all');
-                            setSelectedSuborder('all');
-                            setSelectedFamily('all');
-                            setSelectedSubfamily('all');
-                            setSelectedGenus('all');
-                          }}
-                          className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                            active
-                              ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
-                              : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-                          }`}
-                        >
-                          {cls.zh} ({cls.count.toLocaleString()})
-                        </button>
-                      );
-                    })
-                  )}
+                  {availableClasses.map((cls) => {
+                    const active = selectedClass === cls.name;
+                    return (
+                      <button
+                        key={`${cls.phylumName}-${cls.name}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPhylum(cls.phylumName);
+                          setSelectedClass(cls.name);
+                          setSelectedOrder('all');
+                          setSelectedSuborder('all');
+                          setSelectedFamily('all');
+                          setSelectedSubfamily('all');
+                          setSelectedGenus('all');
+                        }}
+                        className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                            : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                        }`}
+                      >
+                        {cls.zh} ({cls.count.toLocaleString()})
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -806,8 +1007,8 @@ export function SpeciesGuideView({
                     }}
                     className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
                   >
-                    <option value="all">全部門 (Phylum)</option>
-                    {taxIndex?.taxonomyTree.map((p) => (
+                    <option value="all">全部門 (Phylum · {availablePhyla.length})</option>
+                    {availablePhyla.map((p) => (
                       <option key={p.name} value={p.name}>
                         {p.zh} {p.name} ({p.count.toLocaleString()})
                       </option>
@@ -1041,6 +1242,30 @@ export function SpeciesGuideView({
                         香港蜻蜓圖鑑 ({dragonflyGuide.speciesCount})
                       </label>
                     )}
+                    {(hkbihAddedList.length > 0 || hkbihProfiles) && (
+                      <>
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-teal-700 dark:text-teal-300">
+                          <input
+                            type="checkbox"
+                            checked={onlyWithHkbih}
+                            onChange={(e) => setOnlyWithHkbih(e.target.checked)}
+                            className="rounded accent-teal-600"
+                          />
+                          附 HKBIH 官方檔案
+                        </label>
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                          <input
+                            type="checkbox"
+                            checked={onlyHkbihProtected}
+                            onChange={(e) =>
+                              setOnlyHkbihProtected(e.target.checked)
+                            }
+                            className="rounded accent-emerald-600"
+                          />
+                          法例保護 (第170/586/96章)
+                        </label>
+                      </>
+                    )}
                   </div>
 
                   {/* Personal Tags + Photo Progress JSON Backup */}
@@ -1116,8 +1341,21 @@ export function SpeciesGuideView({
                   const photoSummary = getSpeciesPhotoSummary(
                     photoProgressMap,
                     item.scientificName,
-                    { order: item.order, className: item.className }
+                    {
+                      kingdom: item.kingdom,
+                      order: item.order,
+                      className: item.className,
+                      hkbihGroupId: item.hkbihGroupId,
+                    }
                   );
+                  const hasHkbihBadge =
+                    item.sourceKind === 'hkbih' ||
+                    (hkbihProfiles != null &&
+                      findHkbihProfile(
+                        hkbihProfiles,
+                        item.scientificName,
+                        item.hkbihSpeciesId
+                      ) !== null);
                   return (
                     <button
                       key={item.id}
@@ -1137,7 +1375,12 @@ export function SpeciesGuideView({
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                            {item.classZh} · {item.orderZh || item.order}
+                            {item.classZh || item.hkbihGroupZh}
+                            {item.orderZh && item.orderZh !== item.classZh
+                              ? ` · ${item.orderZh}`
+                              : item.order && item.order !== item.className
+                                ? ` · ${item.order}`
+                                : ''}
                           </span>
                           {curated && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
@@ -1147,6 +1390,17 @@ export function SpeciesGuideView({
                           {dfProfile && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                               蜻蜓圖鑑{dfProfile.bodyLength ? ` · ${dfProfile.bodyLength}` : ''}
+                            </span>
+                          )}
+                          {hasHkbihBadge && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-teal-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
+                              HKBIH
+                              {item.hkbihNative ? ` · ${item.hkbihNative}` : ''}
+                            </span>
+                          )}
+                          {item.hkbihHasCap && (
+                            <span className="inline-flex items-center rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              法例保護
                             </span>
                           )}
                           {photoSummary.completed > 0 && (

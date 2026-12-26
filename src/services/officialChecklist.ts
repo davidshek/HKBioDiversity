@@ -1,7 +1,11 @@
 import type {
+  BioKingdom,
   DragonflyGuideBundle,
   DragonflyGuideProfile,
   DragonflyVsComparison,
+  HkbihCompactProfile,
+  HkbihProfilesBundle,
+  HkbihSpeciesVaultPayload,
   HostCategory,
   HostRelationRecord,
   InsectReferenceRecord,
@@ -54,7 +58,10 @@ let plantHostsPromise: Promise<HostRelationRecord[]> | null = null;
 let otherHostsPromise: Promise<Record<Exclude<HostCategory, 'plant'>, HostRelationRecord[]>> | null = null;
 let referencesPromise: Promise<InsectReferenceRecord[]> | null = null;
 let allAnimaliaPromise: Promise<OfficialChecklistSpecies[]> | null = null;
+let allBiodiversityPromise: Promise<OfficialChecklistSpecies[]> | null = null;
 let dragonflyGuidePromise: Promise<DragonflyGuideBundle> | null = null;
+let hkbihAddedSpeciesPromise: Promise<OfficialChecklistSpecies[]> | null = null;
+let hkbihProfilesPromise: Promise<HkbihProfilesBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -68,7 +75,10 @@ export function clearOfficialChecklistCache(): void {
   otherHostsPromise = null;
   referencesPromise = null;
   allAnimaliaPromise = null;
+  allBiodiversityPromise = null;
   dragonflyGuidePromise = null;
+  hkbihAddedSpeciesPromise = null;
+  hkbihProfilesPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -530,6 +540,116 @@ export function buildOfficialRecordForDragonflyProfile(
     sourceKind: 'afcd_insects_2nd_ed',
     curatedSpeciesId: matchCuratedSpeciesId(profile.scientificName),
   };
+}
+
+export function loadHkbihAddedSpecies(): Promise<OfficialChecklistSpecies[]> {
+  if (!hkbihAddedSpeciesPromise) {
+    hkbihAddedSpeciesPromise = fetchDecryptedVaultShard<HkbihSpeciesVaultPayload>(
+      'vault-hkbih-species.enc.json'
+    )
+      .then((payload) =>
+        (payload.species || []).map((t) => ({
+          id: t[0],
+          scientificName: t[1],
+          authority: t[2] || undefined,
+          zhName: t[3] || '',
+          enName: t[4] || '',
+          zhNameSource: t[3] ? '漁護署 HKBIH (bih.gov.hk)' : undefined,
+          kingdom: (t[5] || 'Animalia') as BioKingdom,
+          kingdomZh: t[6] || '動物界',
+          phylum: t[7] || '',
+          phylumZh: t[8] || '',
+          className: t[9] || '',
+          classZh: t[10] || '',
+          order: t[11] || '',
+          orderZh: t[12] || '',
+          family: t[13] || '',
+          familyZh: t[14] || '',
+          genus: t[15] || extractGenusName(t[1]),
+          genusZh: t[16] || '',
+          checklistEn: 'HKBIH Species Database',
+          checklistZh: t[19] ? `HKBIH · ${t[19]}` : 'HKBIH 物種資料庫',
+          sourceKind: 'hkbih' as const,
+          curatedSpeciesId: matchCuratedSpeciesId(t[1]),
+          hkbihSpeciesId: t[17],
+          hkbihGroupId: t[18],
+          hkbihGroupZh: t[19] || '',
+          hkbihSubGroupZh: t[20] || undefined,
+          plantTypeZh: t[21] || undefined,
+          hkbihNative: t[22] || undefined,
+          hkbihHasCap: t[23] === 1,
+        }))
+      )
+      .catch((err) => {
+        hkbihAddedSpeciesPromise = null;
+        throw err;
+      });
+  }
+  return hkbihAddedSpeciesPromise;
+}
+
+export function loadHkbihProfiles(): Promise<HkbihProfilesBundle> {
+  if (!hkbihProfilesPromise) {
+    hkbihProfilesPromise = fetchDecryptedVaultShard<HkbihProfilesBundle>(
+      'vault-hkbih-profiles.enc.json'
+    ).catch((err) => {
+      hkbihProfilesPromise = null;
+      throw err;
+    });
+  }
+  return hkbihProfilesPromise;
+}
+
+export function findHkbihProfile(
+  bundle: HkbihProfilesBundle,
+  scientificName: string,
+  hkbihSpeciesId?: number
+): HkbihCompactProfile | null {
+  if (hkbihSpeciesId != null) {
+    const direct = bundle.byId[String(hkbihSpeciesId)];
+    if (direct) return direct;
+  }
+  const exact = scientificName.trim().toLowerCase();
+  const idExact = bundle.bySci[exact];
+  if (idExact != null && bundle.byId[String(idExact)]) {
+    return bundle.byId[String(idExact)];
+  }
+  const bin = normalizeBinomialKey(scientificName);
+  const idBin = bundle.bySci[bin];
+  if (idBin != null && bundle.byId[String(idBin)]) {
+    return bundle.byId[String(idBin)];
+  }
+  return null;
+}
+
+export function loadAllOfficialBiodiversity(): Promise<
+  OfficialChecklistSpecies[]
+> {
+  if (!allBiodiversityPromise) {
+    allBiodiversityPromise = Promise.all([
+      loadChordataChecklist(),
+      loadInsectsChecklist(),
+      loadHkbihAddedSpecies().catch(() => [] as OfficialChecklistSpecies[]),
+    ])
+      .then(([chordates, insects, hkbihAdded]) => [
+        ...chordates.map((c) => ({
+          ...c,
+          kingdom: 'Animalia' as BioKingdom,
+          kingdomZh: '動物界',
+        })),
+        ...insects.map((i) => ({
+          ...i,
+          kingdom: 'Animalia' as BioKingdom,
+          kingdomZh: '動物界',
+        })),
+        ...hkbihAdded,
+      ])
+      .catch((err) => {
+        allBiodiversityPromise = null;
+        throw err;
+      });
+  }
+  return allBiodiversityPromise;
 }
 
 export function resolveOfficialInsectForHostRow(

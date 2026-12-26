@@ -1,7 +1,7 @@
 {
   "name": "hk-bioatlas",
   "private": true,
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "香港生態誌（HK BioAtlas）— 香港生態多樣性探索、漁護署官方名錄骨架與進階自然觀察參考工具",
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "build:checklists": "node scripts/build-official-checklists.mjs --out data-raw/vault-source",
     "encrypt:vaults": "node scripts/encrypt-vaults.mjs",
     "ingest:dragonflies": "node scripts/ingest-hkdragonfly.mjs",
+    "ingest:hkbih": "node scripts/ingest-hkbih.mjs",
     "enrich:insects-zh": "node scripts/enrich-insect-zh-names.mjs",
     "enrich:ranks-zh": "node scripts/enrich-taxon-ranks-zh.mjs",
     "enrich:hosts-zh": "node scripts/enrich-host-plants-zh.mjs"

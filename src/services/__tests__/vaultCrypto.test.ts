@@ -100,7 +100,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
     expect(decryptedV2).toEqual({ ver: '2.5.1', extra: 11 });
   });
 
-  it('verifies all 8 public/data/vault-*.enc.json files are valid encrypted envelopes with zero plaintext shards', () => {
+  it('verifies all 10 public/data/vault-*.enc.json files are valid encrypted envelopes sharing one salt with zero plaintext shards', () => {
     const expectedVaults = [
       'vault-curated.enc.json',
       'vault-taxonomy-index.enc.json',
@@ -110,6 +110,8 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       'vault-hosts-other.enc.json',
       'vault-references.enc.json',
       'vault-dragonflies.enc.json',
+      'vault-hkbih-species.enc.json',
+      'vault-hkbih-profiles.enc.json',
     ];
 
     const filesInPublicData = fs.readdirSync(PUBLIC_DATA);
@@ -118,6 +120,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
     );
     expect(nonEncJson).toEqual([]);
 
+    const observedSalts = new Set<string>();
     for (const file of expectedVaults) {
       const fullPath = path.join(PUBLIC_DATA, file);
       expect(fs.existsSync(fullPath), `${file} must exist`).toBe(true);
@@ -130,11 +133,14 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       expect(env.salt.length).toBeGreaterThan(10);
       expect(env.iv.length).toBeGreaterThan(10);
       expect(env.ct.length).toBeGreaterThan(20);
+      observedSalts.add(env.salt);
       // Ensure zero unencrypted biological strings appear in ciphertext files
       expect(raw).not.toContain('Platalea');
       expect(raw).not.toContain('Troides');
       expect(raw).not.toContain('Paramesotriton');
+      expect(raw).not.toContain('Acanthus ilicifolius');
     }
+    expect(observedSalts.size).toBe(1);
   });
 });
 
@@ -180,17 +186,29 @@ describe('Custom Eco-Spots & Take Notes Local Storage', () => {
     const afterRemove = removeSpeciesTag(reloadedTags, 'Odonata examplei', '沙羅洞首拍');
     expect(afterRemove['odonata examplei']).toEqual(['見過']);
 
-    // Distinct templates by taxonomic Order / Class
+    // Distinct templates by taxonomic Order / Class / Kingdom / HKBIH group
     const odoTpl = getPhotoChecklistTemplate({ order: 'Odonata', className: 'Insecta' });
     const lepiTpl = getPhotoChecklistTemplate({ order: 'Lepidoptera', className: 'Insecta' });
     const birdTpl = getPhotoChecklistTemplate({ className: 'Aves' });
     const amphTpl = getPhotoChecklistTemplate({ className: 'Amphibia' });
+    const spiderTpl = getPhotoChecklistTemplate({ hkbihGroupId: 17 });
+    const coralTpl = getPhotoChecklistTemplate({ hkbihGroupId: 3 });
+    const intertidalTpl = getPhotoChecklistTemplate({ hkbihGroupId: 6 });
+    const plantTpl = getPhotoChecklistTemplate({ kingdom: 'Plantae' });
+    const algaeTpl = getPhotoChecklistTemplate({ kingdom: 'Algae' });
+    const fungiTpl = getPhotoChecklistTemplate({ kingdom: 'Fungi' });
     expect(odoTpl.traits).toContain('雄蟲 (♂)');
     expect(odoTpl.traits).toContain('連結／交配');
     expect(lepiTpl.traits).toContain('翅面（展翅）');
     expect(lepiTpl.traits).toContain('幼蟲');
     expect(birdTpl.traits).toContain('繁殖羽／雄鳥');
     expect(amphTpl.traits).toContain('蝌蚪／幼體');
+    expect(spiderTpl.traits).toContain('眼列特寫');
+    expect(coralTpl.traits).toContain('珊瑚蟲／骨骼特寫');
+    expect(intertidalTpl.traits).toContain('腹面／殼口或附肢');
+    expect(plantTpl.traits).toContain('花朵／花序');
+    expect(algaeTpl.traits).toContain('固著器／分枝特寫');
+    expect(fungiTpl.traits).toContain('菌褶／菌孔（底面）');
 
     let photos = loadPhotoProgressMap();
     photos = togglePhotoTrait(photos, 'Odonata examplei', '雄蟲 (♂)');

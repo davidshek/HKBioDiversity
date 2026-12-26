@@ -34,6 +34,8 @@ const VAULT_FILES = [
   { src: 'insect-hosts-other.json', out: 'vault-hosts-other.enc.json' },
   { src: 'insect-references.json', out: 'vault-references.enc.json' },
   { src: 'dragonflies-guide.json', out: 'vault-dragonflies.enc.json' },
+  { src: 'hkbih-species.json', out: 'vault-hkbih-species.enc.json' },
+  { src: 'hkbih-profiles.json', out: 'vault-hkbih-profiles.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [

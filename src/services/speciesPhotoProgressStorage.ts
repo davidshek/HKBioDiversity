@@ -1,4 +1,5 @@
 import type {
+  BioKingdom,
   SpeciesPhotoProgressMap,
   SpeciesTagsMap,
   TaxonGroup,
@@ -95,6 +96,11 @@ const ORDER_TEMPLATES: Record<string, PhotoChecklistTemplate> = {
     label: '直翅／螳螂／䗛目專屬拍攝清單',
     traits: ['成蟲（雄）', '成蟲（雌）', '若蟲', '交配／卵鞘', '鳴叫／捕食'],
   },
+  araneae: {
+    key: 'araneae',
+    label: '蜘蛛目 Araneae 專屬拍攝清單',
+    traits: ['背面整體', '腹面／步足', '眼列特寫', '結網／卵囊或捕食'],
+  },
 };
 
 const CLASS_TEMPLATES: Record<string, PhotoChecklistTemplate> = {
@@ -126,7 +132,7 @@ const CLASS_TEMPLATES: Record<string, PhotoChecklistTemplate> = {
   },
   actinopterygii: {
     key: 'actinopterygii',
-    label: '輻鰭魚綱 Actinopterygii 專屬拍攝清單',
+    label: '魚類專屬拍攝清單',
     traits: ['成體（側身）', '婚姻色／雄雌差異', '幼體', '棲息生境／行為'],
   },
   insecta: {
@@ -139,6 +145,54 @@ const CLASS_TEMPLATES: Record<string, PhotoChecklistTemplate> = {
     label: '昆蟲／內口綱專屬拍攝清單',
     traits: ['成蟲（雄）', '成蟲（雌）', '幼蟲／若蟲', '交配／產卵或生態行為'],
   },
+  arachnida: {
+    key: 'araneae',
+    label: '蜘蛛／蛛形綱專屬拍攝清單',
+    traits: ['背面整體', '腹面／步足', '眼列特寫', '結網／卵囊或捕食'],
+  },
+  anthozoa: {
+    key: 'corals',
+    label: '珊瑚專屬拍攝清單',
+    traits: ['群體形態', '珊瑚蟲／骨骼特寫', '生境環境', '產卵／白化觀察'],
+  },
+  'intertidal invertebrates': {
+    key: 'marine_invertebrates',
+    label: '潮間帶／海洋無脊椎動物拍攝清單',
+    traits: [
+      '整體背面',
+      '腹面／殼口或附肢',
+      '棲息微生境（潮池／泥灘）',
+      '覓食／行為',
+    ],
+  },
+  'benthic invertebrates': {
+    key: 'marine_invertebrates',
+    label: '海洋底棲無脊椎動物拍攝清單',
+    traits: [
+      '整體背面',
+      '腹面／殼口或附肢',
+      '棲息微生境（海底／底質）',
+      '覓食／行為',
+    ],
+  },
+};
+
+const KINGDOM_TEMPLATES: Record<Exclude<BioKingdom, 'Animalia'>, PhotoChecklistTemplate> = {
+  Plantae: {
+    key: 'plantae',
+    label: '植物界 Plantae 專屬拍攝清單',
+    traits: ['全株形態', '葉片（正反面）', '花朵／花序', '果實／種子', '樹幹／樹皮或生境'],
+  },
+  Algae: {
+    key: 'algae',
+    label: '海藻專屬拍攝清單',
+    traits: ['藻體整體', '固著器／分枝特寫', '潮間帶生境'],
+  },
+  Fungi: {
+    key: 'fungi',
+    label: '真菌界 Fungi 專屬拍攝清單',
+    traits: ['菌蓋（頂面）', '菌褶／菌孔（底面）', '菌柄／菌環', '群生／基質生境'],
+  },
 };
 
 const DEFAULT_TEMPLATE: PhotoChecklistTemplate = {
@@ -148,10 +202,23 @@ const DEFAULT_TEMPLATE: PhotoChecklistTemplate = {
 };
 
 export function getPhotoChecklistTemplate(tax: {
+  kingdom?: BioKingdom;
   order?: string;
   className?: string;
   taxonGroup?: TaxonGroup;
+  hkbihGroupId?: number;
 }): PhotoChecklistTemplate {
+  if (tax.kingdom && tax.kingdom !== 'Animalia') {
+    return KINGDOM_TEMPLATES[tax.kingdom];
+  }
+  if (tax.hkbihGroupId === 8) return KINGDOM_TEMPLATES.Plantae;
+  if (tax.hkbihGroupId === 10) return KINGDOM_TEMPLATES.Algae;
+  if (tax.hkbihGroupId === 12) return KINGDOM_TEMPLATES.Fungi;
+  if (tax.hkbihGroupId === 17) return ORDER_TEMPLATES.araneae;
+  if (tax.hkbihGroupId === 3) return CLASS_TEMPLATES.anthozoa;
+  if (tax.hkbihGroupId === 6) return CLASS_TEMPLATES['intertidal invertebrates'];
+  if (tax.hkbihGroupId === 11) return CLASS_TEMPLATES['benthic invertebrates'];
+
   const ord = (tax.order || '').trim().toLowerCase();
   if (ord && ORDER_TEMPLATES[ord]) {
     return ORDER_TEMPLATES[ord];
@@ -251,7 +318,13 @@ export function clearSpeciesPhotoProgress(
 export function getSpeciesPhotoSummary(
   map: SpeciesPhotoProgressMap,
   scientificName: string,
-  tax: { order?: string; className?: string; taxonGroup?: TaxonGroup }
+  tax: {
+    kingdom?: BioKingdom;
+    order?: string;
+    className?: string;
+    taxonGroup?: TaxonGroup;
+    hkbihGroupId?: number;
+  }
 ): {
   template: PhotoChecklistTemplate;
   checked: string[];

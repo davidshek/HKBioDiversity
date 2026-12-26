@@ -243,6 +243,8 @@ export interface TaxonomyIndex {
   taxonomyTree: TaxonomyPhylumNode[];
 }
 
+export type BioKingdom = 'Animalia' | 'Plantae' | 'Algae' | 'Fungi';
+
 export interface OfficialChecklistSpecies {
   id: string;
   scientificName: string;
@@ -250,6 +252,8 @@ export interface OfficialChecklistSpecies {
   enName: string;
   zhName: string;
   zhNameSource?: string;
+  kingdom?: BioKingdom;
+  kingdomZh?: string;
   phylum: string;
   phylumZh: string;
   className: string;
@@ -270,9 +274,16 @@ export interface OfficialChecklistSpecies {
   checklistZh?: string;
   pdfPage?: number;
   synonyms?: string[];
-  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed';
+  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed' | 'hkbih';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
+  hkbihSpeciesId?: number;
+  hkbihGroupId?: number;
+  hkbihGroupZh?: string;
+  hkbihSubGroupZh?: string;
+  plantTypeZh?: string;
+  hkbihNative?: string;
+  hkbihHasCap?: boolean;
 }
 
 export type HostCategory = 'plant' | 'stored' | 'enemies' | 'vertebrates';
@@ -370,4 +381,99 @@ export interface DragonflyGuideBundle {
   comparisonsCount: number;
   species: DragonflyGuideProfile[];
   comparisons: DragonflyVsComparison[];
+}
+
+export interface HkbihCompactProfile {
+  id: number;
+  u: string;
+  g: number;
+  gz: string;
+  sg?: string;
+  pt?: string;
+  az?: string;
+  ae?: string;
+  syn?: string;
+  nat?: string;
+  end?: string;
+  inv?: string;
+  c170?: 1;
+  c586?: 1;
+  c96?: 1;
+  iucn?: string;
+  hkr?: string;
+  fel?: string;
+  cvr?: string;
+  rpp?: string;
+  cpr?: string;
+  cit?: string;
+  fl?: string;
+  fr?: string;
+  dt?: string;
+  de?: string;
+  du?: string;
+  ht?: string;
+  ld?: string;
+  gd?: string;
+  rm?: string;
+  dp?: string;
+  do?: string;
+}
+
+export interface HkbihProfilesBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceSiteUrl: string;
+  copyright: string;
+  totalProfiles: number;
+  byId: Record<string, HkbihCompactProfile>;
+  bySci: Record<string, number>;
+}
+
+export interface HkbihSpeciesGroupStat {
+  groupId: number;
+  groupZh: string;
+  groupEn: string;
+  kingdom: BioKingdom;
+  total: number;
+  matchedExisting: number;
+  added: number;
+}
+
+export interface HkbihSpeciesVaultPayload {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceSiteUrl: string;
+  totalHkbihSpecies: number;
+  matchedExistingCount: number;
+  addedSpeciesCount: number;
+  kingdomAddedCounts: Record<BioKingdom, number>;
+  groupStats: HkbihSpeciesGroupStat[];
+  species: Array<
+    [
+      string,
+      string,
+      string,
+      string,
+      string,
+      BioKingdom,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      number,
+      number,
+      string,
+      string,
+      string,
+      string,
+      0 | 1,
+    ]
+  >;
 }
