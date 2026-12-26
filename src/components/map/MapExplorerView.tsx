@@ -90,6 +90,9 @@ export function MapExplorerView({
   const [spotRegion, setSpotRegion] = useState<HKRegion>('NT');
   const [spotDistrict, setSpotDistrict] = useState('');
   const [spotHabitat, setSpotHabitat] = useState<HabitatType>('forest');
+  const [spotBestMonths, setSpotBestMonths] = useState<number[]>([
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+  ]);
   const [spotLat, setSpotLat] = useState(String(HK_CENTER_COORDS[0]));
   const [spotLng, setSpotLng] = useState(String(HK_CENTER_COORDS[1]));
   const [spotAccess, setSpotAccess] = useState('');
@@ -223,6 +226,7 @@ export function MapExplorerView({
     setSpotRegion('NT');
     setSpotDistrict('');
     setSpotHabitat('forest');
+    setSpotBestMonths([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     setSpotLat(String((userCoords?.[0] ?? HK_CENTER_COORDS[0]).toFixed(5)));
     setSpotLng(String((userCoords?.[1] ?? HK_CENTER_COORDS[1]).toFixed(5)));
     setSpotAccess('');
@@ -238,6 +242,11 @@ export function MapExplorerView({
     setSpotRegion(spot.region);
     setSpotDistrict(spot.districtZh);
     setSpotHabitat(spot.primaryHabitat);
+    setSpotBestMonths(
+      spot.bestMonths.length > 0
+        ? [...spot.bestMonths]
+        : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    );
     setSpotLat(String(spot.coordinates[0]));
     setSpotLng(String(spot.coordinates[1]));
     setSpotAccess(spot.accessSummary);
@@ -277,6 +286,7 @@ export function MapExplorerView({
       lat: latNum,
       lng: lngNum,
       primaryHabitat: spotHabitat,
+      bestMonths: spotBestMonths,
       accessSummary: spotAccess,
       ecologicalHighlights: spotNotes,
       createdAt: existing?.createdAt,
@@ -1209,7 +1219,7 @@ export function MapExplorerView({
                     value={spotLat}
                     onChange={(e) => setSpotLat(e.target.value)}
                     placeholder="緯度 Lat"
-                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-sci text-[var(--text-primary)]"
+                    className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-sci text-[var(--text-primary)]"
                   />
                   <input
                     type="number"
@@ -1218,8 +1228,81 @@ export function MapExplorerView({
                     value={spotLng}
                     onChange={(e) => setSpotLng(e.target.value)}
                     placeholder="經度 Lng"
-                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-sci text-[var(--text-primary)]"
+                    className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-sci text-[var(--text-primary)]"
                   />
+                </div>
+              </div>
+
+              {/* Best Observation Months Picker (1-12) */}
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    合適觀賞月份（已選 {spotBestMonths.length} 個月）
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSpotBestMonths([
+                          1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+                        ])
+                      }
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                    >
+                      全年
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSpotBestMonths([4, 5, 6, 7, 8, 9])}
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                    >
+                      春夏(4-9)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSpotBestMonths([1, 2, 3, 10, 11, 12])}
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                    >
+                      秋冬(10-3)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSpotBestMonths([])}
+                      className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+                    >
+                      清空
+                    </button>
+                  </div>
+                </div>
+                <div
+                  role="group"
+                  aria-label="選擇合適觀賞月份"
+                  className="grid grid-cols-6 gap-1.5"
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => {
+                    const active = spotBestMonths.includes(m);
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setSpotBestMonths((prev) =>
+                            prev.includes(m)
+                              ? prev.filter((x) => x !== m)
+                              : [...prev, m].sort((a, b) => a - b)
+                          )
+                        }
+                        className={`rounded-md border py-1 text-center text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                        }`}
+                      >
+                        {m}月
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -28,6 +28,20 @@ import {
   saveCustomSpots,
 } from './services/customSpotsStorage';
 import {
+  addSpeciesTag,
+  loadSpeciesTagsMap,
+  removeSpeciesTag,
+  saveSpeciesTagsMap,
+  toggleSpeciesTag,
+} from './services/speciesTagsStorage';
+import {
+  clearSpeciesPhotoProgress,
+  loadPhotoProgressMap,
+  mergePersonalSpeciesBackup,
+  savePhotoProgressMap,
+  togglePhotoTrait,
+} from './services/speciesPhotoProgressStorage';
+import {
   clearOfficialChecklistCache,
   loadInsectsChecklist,
   resolveOfficialInsectForHostRow,
@@ -45,6 +59,8 @@ import type {
   HostRelationRecord,
   OfficialChecklistSpecies,
   Species,
+  SpeciesPhotoProgressMap,
+  SpeciesTagsMap,
   TaxonomyFilterJumpRequest,
 } from './types/biodiversity';
 
@@ -72,6 +88,13 @@ export default function App() {
   const [customSpots, setCustomSpots] = useState<EcoSpot[]>(() =>
     loadCustomSpots()
   );
+
+  // Personal species Tags & order-specific Photo Progress (localStorage, unlocked mode)
+  const [speciesTagsMap, setSpeciesTagsMap] = useState<SpeciesTagsMap>(() =>
+    loadSpeciesTagsMap()
+  );
+  const [photoProgressMap, setPhotoProgressMap] =
+    useState<SpeciesPhotoProgressMap>(() => loadPhotoProgressMap());
 
   // Default null so opening the Eco Map reveals a pure unobstructed full map
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
@@ -101,6 +124,7 @@ export default function App() {
     useState<TaxonomyFilterJumpRequest | null>(null);
 
   // Restore saved vault key on startup (if previously unlocked on this device)
+  // and switch default landing tab to Species Guide & Checklist
   useEffect(() => {
     let cancelled = false;
     tryRestoreSavedVault()
@@ -108,6 +132,7 @@ export default function App() {
         if (!cancelled && bundle) {
           setCuratedSpeciesIndex(bundle.speciesList, bundle.curatedAliases);
           setVaultBundle(bundle);
+          setActiveTab((prev) => (prev === 'map' ? 'guide' : prev));
         }
       })
       .catch(() => {});
@@ -119,6 +144,14 @@ export default function App() {
   useEffect(() => {
     saveCustomSpots(customSpots);
   }, [customSpots]);
+
+  useEffect(() => {
+    saveSpeciesTagsMap(speciesTagsMap);
+  }, [speciesTagsMap]);
+
+  useEffect(() => {
+    savePhotoProgressMap(photoProgressMap);
+  }, [photoProgressMap]);
 
   // Combine 14 baseline spots (enriched with encrypted highlights/species when unlocked) + custom spots
   const allSpots = useMemo<EcoSpot[]>(() => {
@@ -254,6 +287,7 @@ export default function App() {
       if (bundle) {
         setCuratedSpeciesIndex(bundle.speciesList, bundle.curatedAliases);
         setVaultBundle(bundle);
+        setActiveTab('guide');
         return 'unlocked';
       }
       return 'invalid_unlock';
@@ -271,6 +305,7 @@ export default function App() {
       if (bundle) {
         setCuratedSpeciesIndex(bundle.speciesList, bundle.curatedAliases);
         setVaultBundle(bundle);
+        setActiveTab('guide');
         return 'unlocked';
       }
     }
@@ -289,6 +324,39 @@ export default function App() {
 
   function handleDeleteCustomSpot(spotId: string) {
     setCustomSpots((prev) => prev.filter((s) => s.id !== spotId));
+  }
+
+  function handleAddSpeciesTag(scientificName: string, rawTag: string) {
+    setSpeciesTagsMap((prev) => addSpeciesTag(prev, scientificName, rawTag));
+  }
+
+  function handleRemoveSpeciesTag(scientificName: string, tag: string) {
+    setSpeciesTagsMap((prev) => removeSpeciesTag(prev, scientificName, tag));
+  }
+
+  function handleToggleSpeciesTag(scientificName: string, tag: string) {
+    setSpeciesTagsMap((prev) => toggleSpeciesTag(prev, scientificName, tag));
+  }
+
+  function handleTogglePhotoTrait(scientificName: string, trait: string) {
+    setPhotoProgressMap((prev) => togglePhotoTrait(prev, scientificName, trait));
+  }
+
+  function handleClearPhotoProgress(scientificName: string) {
+    setPhotoProgressMap((prev) => clearSpeciesPhotoProgress(prev, scientificName));
+  }
+
+  function handleImportPersonalBackup(imported: {
+    speciesTags: SpeciesTagsMap;
+    photoProgress: SpeciesPhotoProgressMap;
+  }) {
+    const merged = mergePersonalSpeciesBackup(
+      speciesTagsMap,
+      photoProgressMap,
+      imported
+    );
+    setSpeciesTagsMap(merged.speciesTags);
+    setPhotoProgressMap(merged.photoProgress);
   }
 
   function handleJumpToSpot(spotId: string) {
@@ -394,10 +462,11 @@ export default function App() {
     ];
     if (!isUnlocked) return basic;
     return [
-      ...basic,
       { id: 'guide', label: '物種名錄與圖鑑', icon: BookOpen },
-      { id: 'ecology', label: '寄主生態與文獻', icon: Sprout },
+      { id: 'map', label: '生態地圖', icon: Compass },
+      { id: 'notes', label: '隨手筆記', icon: NotebookPen },
       { id: 'compare', label: '相似種對比', icon: GitCompare },
+      { id: 'ecology', label: '寄主生態與文獻', icon: Sprout },
       { id: 'log', label: '觀察日誌', icon: ClipboardList },
       { id: 'sources', label: '出處與守則', icon: ShieldCheck },
     ];
@@ -413,22 +482,22 @@ export default function App() {
     >
       {/* Sticky Editorial Header */}
       <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:px-4">
-          {/* Brand + Version Badge */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BioAtlasLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs sm:h-10 sm:w-10" />
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 py-2 sm:gap-2.5 sm:px-4 sm:py-2.5">
+          {/* Brand + Version Badge (single compact row on iPhone) */}
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-2.5">
+            <BioAtlasLogo className="h-8 w-8 shrink-0 rounded-xl shadow-xs sm:h-10 sm:w-10" />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <h1 className="font-serif-editorial text-base font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-lg">
+              <div className="flex items-center gap-1.5">
+                <h1 className="truncate font-serif-editorial text-sm font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-lg">
                   香港生態誌{' '}
-                  <span className="font-sans text-xs font-medium text-[var(--accent-primary)]">
+                  <span className="hidden font-sans text-xs font-medium text-[var(--accent-primary)] sm:inline">
                     HK BioAtlas
                   </span>
                 </h1>
                 <span
                   data-testid="app-version-badge"
                   title={`版本 v${__APP_VERSION__} · 建置日期 ${__BUILD_DATE__}`}
-                  className="rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--accent-primary)]"
+                  className="shrink-0 rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--accent-primary)] sm:px-2"
                 >
                   v{__APP_VERSION__}
                 </span>
@@ -447,7 +516,7 @@ export default function App() {
               ref={searchBoxRef}
               className="relative order-3 w-full sm:order-2 sm:w-64 md:w-72"
             >
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--text-muted)]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)] sm:left-3 sm:top-2.5 sm:h-4 sm:w-4" />
               <input
                 type="search"
                 value={globalQuery}
@@ -455,7 +524,7 @@ export default function App() {
                 onChange={(e) => setGlobalQuery(e.target.value)}
                 placeholder="快速搜尋精選物種／學名／景點…"
                 aria-label="全域中英學名快速搜尋"
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none sm:py-1.5 sm:pl-9"
               />
 
               {searchFocused && globalQuery.trim() && (
@@ -525,12 +594,12 @@ export default function App() {
           )}
 
           {/* Header Utility Controls: Lock (when unlocked) + Night/Day Theme */}
-          <div className="order-2 flex items-center gap-1.5 sm:order-3">
+          <div className="order-2 flex shrink-0 items-center gap-1.5 sm:order-3">
             {isUnlocked && (
               <button
                 type="button"
                 onClick={handleLockVault}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] sm:px-2.5"
                 title="鎖定進階生物資料並返回簡約模式"
                 aria-label="鎖定並返回簡約模式"
               >
@@ -542,7 +611,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsDark((d) => !d)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] sm:px-2.5"
+              aria-label={isDark ? '切換至日間模式' : '切換至夜觀模式'}
               title={
                 isDark
                   ? '切換至日間自然誌模式'
@@ -551,12 +621,13 @@ export default function App() {
             >
               {isDark ? (
                 <>
-                  <Sun className="h-3.5 w-3.5 text-amber-400" /> 日間模式
+                  <Sun className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">日間模式</span>
                 </>
               ) : (
                 <>
-                  <Moon className="h-3.5 w-3.5 text-[var(--accent-primary)]" />{' '}
-                  夜觀模式
+                  <Moon className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                  <span className="hidden sm:inline">夜觀模式</span>
                 </>
               )}
             </button>
@@ -577,13 +648,13 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 sm:py-2 sm:text-sm ${
                     active
                       ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]'
                       : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                   {item.label}
                 </button>
               );
@@ -597,7 +668,7 @@ export default function App() {
         className={
           isFullMap
             ? 'relative min-h-0 flex-1 w-full overflow-hidden'
-            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-5'
+            : 'mx-auto w-full max-w-7xl flex-1 px-3 py-3 sm:px-4 sm:py-5'
         }
       >
         {activeTab === 'map' && (
@@ -632,6 +703,9 @@ export default function App() {
           <SpeciesGuideView
             speciesList={curatedSpeciesList}
             spots={allSpots}
+            speciesTagsMap={speciesTagsMap}
+            photoProgressMap={photoProgressMap}
+            onImportPersonalBackup={handleImportPersonalBackup}
             onSelectCuratedSpecies={handleOpenCuratedSpecies}
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
             onComparePair={handleComparePair}
@@ -712,6 +786,13 @@ export default function App() {
             officialSpecies={selectedModalState.official}
             spots={allSpots}
             allSpecies={curatedSpeciesList}
+            speciesTagsMap={speciesTagsMap}
+            photoProgressMap={photoProgressMap}
+            onAddSpeciesTag={handleAddSpeciesTag}
+            onRemoveSpeciesTag={handleRemoveSpeciesTag}
+            onToggleSpeciesTag={handleToggleSpeciesTag}
+            onTogglePhotoTrait={handleTogglePhotoTrait}
+            onClearPhotoProgress={handleClearPhotoProgress}
             onClose={() => setSelectedModalState(null)}
             onJumpToSpot={handleJumpToSpot}
             onComparePair={handleComparePair}

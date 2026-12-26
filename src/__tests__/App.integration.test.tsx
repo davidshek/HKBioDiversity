@@ -190,7 +190,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.5.1 Stealth Mode, Encrypted Vault, Dragonfly VS & Conditional Similar Species Integration', () => {
+describe('HK BioAtlas v2.6.0 Default Guide Landing, Suborder/Subfamily Filters, Species Tags, Order Photo Progress & Spot Months', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -475,9 +475,9 @@ describe('HK BioAtlas v2.5.1 Stealth Mode, Encrypted Vault, Dragonfly VS & Condi
     );
   });
 
-  it('starts in Simple Mode (v2.5.1) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.6.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.5.1');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.6.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -509,12 +509,15 @@ describe('HK BioAtlas v2.5.1 Stealth Mode, Encrypted Vault, Dragonfly VS & Condi
     fireEvent.change(screen.getByLabelText('經度'), {
       target: { value: '114.27456' },
     });
+    // Select Summer-Spring shortcut months (4-9)
+    fireEvent.click(screen.getByRole('button', { name: '春夏(4-9)' }));
     fireEvent.click(screen.getByRole('button', { name: '加入地圖' }));
 
     expect(screen.getByLabelText('西貢秘境小溪 景點詳情')).toBeInTheDocument();
     const stored = JSON.parse(localStorage.getItem('hk_bioatlas_custom_spots_v1') || '[]');
     expect(stored).toHaveLength(1);
     expect(stored[0].zhName).toBe('西貢秘境小溪');
+    expect(stored[0].bestMonths).toEqual([4, 5, 6, 7, 8, 9]);
   });
 
   it('saves normal notes, stealth-unlocks encrypted bio vault via Notes passphrase, unlocks all modules, and locks cleanly', async () => {
@@ -534,7 +537,7 @@ describe('HK BioAtlas v2.5.1 Stealth Mode, Encrypted Vault, Dragonfly VS & Condi
       expect(screen.getByText('記得帶頭燈同雨衣')).toBeInTheDocument();
     });
 
-    // 2) Enter secret passphrase in Notes -> stealth unlock (does NOT save passphrase as note)
+    // 2) Enter secret passphrase in Notes -> stealth unlock & auto-switch to Species Guide (1st tab!)
     const submitBtn = await screen.findByRole('button', { name: '儲存筆記' });
     fireEvent.change(screen.getByLabelText('筆記內容'), {
       target: { value: TEST_PASSPHRASE },
@@ -542,24 +545,58 @@ describe('HK BioAtlas v2.5.1 Stealth Mode, Encrypted Vault, Dragonfly VS & Condi
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: '物種名錄與圖鑑' })).toBeInTheDocument();
+      const nav = screen.getByRole('navigation', { name: '主導覽選單' });
+      const navBtns = within(nav).getAllByRole('button');
+      expect(navBtns[0]).toHaveTextContent('物種名錄與圖鑑');
       expect(screen.getByRole('button', { name: '寄主生態與文獻' })).toBeInTheDocument();
+      // Automatically landed on Species Guide & Checklist without extra click
+      expect(screen.getByText(/全部動物界 \(10,996\)/)).toBeInTheDocument();
     });
     // Passphrase was never persisted into saved notes
     expect(screen.queryByText(TEST_PASSPHRASE)).not.toBeInTheDocument();
 
-    // 3) Verify decrypted Genus filter & Part II <-> Species Detail linkage work seamlessly
-    fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
-    await waitFor(() => {
-      expect(screen.getByText(/全部動物界 \(10,996\)/)).toBeInTheDocument();
-    });
+    // 3) Expand collapsible Advanced Filters -> test Suborder, Subfamily & Genus cascading filters
+    fireEvent.click(screen.getByRole('button', { name: /進階篩選/ }));
     const genusSelect = screen.getByLabelText('屬 Genus 篩選') as HTMLSelectElement;
     expect(genusSelect.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('目 Order 篩選'), {
       target: { value: 'Lepidoptera' },
     });
+    fireEvent.change(screen.getByLabelText('亞目 Suborder 篩選'), {
+      target: { value: 'Glossata' },
+    });
+    fireEvent.change(screen.getByLabelText('亞科 Subfamily 篩選'), {
+      target: { value: 'Papilioninae' },
+    });
     expect(genusSelect.disabled).toBe(false);
     fireEvent.change(genusSelect, { target: { value: 'Betaflora' } });
+    expect(screen.getByText('次示例鳳蝶')).toBeInTheDocument();
+
+    // 4) Open species detail modal -> add personal Tag + Order-specific Photo Progress -> verify on card & filter!
+    fireEvent.click(screen.getByText('次示例鳳蝶'));
+    const lepiDialog = await screen.findByRole('dialog');
+    expect(within(lepiDialog).getByText(/鱗翅目 Lepidoptera 專屬拍攝清單/)).toBeInTheDocument();
+    fireEvent.click(within(lepiDialog).getByRole('button', { name: '#見過' }));
+    fireEvent.change(within(lepiDialog).getByLabelText('新增自訂物種標籤'), {
+      target: { value: '沙羅洞首拍' },
+    });
+    fireEvent.click(within(lepiDialog).getByRole('button', { name: '加入' }));
+    fireEvent.click(within(lepiDialog).getByRole('button', { name: '翅面（展翅）' }));
+    expect(within(lepiDialog).getByText(/1\/6/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+
+    // Verify card displays Tag + Photo Progress badge and Tag/Photo filters find it
+    await waitFor(() => {
+      expect(screen.getByText('#見過')).toBeInTheDocument();
+      expect(screen.getByText('#沙羅洞首拍')).toBeInTheDocument();
+      expect(screen.getByText('1/6')).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText('個人 Tag 篩選'), {
+      target: { value: '沙羅洞首拍' },
+    });
+    fireEvent.change(screen.getByLabelText('拍攝記錄進度篩選'), {
+      target: { value: 'started' },
+    });
     expect(screen.getByText('次示例鳳蝶')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '寄主生態與文獻' }));
@@ -615,6 +652,9 @@ describe('HK BioAtlas v2.5.1 Stealth Mode, Encrypted Vault, Dragonfly VS & Condi
     fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
     await waitFor(() => {
       expect(screen.getByText(/全部動物界 \(10,996\)/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /進階篩選/ }));
+    await waitFor(() => {
       expect(screen.getByRole('option', { name: /蜻蛉目/ })).toBeInTheDocument();
     });
     fireEvent.change(screen.getByLabelText('目 Order 篩選'), {

@@ -62,6 +62,7 @@ export function createCustomSpotPayload(input: {
   lat: number;
   lng: number;
   primaryHabitat: HabitatType;
+  bestMonths?: number[];
   accessSummary: string;
   ecologicalHighlights: string;
   createdAt?: string;
@@ -70,6 +71,19 @@ export function createCustomSpotPayload(input: {
   const id =
     input.id ||
     `custom-spot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const normalizedMonths = Array.isArray(input.bestMonths)
+    ? Array.from(
+        new Set(
+          input.bestMonths
+            .map((m) => Math.trunc(Number(m)))
+            .filter((m) => m >= 1 && m <= 12)
+        )
+      ).sort((a, b) => a - b)
+    : [];
+  const bestMonths =
+    normalizedMonths.length > 0
+      ? normalizedMonths
+      : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   return {
     id,
     zhName: input.zhName.trim(),
@@ -80,7 +94,7 @@ export function createCustomSpotPayload(input: {
     primaryHabitat: input.primaryHabitat,
     habitats: [input.primaryHabitat],
     conservationDesignation: '個人自訂生態景點（本機儲存）',
-    bestMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    bestMonths,
     ecologicalHighlights: input.ecologicalHighlights.trim() || '個人新增之郊野觀察地點。',
     accessSummary: input.accessSummary.trim() || '自訂路線與交通備註。',
     featuredSpeciesIds: [],

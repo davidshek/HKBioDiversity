@@ -309,9 +309,14 @@ export interface TaxonomyFilterJumpRequest {
   phylum?: string;
   className?: string;
   order?: string;
+  suborder?: string;
   family?: string;
+  subfamily?: string;
   genus?: string;
 }
+
+export type SpeciesTagsMap = Record<string, string[]>;
+export type SpeciesPhotoProgressMap = Record<string, string[]>;
 
 export interface InsectReferenceRecord {
   index: number;

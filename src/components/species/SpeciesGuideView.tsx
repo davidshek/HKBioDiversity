@@ -1,15 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Download,
   Filter,
   GitCompare,
   Layers,
   Loader2,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  Tag,
+  Upload,
 } from 'lucide-react';
 import {
   ACTIVITY_META,
@@ -30,6 +37,15 @@ import {
   loadInsectsChecklist,
   loadTaxonomyIndex,
 } from '../../services/officialChecklist';
+import {
+  getAllTagStats,
+  getTagsForSpecies,
+} from '../../services/speciesTagsStorage';
+import {
+  getSpeciesPhotoSummary,
+  parseImportedPersonalSpeciesDataJson,
+  serializePersonalSpeciesDataToJson,
+} from '../../services/speciesPhotoProgressStorage';
 import type {
   ActivityPeriod,
   DragonflyGuideBundle,
@@ -38,6 +54,8 @@ import type {
   IUCNStatus,
   OfficialChecklistSpecies,
   Species,
+  SpeciesPhotoProgressMap,
+  SpeciesTagsMap,
   TaxonGroup,
   TaxonomyFilterJumpRequest,
   TaxonomyIndex,
@@ -53,6 +71,12 @@ import {
 interface SpeciesGuideViewProps {
   speciesList: Species[];
   spots: EcoSpot[];
+  speciesTagsMap: SpeciesTagsMap;
+  photoProgressMap: SpeciesPhotoProgressMap;
+  onImportPersonalBackup?: (imported: {
+    speciesTags: SpeciesTagsMap;
+    photoProgress: SpeciesPhotoProgressMap;
+  }) => void;
   onSelectCuratedSpecies: (speciesId: string) => void;
   onSelectOfficialSpecies: (item: OfficialChecklistSpecies) => void;
   onComparePair: (leftId: string, rightId: string) => void;
@@ -62,9 +86,14 @@ interface SpeciesGuideViewProps {
 
 const PAGE_SIZE = 60;
 
+type PhotoFilterStatus = 'all' | 'started' | 'complete' | 'unstarted';
+
 export function SpeciesGuideView({
   speciesList,
   spots,
+  speciesTagsMap,
+  photoProgressMap,
+  onImportPersonalBackup,
   onSelectCuratedSpecies,
   onSelectOfficialSpecies,
   onComparePair,
@@ -92,12 +121,20 @@ export function SpeciesGuideView({
   const [selectedPhylum, setSelectedPhylum] = useState<string>('all');
   const [selectedClass, setSelectedClass] = useState<string>('all');
   const [selectedOrder, setSelectedOrder] = useState<string>('all');
+  const [selectedSuborder, setSelectedSuborder] = useState<string>('all');
   const [selectedFamily, setSelectedFamily] = useState<string>('all');
+  const [selectedSubfamily, setSelectedSubfamily] = useState<string>('all');
   const [selectedGenus, setSelectedGenus] = useState<string>('all');
+  const [selectedTag, setSelectedTag] = useState<string>('all');
+  const [selectedPhotoStatus, setSelectedPhotoStatus] =
+    useState<PhotoFilterStatus>('all');
   const [officialQuery, setOfficialQuery] = useState('');
   const [onlyWithZh, setOnlyWithZh] = useState(false);
   const [onlyCuratedLinked, setOnlyCuratedLinked] = useState(false);
   const [onlyWithDragonflyGuide, setOnlyWithDragonflyGuide] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragonflyGuide, setDragonflyGuide] =
     useState<DragonflyGuideBundle | null>(null);
   const [page, setPage] = useState(1);
@@ -109,11 +146,17 @@ export function SpeciesGuideView({
     setSelectedPhylum(taxonomyJump.phylum || 'all');
     setSelectedClass(taxonomyJump.className || 'all');
     setSelectedOrder(taxonomyJump.order || 'all');
+    setSelectedSuborder(taxonomyJump.suborder || 'all');
     setSelectedFamily(taxonomyJump.family || 'all');
+    setSelectedSubfamily(taxonomyJump.subfamily || 'all');
     setSelectedGenus(taxonomyJump.genus || 'all');
+    setSelectedTag('all');
+    setSelectedPhotoStatus('all');
     setOfficialQuery('');
     setOnlyWithZh(false);
     setOnlyCuratedLinked(false);
+    setOnlyWithDragonflyGuide(false);
+    setShowAdvancedFilters(true);
     setPage(1);
     onConsumeTaxonomyJump?.();
   }, [taxonomyJump, onConsumeTaxonomyJump]);
@@ -179,7 +222,54 @@ export function SpeciesGuideView({
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [availableClasses, selectedClass]);
 
+  // Combined official Animalia list
+  const allOfficialSpecies = useMemo(
+    () => [...chordataList, ...insectsList],
+    [chordataList, insectsList]
+  );
+
+  const availableSuborders = useMemo(() => {
+    const map = new Map<string, { name: string; zh: string; count: number }>();
+    for (const item of allOfficialSpecies) {
+      if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
+      if (selectedClass !== 'all' && item.className !== selectedClass) continue;
+      if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
+      const sub = item.suborder?.trim();
+      if (!sub) continue;
+      const existing = map.get(sub);
+      if (existing) {
+        existing.count++;
+        if (!existing.zh && item.suborderZh) existing.zh = item.suborderZh;
+      } else {
+        map.set(sub, { name: sub, zh: item.suborderZh || '', count: 1 });
+      }
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [allOfficialSpecies, selectedPhylum, selectedClass, selectedOrder]);
+
   const availableFamilies = useMemo(() => {
+    if (selectedSuborder !== 'all') {
+      const map = new Map<string, { name: string; zh: string; count: number }>();
+      for (const item of allOfficialSpecies) {
+        if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
+        if (selectedClass !== 'all' && item.className !== selectedClass) continue;
+        if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
+        if ((item.suborder?.trim() || '') !== selectedSuborder) continue;
+        if (!item.family) continue;
+        const existing = map.get(item.family);
+        if (existing) {
+          existing.count++;
+          if (!existing.zh && item.familyZh) existing.zh = item.familyZh;
+        } else {
+          map.set(item.family, {
+            name: item.family,
+            zh: item.familyZh || '',
+            count: 1,
+          });
+        }
+      }
+      return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+    }
     const orders =
       selectedOrder === 'all'
         ? availableOrders
@@ -187,17 +277,60 @@ export function SpeciesGuideView({
     return orders
       .flatMap((o) => o.families)
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [availableOrders, selectedOrder]);
+  }, [
+    allOfficialSpecies,
+    availableOrders,
+    selectedPhylum,
+    selectedClass,
+    selectedOrder,
+    selectedSuborder,
+  ]);
 
-  // Combined official Animalia list
-  const allOfficialSpecies = useMemo(
-    () => [...chordataList, ...insectsList],
-    [chordataList, insectsList]
-  );
+  const isSubfamilyFilterEnabled =
+    selectedOrder !== 'all' ||
+    selectedSuborder !== 'all' ||
+    selectedFamily !== 'all';
 
-  // Genus filter activates only once an Order or Family is chosen (avoids 5,700-item unfiltered dropdown)
+  const availableSubfamilies = useMemo(() => {
+    if (!isSubfamilyFilterEnabled) return [];
+    const map = new Map<string, { name: string; zh: string; count: number }>();
+    for (const item of allOfficialSpecies) {
+      if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
+      if (selectedClass !== 'all' && item.className !== selectedClass) continue;
+      if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
+      if (
+        selectedSuborder !== 'all' &&
+        (item.suborder?.trim() || '') !== selectedSuborder
+      )
+        continue;
+      if (selectedFamily !== 'all' && item.family !== selectedFamily) continue;
+      const sf = item.subfamily?.trim();
+      if (!sf) continue;
+      const existing = map.get(sf);
+      if (existing) {
+        existing.count++;
+        if (!existing.zh && item.subfamilyZh) existing.zh = item.subfamilyZh;
+      } else {
+        map.set(sf, { name: sf, zh: item.subfamilyZh || '', count: 1 });
+      }
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [
+    allOfficialSpecies,
+    isSubfamilyFilterEnabled,
+    selectedPhylum,
+    selectedClass,
+    selectedOrder,
+    selectedSuborder,
+    selectedFamily,
+  ]);
+
+  // Genus filter activates once an Order, Suborder, Family or Subfamily is chosen
   const isGenusFilterEnabled =
-    selectedOrder !== 'all' || selectedFamily !== 'all';
+    selectedOrder !== 'all' ||
+    selectedSuborder !== 'all' ||
+    selectedFamily !== 'all' ||
+    selectedSubfamily !== 'all';
 
   const availableGenera = useMemo(() => {
     if (!isGenusFilterEnabled) return [];
@@ -206,7 +339,17 @@ export function SpeciesGuideView({
       if (selectedPhylum !== 'all' && item.phylum !== selectedPhylum) continue;
       if (selectedClass !== 'all' && item.className !== selectedClass) continue;
       if (selectedOrder !== 'all' && item.order !== selectedOrder) continue;
+      if (
+        selectedSuborder !== 'all' &&
+        (item.suborder?.trim() || '') !== selectedSuborder
+      )
+        continue;
       if (selectedFamily !== 'all' && item.family !== selectedFamily) continue;
+      if (
+        selectedSubfamily !== 'all' &&
+        (item.subfamily?.trim() || '') !== selectedSubfamily
+      )
+        continue;
       const g = item.genus;
       if (!g) continue;
       const existing = map.get(g);
@@ -224,8 +367,15 @@ export function SpeciesGuideView({
     selectedPhylum,
     selectedClass,
     selectedOrder,
+    selectedSuborder,
     selectedFamily,
+    selectedSubfamily,
   ]);
+
+  const allTagStats = useMemo(
+    () => getAllTagStats(speciesTagsMap),
+    [speciesTagsMap]
+  );
 
   const filteredOfficial = useMemo(() => {
     const q = officialQuery.trim().toLowerCase();
@@ -235,9 +385,43 @@ export function SpeciesGuideView({
       if (selectedClass !== 'all' && item.className !== selectedClass)
         return false;
       if (selectedOrder !== 'all' && item.order !== selectedOrder) return false;
+      if (
+        selectedSuborder !== 'all' &&
+        (item.suborder?.trim() || '') !== selectedSuborder
+      )
+        return false;
       if (selectedFamily !== 'all' && item.family !== selectedFamily)
         return false;
+      if (
+        selectedSubfamily !== 'all' &&
+        (item.subfamily?.trim() || '') !== selectedSubfamily
+      )
+        return false;
       if (selectedGenus !== 'all' && item.genus !== selectedGenus) return false;
+
+      if (selectedTag !== 'all') {
+        const tags = getTagsForSpecies(speciesTagsMap, item.scientificName);
+        if (selectedTag === '__any__') {
+          if (tags.length === 0) return false;
+        } else if (!tags.includes(selectedTag)) {
+          return false;
+        }
+      }
+
+      if (selectedPhotoStatus !== 'all') {
+        const summary = getSpeciesPhotoSummary(
+          photoProgressMap,
+          item.scientificName,
+          { order: item.order, className: item.className }
+        );
+        if (selectedPhotoStatus === 'started' && summary.completed === 0)
+          return false;
+        if (selectedPhotoStatus === 'complete' && !summary.isComplete)
+          return false;
+        if (selectedPhotoStatus === 'unstarted' && summary.completed > 0)
+          return false;
+      }
+
       if (onlyWithZh && !item.zhName) return false;
       if (onlyCuratedLinked && !item.curatedSpeciesId) return false;
       if (onlyWithDragonflyGuide) {
@@ -248,7 +432,8 @@ export function SpeciesGuideView({
       }
 
       if (q) {
-        const hay = `${item.scientificName} ${item.zhName} ${item.enName} ${item.order} ${item.orderZh} ${item.suborder || ''} ${item.suborderZh || ''} ${item.superfamily || ''} ${item.superfamilyZh || ''} ${item.family} ${item.familyZh} ${item.subfamily || ''} ${item.subfamilyZh || ''} ${item.genus} ${item.genusZh} ${item.authority || ''}`.toLowerCase();
+        const tags = getTagsForSpecies(speciesTagsMap, item.scientificName);
+        const hay = `${item.scientificName} ${item.zhName} ${item.enName} ${item.order} ${item.orderZh} ${item.suborder || ''} ${item.suborderZh || ''} ${item.superfamily || ''} ${item.superfamilyZh || ''} ${item.family} ${item.familyZh} ${item.subfamily || ''} ${item.subfamilyZh || ''} ${item.genus} ${item.genusZh} ${item.authority || ''} ${tags.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -258,13 +443,62 @@ export function SpeciesGuideView({
     selectedPhylum,
     selectedClass,
     selectedOrder,
+    selectedSuborder,
     selectedFamily,
+    selectedSubfamily,
     selectedGenus,
+    selectedTag,
+    selectedPhotoStatus,
+    speciesTagsMap,
+    photoProgressMap,
     onlyWithZh,
     onlyCuratedLinked,
     onlyWithDragonflyGuide,
     dragonflyGuide,
     officialQuery,
+  ]);
+
+  const photographedInFilteredCount = useMemo(() => {
+    let count = 0;
+    for (const item of filteredOfficial) {
+      const summary = getSpeciesPhotoSummary(
+        photoProgressMap,
+        item.scientificName,
+        { order: item.order, className: item.className }
+      );
+      if (summary.completed > 0) count++;
+    }
+    return count;
+  }, [filteredOfficial, photoProgressMap]);
+
+  const activeAdvancedFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedPhylum !== 'all') count++;
+    if (selectedClass !== 'all') count++;
+    if (selectedOrder !== 'all') count++;
+    if (selectedSuborder !== 'all') count++;
+    if (selectedFamily !== 'all') count++;
+    if (selectedSubfamily !== 'all') count++;
+    if (selectedGenus !== 'all') count++;
+    if (selectedTag !== 'all') count++;
+    if (selectedPhotoStatus !== 'all') count++;
+    if (onlyWithZh) count++;
+    if (onlyCuratedLinked) count++;
+    if (onlyWithDragonflyGuide) count++;
+    return count;
+  }, [
+    selectedPhylum,
+    selectedClass,
+    selectedOrder,
+    selectedSuborder,
+    selectedFamily,
+    selectedSubfamily,
+    selectedGenus,
+    selectedTag,
+    selectedPhotoStatus,
+    onlyWithZh,
+    onlyCuratedLinked,
+    onlyWithDragonflyGuide,
   ]);
 
   // Reset pagination whenever official filters change
@@ -274,8 +508,12 @@ export function SpeciesGuideView({
     selectedPhylum,
     selectedClass,
     selectedOrder,
+    selectedSuborder,
     selectedFamily,
+    selectedSubfamily,
     selectedGenus,
+    selectedTag,
+    selectedPhotoStatus,
     onlyWithZh,
     onlyCuratedLinked,
     onlyWithDragonflyGuide,
@@ -312,8 +550,12 @@ export function SpeciesGuideView({
     setSelectedPhylum('all');
     setSelectedClass('all');
     setSelectedOrder('all');
+    setSelectedSuborder('all');
     setSelectedFamily('all');
+    setSelectedSubfamily('all');
     setSelectedGenus('all');
+    setSelectedTag('all');
+    setSelectedPhotoStatus('all');
     setOfficialQuery('');
     setOnlyWithZh(false);
     setOnlyCuratedLinked(false);
@@ -321,33 +563,75 @@ export function SpeciesGuideView({
     setPage(1);
   }
 
+  function handleExportPersonalBackup() {
+    const json = serializePersonalSpeciesDataToJson(
+      speciesTagsMap,
+      photoProgressMap
+    );
+    const stamp = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hk-bioatlas-tags-photos-${stamp}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupNotice('已匯出個人 Tag 與拍攝進度 JSON 備份。');
+  }
+
+  function handleImportBackupFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !onImportPersonalBackup) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const imported = parseImportedPersonalSpeciesDataJson(
+          String(reader.result ?? '')
+        );
+        onImportPersonalBackup(imported);
+        const tagSpecies = Object.keys(imported.speciesTags).length;
+        const photoSpecies = Object.keys(imported.photoProgress).length;
+        setBackupNotice(
+          `成功合併匯入：${tagSpecies} 種物種標籤、${photoSpecies} 種拍攝進度。`
+        );
+      } catch (err) {
+        setBackupNotice(
+          err instanceof Error ? `匯入失敗：${err.message}` : '匯入 JSON 失敗。'
+        );
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
   return (
-    <div className="space-y-5">
-      {/* Top Mode Switcher: Official AFCD Master Checklist vs 28 Curated Deep-Dive */}
-      <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 font-serif-editorial text-lg font-bold text-[var(--text-primary)]">
-              <Layers className="h-5 w-5 text-[var(--accent-primary)]" />
+    <div className="space-y-3 sm:space-y-4">
+      {/* Compact Top Mode Switcher Bar */}
+      <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 shadow-xs sm:px-4 sm:py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-1.5 font-serif-editorial text-base font-bold text-[var(--text-primary)] sm:text-lg">
+              <Layers className="h-4 w-4 shrink-0 text-[var(--accent-primary)] sm:h-5 sm:w-5" />
               香港官方物種名錄與圖鑑
             </h2>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            <p className="mt-0.5 hidden text-xs text-[var(--text-muted)] sm:block">
               以漁護署 data.gov.hk《香港生物多樣性物種名錄》（脊索動物門）及《香港昆蟲名錄 第二版》（2025）作分類骨架
             </p>
           </div>
 
-          <div className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1">
+          <div className="inline-flex w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 sm:w-auto sm:p-1">
             <button
               type="button"
               onClick={() => setMode('official')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:flex-initial sm:px-3 ${
                 mode === 'official'
                   ? 'bg-[var(--accent-primary)] text-white shadow-xs dark:text-[#0c1210]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <BookOpen className="h-3.5 w-3.5" />
-              全部官方動物名錄
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span>官方名錄</span>
               <span className="font-mono-sci opacity-90">
                 ({taxIndex ? taxIndex.totalAnimaliaSpecies.toLocaleString() : '…'})
               </span>
@@ -355,14 +639,14 @@ export function SpeciesGuideView({
             <button
               type="button"
               onClick={() => setMode('curated')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:flex-initial sm:px-3 ${
                 mode === 'curated'
                   ? 'bg-[var(--accent-primary)] text-white shadow-xs dark:text-[#0c1210]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              深度導賞圖鑑 ({speciesList.length})
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span>深度導賞 ({speciesList.length})</span>
             </button>
           </div>
         </div>
@@ -370,235 +654,434 @@ export function SpeciesGuideView({
 
       {/* ==================== OFFICIAL TAXONOMIC BACKBONE MODE ==================== */}
       {mode === 'official' && (
-        <div className="space-y-4">
-          <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold text-[var(--text-primary)]">
-                  官方分類骨架（門 → 綱 → 目 → 科 → 屬）
-                </span>
-                <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-mono-sci text-xs font-semibold text-[var(--accent-primary)]">
-                  符合 {filteredOfficial.length.toLocaleString()} 種
-                </span>
-              </div>
-              {(selectedPhylum !== 'all' ||
-                selectedClass !== 'all' ||
-                selectedOrder !== 'all' ||
-                selectedFamily !== 'all' ||
-                selectedGenus !== 'all' ||
-                officialQuery ||
-                onlyWithZh ||
-                onlyCuratedLinked) && (
-                <button
-                  type="button"
-                  onClick={resetOfficialFilters}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> 重設分類篩選
-                </button>
-              )}
-            </div>
-
-            {/* Phylum -> Class Quick Pills */}
-            {taxIndex && (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPhylum('all');
-                    setSelectedClass('all');
-                    setSelectedOrder('all');
-                    setSelectedFamily('all');
-                    setSelectedGenus('all');
-                  }}
-                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                    selectedPhylum === 'all' && selectedClass === 'all'
-                      ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
-                      : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-                  }`}
-                >
-                  全部動物界 ({taxIndex.totalAnimaliaSpecies.toLocaleString()})
-                </button>
-                {taxIndex.taxonomyTree.flatMap((phylum) =>
-                  phylum.classes.map((cls) => {
-                    const active = selectedClass === cls.name;
-                    return (
-                      <button
-                        key={`${phylum.name}-${cls.name}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedPhylum(phylum.name);
-                          setSelectedClass(cls.name);
-                          setSelectedOrder('all');
-                          setSelectedFamily('all');
-                          setSelectedGenus('all');
-                        }}
-                        className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                          active
-                            ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
-                            : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-                        }`}
-                      >
-                        {cls.zh} {cls.name} ({cls.count.toLocaleString()})
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            )}
-
-            {/* Cascading Taxonomic Dropdowns + Search */}
-            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
-              <div className="relative sm:col-span-2 lg:col-span-1">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+        <div className="space-y-3">
+          <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs sm:p-4">
+            {/* Row 1: Search + Advanced Filter Toggle + Live Match & Photo Count */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
                 <input
                   type="search"
                   value={officialQuery}
                   onChange={(e) => setOfficialQuery(e.target.value)}
-                  placeholder="搜尋學名／中文／英文／科名／屬名…"
+                  placeholder="搜尋學名／中文／英文／科／屬／Tag…"
+                  aria-label="搜尋官方物種名錄"
                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </div>
 
-              <select
-                aria-label="門 Phylum 篩選"
-                value={selectedPhylum}
-                onChange={(e) => {
-                  setSelectedPhylum(e.target.value);
-                  setSelectedClass('all');
-                  setSelectedOrder('all');
-                  setSelectedFamily('all');
-                  setSelectedGenus('all');
-                }}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters((v) => !v)}
+                aria-expanded={showAdvancedFilters}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  showAdvancedFilters || activeAdvancedFilterCount > 0
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                }`}
               >
-                <option value="all">全部門 (Phylum)</option>
-                {taxIndex?.taxonomyTree.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.zh} {p.name} ({p.count.toLocaleString()})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="綱 Class 篩選"
-                value={selectedClass}
-                onChange={(e) => {
-                  setSelectedClass(e.target.value);
-                  setSelectedOrder('all');
-                  setSelectedFamily('all');
-                  setSelectedGenus('all');
-                }}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-              >
-                <option value="all">全部綱 (Class)</option>
-                {availableClasses.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.zh} {c.name} ({c.count.toLocaleString()})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="目 Order 篩選"
-                value={selectedOrder}
-                onChange={(e) => {
-                  setSelectedOrder(e.target.value);
-                  setSelectedFamily('all');
-                  setSelectedGenus('all');
-                }}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-              >
-                <option value="all">全部目 (Order · {availableOrders.length})</option>
-                {availableOrders.map((o) => (
-                  <option key={o.name} value={o.name}>
-                    {o.zh ? `${o.zh} ` : ''}
-                    {o.name} ({o.count.toLocaleString()})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="科 Family 篩選"
-                value={selectedFamily}
-                onChange={(e) => {
-                  setSelectedFamily(e.target.value);
-                  setSelectedGenus('all');
-                }}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-              >
-                <option value="all">
-                  全部科 (Family · {availableFamilies.length})
-                </option>
-                {availableFamilies.map((f) => (
-                  <option key={f.name} value={f.name}>
-                    {f.zh ? `${f.zh} ` : ''}
-                    {f.name} ({f.count.toLocaleString()})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="屬 Genus 篩選"
-                value={selectedGenus}
-                disabled={!isGenusFilterEnabled}
-                onChange={(e) => setSelectedGenus(e.target.value)}
-                title={
-                  isGenusFilterEnabled
-                    ? '按屬篩選物種'
-                    : '請先選擇「目」或「科」以啟用屬篩選'
-                }
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {!isGenusFilterEnabled ? (
-                  <option value="all">全部屬 (請先選擇目或科)</option>
-                ) : (
-                  <>
-                    <option value="all">
-                      全部屬 (Genus · {availableGenera.length})
-                    </option>
-                    {availableGenera.map((g) => (
-                      <option key={g.name} value={g.name}>
-                        {g.zh ? `${g.zh} ` : ''}
-                        {g.name} ({g.count.toLocaleString()})
-                      </option>
-                    ))}
-                  </>
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>進階篩選</span>
+                {activeAdvancedFilterCount > 0 && (
+                  <span className="rounded-full bg-[var(--accent-primary)] px-1.5 py-0.2 font-mono-sci text-[10px] text-white dark:text-[#0c1210]">
+                    {activeAdvancedFilterCount}
+                  </span>
                 )}
-              </select>
+                {showAdvancedFilters ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-[var(--text-secondary)]">
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={onlyWithZh}
-                  onChange={(e) => setOnlyWithZh(e.target.checked)}
-                  className="rounded accent-[var(--accent-primary)]"
-                />
-                僅顯示附漁護署官方中文俗名
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={onlyCuratedLinked}
-                  onChange={(e) => setOnlyCuratedLinked(e.target.checked)}
-                  className="rounded accent-[var(--accent-primary)]"
-                />
-                僅顯示含「深度導賞檔案」物種
-              </label>
-              {dragonflyGuide && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
-                  <input
-                    type="checkbox"
-                    checked={onlyWithDragonflyGuide}
-                    onChange={(e) => setOnlyWithDragonflyGuide(e.target.checked)}
-                    className="rounded accent-amber-600"
-                  />
-                  僅顯示含《香港蜻蜓》圖鑑詳情 ({dragonflyGuide.speciesCount})
-                </label>
+            {/* Row 2: Single-line Horizontal Scrollable Class Quick Pills + Compact Counts */}
+            {taxIndex && (
+              <div className="mt-2 flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-nowrap gap-1.5 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPhylum('all');
+                      setSelectedClass('all');
+                      setSelectedOrder('all');
+                      setSelectedSuborder('all');
+                      setSelectedFamily('all');
+                      setSelectedSubfamily('all');
+                      setSelectedGenus('all');
+                    }}
+                    className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      selectedPhylum === 'all' && selectedClass === 'all'
+                        ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                        : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                    }`}
+                  >
+                    全部動物界 ({taxIndex.totalAnimaliaSpecies.toLocaleString()})
+                  </button>
+                  {taxIndex.taxonomyTree.flatMap((phylum) =>
+                    phylum.classes.map((cls) => {
+                      const active = selectedClass === cls.name;
+                      return (
+                        <button
+                          key={`${phylum.name}-${cls.name}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPhylum(phylum.name);
+                            setSelectedClass(cls.name);
+                            setSelectedOrder('all');
+                            setSelectedSuborder('all');
+                            setSelectedFamily('all');
+                            setSelectedSubfamily('all');
+                            setSelectedGenus('all');
+                          }}
+                          className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                              : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                          }`}
+                        >
+                          {cls.zh} ({cls.count.toLocaleString()})
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Compact Status Bar: Matched Count, Photographed Count & Reset */}
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-mono-sci font-semibold text-[var(--accent-primary)]">
+                  符合 {filteredOfficial.length.toLocaleString()} 種
+                </span>
+                {photographedInFilteredCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-mono-sci font-semibold text-emerald-700 dark:text-emerald-300">
+                    <Camera className="h-3 w-3" /> 已拍 {photographedInFilteredCount} 種
+                  </span>
+                )}
+                {!showAdvancedFilters && selectedOrder !== 'all' && (
+                  <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--text-secondary)]">
+                    目：{selectedOrder}
+                    {selectedSuborder !== 'all' ? ` › ${selectedSuborder}` : ''}
+                    {selectedFamily !== 'all' ? ` › ${selectedFamily}` : ''}
+                    {selectedSubfamily !== 'all' ? ` › ${selectedSubfamily}` : ''}
+                    {selectedGenus !== 'all' ? ` › ${selectedGenus}` : ''}
+                  </span>
+                )}
+                {!showAdvancedFilters && selectedTag !== 'all' && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-500/12 px-2 py-0.5 font-medium text-sky-700 dark:text-sky-300">
+                    <Tag className="h-2.5 w-2.5" />
+                    {selectedTag === '__any__' ? '已標記 Tag' : `#${selectedTag}`}
+                  </span>
+                )}
+              </div>
+
+              {(activeAdvancedFilterCount > 0 || officialQuery) && (
+                <button
+                  type="button"
+                  onClick={resetOfficialFilters}
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                >
+                  <RotateCcw className="h-3 w-3" /> 重設
+                </button>
               )}
             </div>
+
+            {/* Collapsible Compact Advanced Taxonomic + Tag + Photo Filters */}
+            {showAdvancedFilters && (
+              <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                  <select
+                    aria-label="門 Phylum 篩選"
+                    value={selectedPhylum}
+                    onChange={(e) => {
+                      setSelectedPhylum(e.target.value);
+                      setSelectedClass('all');
+                      setSelectedOrder('all');
+                      setSelectedSuborder('all');
+                      setSelectedFamily('all');
+                      setSelectedSubfamily('all');
+                      setSelectedGenus('all');
+                    }}
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="all">全部門 (Phylum)</option>
+                    {taxIndex?.taxonomyTree.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.zh} {p.name} ({p.count.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="綱 Class 篩選"
+                    value={selectedClass}
+                    onChange={(e) => {
+                      setSelectedClass(e.target.value);
+                      setSelectedOrder('all');
+                      setSelectedSuborder('all');
+                      setSelectedFamily('all');
+                      setSelectedSubfamily('all');
+                      setSelectedGenus('all');
+                    }}
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="all">全部綱 (Class)</option>
+                    {availableClasses.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.zh} {c.name} ({c.count.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="目 Order 篩選"
+                    value={selectedOrder}
+                    onChange={(e) => {
+                      setSelectedOrder(e.target.value);
+                      setSelectedSuborder('all');
+                      setSelectedFamily('all');
+                      setSelectedSubfamily('all');
+                      setSelectedGenus('all');
+                    }}
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="all">
+                      全部目 (Order · {availableOrders.length})
+                    </option>
+                    {availableOrders.map((o) => (
+                      <option key={o.name} value={o.name}>
+                        {o.zh ? `${o.zh} ` : ''}
+                        {o.name} ({o.count.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="亞目 Suborder 篩選"
+                    value={selectedSuborder}
+                    disabled={availableSuborders.length === 0}
+                    onChange={(e) => {
+                      setSelectedSuborder(e.target.value);
+                      setSelectedFamily('all');
+                      setSelectedSubfamily('all');
+                      setSelectedGenus('all');
+                    }}
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {availableSuborders.length === 0 ? (
+                      <option value="all">無細分亞目</option>
+                    ) : (
+                      <>
+                        <option value="all">
+                          全部亞目 (Suborder · {availableSuborders.length})
+                        </option>
+                        {availableSuborders.map((so) => (
+                          <option key={so.name} value={so.name}>
+                            {so.zh ? `${so.zh} ` : ''}
+                            {so.name} ({so.count.toLocaleString()})
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+
+                  <select
+                    aria-label="科 Family 篩選"
+                    value={selectedFamily}
+                    onChange={(e) => {
+                      setSelectedFamily(e.target.value);
+                      setSelectedSubfamily('all');
+                      setSelectedGenus('all');
+                    }}
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="all">
+                      全部科 (Family · {availableFamilies.length})
+                    </option>
+                    {availableFamilies.map((f) => (
+                      <option key={f.name} value={f.name}>
+                        {f.zh ? `${f.zh} ` : ''}
+                        {f.name} ({f.count.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="亞科 Subfamily 篩選"
+                    value={selectedSubfamily}
+                    disabled={
+                      !isSubfamilyFilterEnabled ||
+                      availableSubfamilies.length === 0
+                    }
+                    onChange={(e) => {
+                      setSelectedSubfamily(e.target.value);
+                      setSelectedGenus('all');
+                    }}
+                    title={
+                      !isSubfamilyFilterEnabled
+                        ? '請先選擇「目」、「亞目」或「科」以啟用亞科篩選'
+                        : '按亞科篩選物種'
+                    }
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {!isSubfamilyFilterEnabled ? (
+                      <option value="all">全部亞科 (先選目/科)</option>
+                    ) : availableSubfamilies.length === 0 ? (
+                      <option value="all">無細分亞科</option>
+                    ) : (
+                      <>
+                        <option value="all">
+                          全部亞科 (Subfamily · {availableSubfamilies.length})
+                        </option>
+                        {availableSubfamilies.map((sf) => (
+                          <option key={sf.name} value={sf.name}>
+                            {sf.zh ? `${sf.zh} ` : ''}
+                            {sf.name} ({sf.count.toLocaleString()})
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+
+                  <select
+                    aria-label="屬 Genus 篩選"
+                    value={selectedGenus}
+                    disabled={!isGenusFilterEnabled}
+                    onChange={(e) => setSelectedGenus(e.target.value)}
+                    title={
+                      isGenusFilterEnabled
+                        ? '按屬篩選物種'
+                        : '請先選擇「目」或「科」以啟用屬篩選'
+                    }
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {!isGenusFilterEnabled ? (
+                      <option value="all">全部屬 (先選目/科)</option>
+                    ) : (
+                      <>
+                        <option value="all">
+                          全部屬 (Genus · {availableGenera.length})
+                        </option>
+                        {availableGenera.map((g) => (
+                          <option key={g.name} value={g.name}>
+                            {g.zh ? `${g.zh} ` : ''}
+                            {g.name} ({g.count.toLocaleString()})
+                          </option>
+                        ))}
+                      </>
+                    )}
+                  </select>
+
+                  <select
+                    aria-label="個人 Tag 篩選"
+                    value={selectedTag}
+                    onChange={(e) => setSelectedTag(e.target.value)}
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="all">全部 Tag 標籤</option>
+                    <option value="__any__">
+                      任何已標記物種 ({Object.keys(speciesTagsMap).length})
+                    </option>
+                    {allTagStats.map((t) => (
+                      <option key={t.tag} value={t.tag}>
+                        #{t.tag} ({t.count})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="拍攝記錄進度篩選"
+                    value={selectedPhotoStatus}
+                    onChange={(e) =>
+                      setSelectedPhotoStatus(
+                        e.target.value as PhotoFilterStatus
+                      )
+                    }
+                    className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="all">全部拍攝狀態</option>
+                    <option value="started">已有拍攝記錄</option>
+                    <option value="complete">已完成全部拍攝特徵</option>
+                    <option value="unstarted">尚未拍攝</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs text-[var(--text-secondary)]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={onlyWithZh}
+                        onChange={(e) => setOnlyWithZh(e.target.checked)}
+                        className="rounded accent-[var(--accent-primary)]"
+                      />
+                      附官方中文名
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={onlyCuratedLinked}
+                        onChange={(e) => setOnlyCuratedLinked(e.target.checked)}
+                        className="rounded accent-[var(--accent-primary)]"
+                      />
+                      深度導賞檔案
+                    </label>
+                    {dragonflyGuide && (
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
+                        <input
+                          type="checkbox"
+                          checked={onlyWithDragonflyGuide}
+                          onChange={(e) =>
+                            setOnlyWithDragonflyGuide(e.target.checked)
+                          }
+                          className="rounded accent-amber-600"
+                        />
+                        香港蜻蜓圖鑑 ({dragonflyGuide.speciesCount})
+                      </label>
+                    )}
+                  </div>
+
+                  {/* Personal Tags + Photo Progress JSON Backup */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleExportPersonalBackup}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                      title="匯出個人 Tag 與拍攝進度 JSON 備份"
+                    >
+                      <Download className="h-3 w-3" /> 備份 Tag/拍攝
+                    </button>
+                    {onImportPersonalBackup && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => backupFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                          title="匯入並合併個人 Tag 與拍攝進度 JSON"
+                        >
+                          <Upload className="h-3 w-3" /> 匯入
+                        </button>
+                        <input
+                          ref={backupFileInputRef}
+                          type="file"
+                          accept="application/json,.json"
+                          onChange={handleImportBackupFile}
+                          className="hidden"
+                        />
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {backupNotice && (
+                  <p className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary)]">
+                    {backupNotice}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           {loadingOfficial ? (
@@ -626,12 +1109,21 @@ export function SpeciesGuideView({
                           item.zhName
                         )
                       : null;
+                  const itemTags = getTagsForSpecies(
+                    speciesTagsMap,
+                    item.scientificName
+                  );
+                  const photoSummary = getSpeciesPhotoSummary(
+                    photoProgressMap,
+                    item.scientificName,
+                    { order: item.order, className: item.className }
+                  );
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => onSelectOfficialSpecies(item)}
-                      className="group flex items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 text-left transition-all hover:border-[var(--accent-primary)] hover:shadow-sm"
+                      className="group flex items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left transition-all hover:border-[var(--accent-primary)] hover:shadow-sm sm:p-3.5"
                     >
                       {curated && (
                         <img
@@ -655,6 +1147,18 @@ export function SpeciesGuideView({
                           {dfProfile && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                               蜻蜓圖鑑{dfProfile.bodyLength ? ` · ${dfProfile.bodyLength}` : ''}
+                            </span>
+                          )}
+                          {photoSummary.completed > 0 && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono-sci text-[10px] font-semibold ${
+                                photoSummary.isComplete
+                                  ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                              }`}
+                            >
+                              <Camera className="h-2.5 w-2.5" />
+                              {photoSummary.completed}/{photoSummary.total}
                             </span>
                           )}
                           {item.pdfPage && (
@@ -687,6 +1191,9 @@ export function SpeciesGuideView({
                         <p className="mt-1.5 truncate text-[10px] text-[var(--text-muted)]">
                           科：{item.familyZh ? `${item.familyZh} ` : ''}
                           {item.family}
+                          {item.subfamily
+                            ? ` › ${item.subfamilyZh ? `${item.subfamilyZh} ` : ''}${item.subfamily}`
+                            : ''}
                           {item.genus
                             ? ` · 屬：${item.genusZh ? `${item.genusZh} ` : ''}${item.genus}`
                             : ''}
@@ -694,6 +1201,19 @@ export function SpeciesGuideView({
                             ? ` · ${item.synonyms.length} 異名`
                             : ''}
                         </p>
+
+                        {itemTags.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {itemTags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="inline-flex items-center gap-0.5 rounded-full bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300"
+                              >
+                                #{tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </button>
                   );
@@ -947,71 +1467,109 @@ export function SpeciesGuideView({
 
           {filteredCurated.length > 0 ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredCurated.map((sp) => (
-                <article
-                  key={sp.id}
-                  className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-all hover:border-[var(--accent-primary)] hover:shadow-md"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectCuratedSpecies(sp.id)}
-                    className="flex flex-1 flex-col text-left"
+              {filteredCurated.map((sp) => {
+                const spTags = getTagsForSpecies(
+                  speciesTagsMap,
+                  sp.scientificName
+                );
+                const spPhoto = getSpeciesPhotoSummary(
+                  photoProgressMap,
+                  sp.scientificName,
+                  { taxonGroup: sp.taxonGroup }
+                );
+                return (
+                  <article
+                    key={sp.id}
+                    className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-all hover:border-[var(--accent-primary)] hover:shadow-md"
                   >
-                    <div className="p-2.5 pb-0">
-                      <VerifiedPhotoBox
-                        photo={sp.referencePhoto}
-                        alt={`${sp.zhName} (${sp.scientificName})`}
-                        aspectClass="aspect-[4/3]"
-                      />
-                    </div>
-                    <div className="flex flex-1 flex-col p-3.5">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <TaxonBadge taxon={sp.taxonGroup} />
-                        <IucnBadge status={sp.iucnStatus} compact />
+                    <button
+                      type="button"
+                      onClick={() => onSelectCuratedSpecies(sp.id)}
+                      className="flex flex-1 flex-col text-left"
+                    >
+                      <div className="p-2.5 pb-0">
+                        <VerifiedPhotoBox
+                          photo={sp.referencePhoto}
+                          alt={`${sp.zhName} (${sp.scientificName})`}
+                          aspectClass="aspect-[4/3]"
+                        />
                       </div>
-                      <h3 className="mt-2 font-serif-editorial text-base font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
-                        {sp.zhName}
-                      </h3>
-                      <p className="text-xs text-[var(--text-secondary)]">
-                        {sp.enName}
-                      </p>
-                      <p className="font-mono-sci text-[11px] italic text-[var(--text-muted)]">
-                        {sp.scientificName}
-                      </p>
-
-                      <div className="mt-2.5 flex flex-wrap gap-1">
-                        <LegalBadge labels={sp.hkProtection} />
-                      </div>
-
-                      <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        {sp.diagnosticTraits[0]}
-                      </p>
-
-                      <div className="mt-auto pt-3">
-                        <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-                          <span>香港活躍月份 (1–12月)</span>
-                          <span>{ACTIVITY_META[sp.activityPeriod].zh}</span>
+                      <div className="flex flex-1 flex-col p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <TaxonBadge taxon={sp.taxonGroup} />
+                          <div className="flex items-center gap-1">
+                            {spPhoto.completed > 0 && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono-sci text-[10px] font-semibold ${
+                                  spPhoto.isComplete
+                                    ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                                }`}
+                              >
+                                <Camera className="h-2.5 w-2.5" />
+                                {spPhoto.completed}/{spPhoto.total}
+                              </span>
+                            )}
+                            <IucnBadge status={sp.iucnStatus} compact />
+                          </div>
                         </div>
-                        <SeasonMiniStrip activeMonths={sp.activeMonths} />
-                      </div>
-                    </div>
-                  </button>
+                        <h3 className="mt-2 font-serif-editorial text-base font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)]">
+                          {sp.zhName}
+                        </h3>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {sp.enName}
+                        </p>
+                        <p className="font-mono-sci text-[11px] italic text-[var(--text-muted)]">
+                          {sp.scientificName}
+                        </p>
 
-                  {sp.similarSpecies.length > 0 && (
-                    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onComparePair(sp.id, sp.similarSpecies[0].speciesId)
-                        }
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
-                      >
-                        <GitCompare className="h-3.5 w-3.5" /> 與易混淆種並列對比
-                      </button>
-                    </div>
-                  )}
-                </article>
-              ))}
+                        <div className="mt-2.5 flex flex-wrap gap-1">
+                          <LegalBadge labels={sp.hkProtection} />
+                        </div>
+
+                        {spTags.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {spTags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="inline-flex items-center rounded-full bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300"
+                              >
+                                #{tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                          {sp.diagnosticTraits[0]}
+                        </p>
+
+                        <div className="mt-auto pt-3">
+                          <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+                            <span>香港活躍月份 (1–12月)</span>
+                            <span>{ACTIVITY_META[sp.activityPeriod].zh}</span>
+                          </div>
+                          <SeasonMiniStrip activeMonths={sp.activeMonths} />
+                        </div>
+                      </div>
+                    </button>
+
+                    {sp.similarSpecies.length > 0 && (
+                      <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onComparePair(sp.id, sp.similarSpecies[0].speciesId)
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                        >
+                          <GitCompare className="h-3.5 w-3.5" /> 與易混淆種並列對比
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] py-14 text-center">

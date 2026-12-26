@@ -18,6 +18,25 @@ import {
   saveFieldNotes,
   serializeNotesToMarkdown,
 } from '../notesStorage';
+import {
+  addSpeciesTag,
+  getAllTagStats,
+  loadSpeciesTagsMap,
+  removeSpeciesTag,
+  saveSpeciesTagsMap,
+  SUGGESTED_SPECIES_TAGS,
+  toggleSpeciesTag,
+} from '../speciesTagsStorage';
+import {
+  getPhotoChecklistTemplate,
+  getSpeciesPhotoSummary,
+  loadPhotoProgressMap,
+  mergePersonalSpeciesBackup,
+  parseImportedPersonalSpeciesDataJson,
+  savePhotoProgressMap,
+  serializePersonalSpeciesDataToJson,
+  togglePhotoTrait,
+} from '../speciesPhotoProgressStorage';
 import type { EncryptedVaultEnvelope, FieldNote } from '../../types/biodiversity';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -124,7 +143,7 @@ describe('Custom Eco-Spots & Take Notes Local Storage', () => {
     localStorage.clear();
   });
 
-  it('creates, persists, and reloads custom eco-spots cleanly', () => {
+  it('creates, persists, and reloads custom eco-spots with custom bestMonths cleanly', () => {
     const spot = createCustomSpotPayload({
       zhName: '西貢企嶺下海濱',
       region: 'NT',
@@ -132,6 +151,7 @@ describe('Custom Eco-Spots & Take Notes Local Storage', () => {
       lat: 22.41512,
       lng: 114.27381,
       primaryHabitat: 'mangrove',
+      bestMonths: [7, 4, 5, 6, 4],
       accessSummary: '乘 99 號巴士落車步行 8 分鐘',
       ecologicalHighlights: '潮退泥灘視野開闊',
     });
@@ -141,6 +161,60 @@ describe('Custom Eco-Spots & Take Notes Local Storage', () => {
     expect(loaded[0].zhName).toBe('西貢企嶺下海濱');
     expect(loaded[0].isCustom).toBe(true);
     expect(loaded[0].coordinates).toEqual([22.41512, 114.27381]);
+    expect(loaded[0].bestMonths).toEqual([4, 5, 6, 7]);
+  });
+
+  it('persists personal species Tags and Order-specific Photo Progress with combined JSON backup & merge', () => {
+    expect(SUGGESTED_SPECIES_TAGS).toEqual(['見過', '認得', '已記錄']);
+
+    let tags = loadSpeciesTagsMap();
+    tags = toggleSpeciesTag(tags, 'Odonata examplei', '見過');
+    tags = addSpeciesTag(tags, 'Odonata examplei', '#沙羅洞首拍');
+    tags = addSpeciesTag(tags, 'Papiliona alpha', '認得');
+    saveSpeciesTagsMap(tags);
+
+    const reloadedTags = loadSpeciesTagsMap();
+    expect(reloadedTags['odonata examplei']).toEqual(['見過', '沙羅洞首拍']);
+    expect(getAllTagStats(reloadedTags)).toHaveLength(3);
+
+    const afterRemove = removeSpeciesTag(reloadedTags, 'Odonata examplei', '沙羅洞首拍');
+    expect(afterRemove['odonata examplei']).toEqual(['見過']);
+
+    // Distinct templates by taxonomic Order / Class
+    const odoTpl = getPhotoChecklistTemplate({ order: 'Odonata', className: 'Insecta' });
+    const lepiTpl = getPhotoChecklistTemplate({ order: 'Lepidoptera', className: 'Insecta' });
+    const birdTpl = getPhotoChecklistTemplate({ className: 'Aves' });
+    const amphTpl = getPhotoChecklistTemplate({ className: 'Amphibia' });
+    expect(odoTpl.traits).toContain('雄蟲 (♂)');
+    expect(odoTpl.traits).toContain('連結／交配');
+    expect(lepiTpl.traits).toContain('翅面（展翅）');
+    expect(lepiTpl.traits).toContain('幼蟲');
+    expect(birdTpl.traits).toContain('繁殖羽／雄鳥');
+    expect(amphTpl.traits).toContain('蝌蚪／幼體');
+
+    let photos = loadPhotoProgressMap();
+    photos = togglePhotoTrait(photos, 'Odonata examplei', '雄蟲 (♂)');
+    photos = togglePhotoTrait(photos, 'Odonata examplei', '雌蟲 (♀)');
+    savePhotoProgressMap(photos);
+
+    const summary = getSpeciesPhotoSummary(loadPhotoProgressMap(), 'Odonata examplei', {
+      order: 'Odonata',
+      className: 'Insecta',
+    });
+    expect(summary.completed).toBe(2);
+    expect(summary.total).toBe(6);
+    expect(summary.isComplete).toBe(false);
+
+    // Combined JSON backup round-trip & merge
+    const json = serializePersonalSpeciesDataToJson(reloadedTags, loadPhotoProgressMap());
+    const parsed = parseImportedPersonalSpeciesDataJson(json);
+    const merged = mergePersonalSpeciesBackup(
+      { 'odonata examplei': ['已記錄'] },
+      { 'odonata examplei': ['產卵'] },
+      parsed
+    );
+    expect(merged.speciesTags['odonata examplei']).toEqual(['已記錄', '見過', '沙羅洞首拍']);
+    expect(merged.photoProgress['odonata examplei']).toEqual(['產卵', '雄蟲 (♂)', '雌蟲 (♀)']);
   });
 
   it('persists Take Notes and serializes clean Markdown export', () => {

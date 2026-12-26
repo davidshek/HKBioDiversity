@@ -5,7 +5,10 @@ import {
   BookOpen,
   Bug,
   Calendar,
+  Camera,
+  CheckCircle2,
   ChevronDown,
+  Circle,
   Clock,
   Database,
   ExternalLink,
@@ -14,11 +17,13 @@ import {
   Loader2,
   MapPin,
   NotebookPen,
+  Plus,
   PlusCircle,
   Ruler,
   Search,
   ShieldCheck,
   Sprout,
+  Tag,
   X,
 } from 'lucide-react';
 import { ACTIVITY_META, MONTH_LABELS } from '../../data/constants';
@@ -41,6 +46,11 @@ import {
   loadAllOfficialAnimalia,
   loadDragonflyGuide,
 } from '../../services/officialChecklist';
+import {
+  getTagsForSpecies,
+  SUGGESTED_SPECIES_TAGS,
+} from '../../services/speciesTagsStorage';
+import { getSpeciesPhotoSummary } from '../../services/speciesPhotoProgressStorage';
 import type {
   Citation,
   DragonflyGuideBundle,
@@ -54,6 +64,8 @@ import type {
   INatObservationRecord,
   OfficialChecklistSpecies,
   Species,
+  SpeciesPhotoProgressMap,
+  SpeciesTagsMap,
   TaxonomyFilterJumpRequest,
 } from '../../types/biodiversity';
 import {
@@ -71,6 +83,13 @@ interface SpeciesDetailModalProps {
   officialSpecies?: OfficialChecklistSpecies | null;
   spots: EcoSpot[];
   allSpecies: Species[];
+  speciesTagsMap?: SpeciesTagsMap;
+  photoProgressMap?: SpeciesPhotoProgressMap;
+  onAddSpeciesTag?: (scientificName: string, rawTag: string) => void;
+  onRemoveSpeciesTag?: (scientificName: string, tag: string) => void;
+  onToggleSpeciesTag?: (scientificName: string, tag: string) => void;
+  onTogglePhotoTrait?: (scientificName: string, trait: string) => void;
+  onClearPhotoProgress?: (scientificName: string) => void;
   onClose: () => void;
   onJumpToSpot: (spotId: string) => void;
   onComparePair: (leftId: string, rightId: string) => void;
@@ -97,6 +116,13 @@ export function SpeciesDetailModal({
   officialSpecies,
   spots,
   allSpecies,
+  speciesTagsMap = {},
+  photoProgressMap = {},
+  onAddSpeciesTag,
+  onRemoveSpeciesTag,
+  onToggleSpeciesTag,
+  onTogglePhotoTrait,
+  onClearPhotoProgress,
   onClose,
   onJumpToSpot,
   onComparePair,
@@ -107,6 +133,7 @@ export function SpeciesDetailModal({
   onJumpToDragonflyCompare,
   onSelectOfficialSpecies,
 }: SpeciesDetailModalProps) {
+  const [customTagInput, setCustomTagInput] = useState('');
   const [recentObs, setRecentObs] = useState<INatObservationRecord[]>([]);
   const [totalINatHK, setTotalINatHK] = useState<number | null>(null);
   const [resolvedINat, setResolvedINat] = useState<ResolvedINatTaxon | null>(
@@ -500,6 +527,38 @@ export function SpeciesDetailModal({
       hostRelations.vertebrateHosts.length
     : 0;
 
+  const currentTags = useMemo(
+    () => getTagsForSpecies(speciesTagsMap, scientificName),
+    [speciesTagsMap, scientificName]
+  );
+
+  const customOnlyTags = useMemo(
+    () =>
+      currentTags.filter(
+        (t) =>
+          !(SUGGESTED_SPECIES_TAGS as readonly string[]).includes(t)
+      ),
+    [currentTags]
+  );
+
+  const photoSummary = useMemo(
+    () =>
+      getSpeciesPhotoSummary(photoProgressMap, scientificName, {
+        order: activeOfficial?.order,
+        className: activeOfficial?.className,
+        taxonGroup: species?.taxonGroup,
+      }),
+    [photoProgressMap, scientificName, activeOfficial, species]
+  );
+
+  function handleCustomTagSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = customTagInput.trim();
+    if (!trimmed || !onAddSpeciesTag || !scientificName) return;
+    onAddSpeciesTag(scientificName, trimmed);
+    setCustomTagInput('');
+  }
+
   return (
     <div
       className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs"
@@ -591,8 +650,181 @@ export function SpeciesDetailModal({
         </header>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
           {species?.locationSensitivity === 'high' && <SensitivityNotice />}
+
+          {/* Personal Species Tags & Order-Specific Photo Recording Progress */}
+          {(onToggleSpeciesTag || onTogglePhotoTrait) && scientificName && (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {/* Personal Tags Box */}
+              {onToggleSpeciesTag && (
+                <section
+                  aria-label="個人物種標籤"
+                  className="rounded-xl border border-sky-500/25 bg-[var(--bg-surface)] p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                      <Tag className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                      個人標籤（Tag）
+                    </h3>
+                    {currentTags.length > 0 && (
+                      <span className="rounded-full bg-sky-500/12 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                        {currentTags.length} 個
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Quick Suggested Tags: 見過、認得、已記錄 */}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {SUGGESTED_SPECIES_TAGS.map((tag) => {
+                      const active = currentTags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => onToggleSpeciesTag(scientificName, tag)}
+                          aria-pressed={active}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-sky-500 bg-sky-600 text-white dark:bg-sky-500 dark:text-[#08131a]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-sky-400'
+                          }`}
+                        >
+                          #{tag}
+                        </button>
+                      );
+                    })}
+
+                    {/* User's custom added tags */}
+                    {customOnlyTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/12 px-2.5 py-1 text-xs font-medium text-sky-700 dark:text-sky-300"
+                      >
+                        #{tag}
+                        {onRemoveSpeciesTag && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRemoveSpeciesTag(scientificName, tag)
+                            }
+                            aria-label={`移除標籤 ${tag}`}
+                            className="rounded-full p-0.5 hover:bg-sky-500/20"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+
+                  {onAddSpeciesTag && (
+                    <form
+                      onSubmit={handleCustomTagSubmit}
+                      className="mt-2.5 flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={customTagInput}
+                        onChange={(e) => setCustomTagInput(e.target.value)}
+                        placeholder="輸入自訂 Tag（如：沙羅洞首拍）…"
+                        aria-label="新增自訂物種標籤"
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-sky-500 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-sky-700 dark:bg-sky-500 dark:text-[#08131a]"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> 加入
+                      </button>
+                    </form>
+                  )}
+                </section>
+              )}
+
+              {/* Order / Class Specific Photo Recording Progress Box */}
+              {onTogglePhotoTrait && (
+                <section
+                  aria-label="拍攝記錄進度"
+                  className="rounded-xl border border-teal-500/25 bg-[var(--bg-surface)] p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
+                        <Camera className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                        拍攝記錄進度
+                      </h3>
+                      <p className="truncate text-[10px] text-[var(--text-muted)]">
+                        {photoSummary.template.label}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono-sci text-[10px] font-semibold ${
+                          photoSummary.isComplete
+                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                        }`}
+                      >
+                        {photoSummary.completed}/{photoSummary.total} ·{' '}
+                        {photoSummary.percent}%
+                      </span>
+                      {photoSummary.completed > 0 && onClearPhotoProgress && (
+                        <button
+                          type="button"
+                          onClick={() => onClearPhotoProgress(scientificName)}
+                          className="text-[10px] text-[var(--text-muted)] hover:text-red-500"
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Thin progress bar */}
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        photoSummary.isComplete
+                          ? 'bg-emerald-500'
+                          : 'bg-teal-500'
+                      }`}
+                      style={{ width: `${photoSummary.percent}%` }}
+                    />
+                  </div>
+
+                  {/* Trait Checklist Toggle Buttons */}
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {photoSummary.template.traits.map((trait) => {
+                      const checked = photoSummary.checked.includes(trait);
+                      return (
+                        <button
+                          key={trait}
+                          type="button"
+                          onClick={() =>
+                            onTogglePhotoTrait(scientificName, trait)
+                          }
+                          aria-pressed={checked}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                            checked
+                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-teal-400'
+                          }`}
+                        >
+                          {checked ? (
+                            <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Circle className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                          )}
+                          {trait}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
 
           {/* Interactive Official AFCD Taxonomic Tree (門 › 綱 › 目 › 科 › 屬 › 種) */}
           {activeOfficial && (
