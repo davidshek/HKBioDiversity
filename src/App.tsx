@@ -3,6 +3,7 @@ import {
   BookOpen,
   ClipboardList,
   Compass,
+  FileText,
   GitCompare,
   Lock,
   MapPin,
@@ -20,6 +21,7 @@ import { NotesView, type NotePrefill } from './components/notes/NotesView';
 import { SpeciesGuideView } from './components/species/SpeciesGuideView';
 import { SpeciesDetailModal } from './components/species/SpeciesDetailModal';
 import { SpeciesCompareView } from './components/compare/SpeciesCompareView';
+import { LiteratureView } from './components/literature/LiteratureView';
 import { HostRelationsView } from './components/ecology/HostRelationsView';
 import { FieldLogView } from './components/log/FieldLogView';
 import { SourcesAndEthicsView } from './components/sources/SourcesAndEthicsView';
@@ -57,6 +59,7 @@ import type {
   EcoSpot,
   EcologyJumpRequest,
   HostRelationRecord,
+  LiteratureJumpRequest,
   OfficialChecklistSpecies,
   Species,
   SpeciesPhotoProgressMap,
@@ -68,6 +71,7 @@ type ActiveTab =
   | 'map'
   | 'notes'
   | 'guide'
+  | 'literature'
   | 'ecology'
   | 'compare'
   | 'log'
@@ -120,6 +124,8 @@ export default function App() {
   const [ecologyJump, setEcologyJump] = useState<EcologyJumpRequest | null>(
     null
   );
+  const [literatureJump, setLiteratureJump] =
+    useState<LiteratureJumpRequest | null>(null);
   const [guideTaxonJump, setGuideTaxonJump] =
     useState<TaxonomyFilterJumpRequest | null>(null);
 
@@ -251,6 +257,7 @@ export default function App() {
     setGlobalQuery('');
     setSearchFocused(false);
     setEcologyJump(null);
+    setLiteratureJump(null);
     setGuideTaxonJump(null);
     setSelectedDragonflyVsId(null);
     setActiveTab((prev) =>
@@ -399,6 +406,12 @@ export default function App() {
     setActiveTab('ecology');
   }
 
+  function handleJumpToLiterature(req: LiteratureJumpRequest) {
+    setSelectedModalState(null);
+    setLiteratureJump(req);
+    setActiveTab('literature');
+  }
+
   function handleJumpToTaxonomy(req: TaxonomyFilterJumpRequest) {
     setSelectedModalState(null);
     setGuideTaxonJump(req);
@@ -466,6 +479,7 @@ export default function App() {
       { id: 'map', label: '生態地圖', icon: Compass },
       { id: 'notes', label: '隨手筆記', icon: NotebookPen },
       { id: 'compare', label: '相似種對比', icon: GitCompare },
+      { id: 'literature', label: '文獻', icon: FileText },
       { id: 'ecology', label: '寄主生態與文獻', icon: Sprout },
       { id: 'log', label: '觀察日誌', icon: ClipboardList },
       { id: 'sources', label: '出處與守則', icon: ShieldCheck },
@@ -714,6 +728,14 @@ export default function App() {
           />
         )}
 
+        {isUnlocked && activeTab === 'literature' && (
+          <LiteratureView
+            onOpenOfficialSpecies={handleOpenOfficialSpecies}
+            jumpRequest={literatureJump}
+            onConsumeJump={() => setLiteratureJump(null)}
+          />
+        )}
+
         {isUnlocked && activeTab === 'ecology' && (
           <HostRelationsView
             onOpenInsectDetail={handleOpenHostInsect}
@@ -801,6 +823,7 @@ export default function App() {
             onJumpToEcology={handleJumpToEcology}
             onJumpToTaxonomy={handleJumpToTaxonomy}
             onJumpToDragonflyCompare={handleJumpToDragonflyCompare}
+            onJumpToLiterature={handleJumpToLiterature}
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
           />
         )}

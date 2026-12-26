@@ -2,6 +2,7 @@ node_modules/
 dist/
 data-raw/
 exports/
+Reference/
 public/data/exports/
 *.pdf
 *.tsbuildinfo

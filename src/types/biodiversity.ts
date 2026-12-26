@@ -477,3 +477,109 @@ export interface HkbihSpeciesVaultPayload {
     ]
   >;
 }
+
+export type LiteratureExcerptTag =
+  | '辨識特徵'
+  | '生境生態'
+  | '分佈季節'
+  | '新紀錄／保育'
+  | '文獻提及';
+
+export interface LiteraturePageMention {
+  k: string;
+  s: string;
+  z: string;
+  t: string[];
+}
+
+export interface LiteratureIssueMention {
+  k: string;
+  s: string;
+  z: string;
+  g?: string;
+}
+
+export interface LiteratureIssueSummary {
+  id: string;
+  issueNum: number;
+  issueLabel: string;
+  dateLabel: string;
+  filename: string;
+  highlightTitle: string;
+  pageCount: number;
+  mentionedSpeciesCount: number;
+}
+
+export interface SpeciesLiteratureExcerpt {
+  issueId: string;
+  issueNum: number;
+  issueLabel: string;
+  dateLabel: string;
+  page: number;
+  matchedTerm: string;
+  categories: LiteratureExcerptTag[];
+  snippet: string;
+}
+
+export interface SpeciesLiteratureEntry {
+  totalMentions: number;
+  excerpts: SpeciesLiteratureExcerpt[];
+  occurrences: Array<[string, number, number]>;
+}
+
+export interface LiteratureIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  totalIssues: number;
+  totalPages: number;
+  totalChars: number;
+  linkedSpeciesCount: number;
+  totalExcerpts: number;
+  issues: LiteratureIssueSummary[];
+  bySpecies: Record<string, SpeciesLiteratureEntry>;
+}
+
+export interface LiteraturePageRecord {
+  p: number;
+  text: string;
+  mentions: LiteraturePageMention[];
+}
+
+export interface LiteratureIssueFull extends LiteratureIssueSummary {
+  mentionedSpecies: LiteratureIssueMention[];
+  pages: LiteraturePageRecord[];
+}
+
+export interface LiteratureTableData {
+  name: string;
+  issueId: string;
+  rows: string[][];
+  mentions: LiteraturePageMention[];
+}
+
+export interface LiteratureFigureData {
+  id: string;
+  issueId: string;
+  title: string;
+  filename: string;
+  dataUri: string;
+}
+
+export interface LiteratureFullBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  totalIssues: number;
+  totalPages: number;
+  linkedSpeciesCount: number;
+  issues: LiteratureIssueFull[];
+  supplementaryTables: LiteratureTableData[];
+  supplementaryFigures: LiteratureFigureData[];
+}
+
+export interface LiteratureJumpRequest {
+  issueId: string;
+  page?: number;
+  highlightTerm?: string;
+  speciesLabel?: string;
+  openSupplement?: boolean;
+}

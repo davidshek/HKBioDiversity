@@ -36,6 +36,8 @@ const VAULT_FILES = [
   { src: 'dragonflies-guide.json', out: 'vault-dragonflies.enc.json' },
   { src: 'hkbih-species.json', out: 'vault-hkbih-species.enc.json' },
   { src: 'hkbih-profiles.json', out: 'vault-hkbih-profiles.enc.json' },
+  { src: 'literature-index.json', out: 'vault-literature-index.enc.json' },
+  { src: 'literature-full.json', out: 'vault-literature-full.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [

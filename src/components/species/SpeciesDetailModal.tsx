@@ -12,6 +12,7 @@ import {
   Clock,
   Database,
   ExternalLink,
+  FileText,
   GitCompare,
   Layers,
   Loader2,
@@ -42,11 +43,13 @@ import {
   findDragonflyComparisonsForSpecies,
   findDragonflyProfile,
   findHkbihProfile,
+  findLiteratureEntryForSpecies,
   findOfficialSpeciesForCurated,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
   loadDragonflyGuide,
   loadHkbihProfiles,
+  loadLiteratureIndex,
 } from '../../services/officialChecklist';
 import {
   getTagsForSpecies,
@@ -66,8 +69,10 @@ import type {
   HostCategory,
   HostRelationRecord,
   INatObservationRecord,
+  LiteratureJumpRequest,
   OfficialChecklistSpecies,
   Species,
+  SpeciesLiteratureEntry,
   SpeciesPhotoProgressMap,
   SpeciesTagsMap,
   TaxonomyFilterJumpRequest,
@@ -110,6 +115,7 @@ interface SpeciesDetailModalProps {
   onJumpToEcology?: (req: EcologyJumpRequest) => void;
   onJumpToTaxonomy?: (req: TaxonomyFilterJumpRequest) => void;
   onJumpToDragonflyCompare?: (vsId: string) => void;
+  onJumpToLiterature?: (req: LiteratureJumpRequest) => void;
   onSelectOfficialSpecies?: (item: OfficialChecklistSpecies) => void;
 }
 
@@ -135,6 +141,7 @@ export function SpeciesDetailModal({
   onJumpToEcology,
   onJumpToTaxonomy,
   onJumpToDragonflyCompare,
+  onJumpToLiterature,
   onSelectOfficialSpecies,
 }: SpeciesDetailModalProps) {
   const [customTagInput, setCustomTagInput] = useState('');
@@ -187,6 +194,10 @@ export function SpeciesDetailModal({
   const [hkbihProfile, setHkbihProfile] = useState<HkbihCompactProfile | null>(
     null
   );
+
+  // Hong Kong Biodiversity Newsletter (Issues 1–28) bidirectional excerpts
+  const [literatureEntry, setLiteratureEntry] =
+    useState<SpeciesLiteratureEntry | null>(null);
 
   const activeOfficial = officialSpecies ?? autoOfficial;
 
@@ -592,6 +603,26 @@ export function SpeciesDetailModal({
       cancelled = true;
     };
   }, [scientificName, activeOfficial?.hkbihSpeciesId]);
+
+  // Resolve 《香港物種探索》 newsletter excerpts for this species
+  useEffect(() => {
+    if (!scientificName) {
+      setLiteratureEntry(null);
+      return;
+    }
+    let cancelled = false;
+    loadLiteratureIndex()
+      .then((idx) => {
+        if (cancelled) return;
+        setLiteratureEntry(findLiteratureEntryForSpecies(idx, scientificName));
+      })
+      .catch(() => {
+        if (!cancelled) setLiteratureEntry(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scientificName]);
 
   function handleCustomTagSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1319,6 +1350,125 @@ export function SpeciesDetailModal({
                 {hkbihProfile.dp ? ` · 資料提供者：${hkbihProfile.dp}` : ''}
                 {hkbihProfile.do ? ` · 資料擁有人：${hkbihProfile.do}` : ''}
               </p>
+            </section>
+          )}
+
+          {/* 《香港物種探索》 Bidirectional Literature & ID Excerpts */}
+          {literatureEntry && literatureEntry.excerpts.length > 0 && (
+            <section
+              aria-label="香港物種探索文獻與辨識摘錄"
+              className="rounded-xl border border-indigo-500/30 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div>
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    《香港物種探索》文獻與辨識摘錄
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    漁護署《香港物種探索》（第 1–28 期）共提及{' '}
+                    <strong className="text-[var(--text-primary)]">
+                      {literatureEntry.totalMentions}
+                    </strong>{' '}
+                    頁次；以下自動整理最具辨識與生態實用價值的段落：
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {literatureEntry.excerpts.map((ex, idx) => (
+                  <div
+                    key={`${ex.issueId}-${ex.page}-${idx}`}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="rounded bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                          {ex.issueLabel}
+                          {ex.page > 0 ? ` · P.${ex.page}` : ' · 附表'}
+                        </span>
+                        {ex.dateLabel && (
+                          <span className="text-[10px] text-[var(--text-muted)]">
+                            {ex.dateLabel}
+                          </span>
+                        )}
+                        {ex.categories.map((cat) => (
+                          <span
+                            key={cat}
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              cat === '辨識特徵'
+                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                : cat === '生境生態'
+                                  ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                                  : cat === '分佈季節'
+                                    ? 'bg-sky-500/15 text-sky-800 dark:text-sky-300'
+                                    : cat === '新紀錄／保育'
+                                      ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300'
+                                      : 'bg-[var(--bg-muted)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {cat}
+                          </span>
+                        ))}
+                      </div>
+
+                      {onJumpToLiterature && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              issueId: ex.issueId,
+                              page: ex.page,
+                              highlightTerm: ex.matchedTerm,
+                              speciesLabel: primaryTitle,
+                              openSupplement: ex.page === 0,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300 shrink-0"
+                        >
+                          {ex.page > 0
+                            ? `前往文獻閱讀全文（P.${ex.page}）`
+                            : '前往第 26 期附表'}
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      {ex.snippet}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {literatureEntry.occurrences.length >
+                literatureEntry.excerpts.length &&
+                onJumpToLiterature && (
+                  <div className="border-t border-[var(--border-subtle)] pt-2">
+                    <p className="text-[10px] font-semibold text-[var(--text-muted)]">
+                      全部出現期數與頁碼（點擊直達原文）：
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {literatureEntry.occurrences.slice(0, 24).map(([issId, issNum, pg], i) => (
+                        <button
+                          key={`${issId}-${pg}-${i}`}
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              issueId: issId,
+                              page: pg,
+                              highlightTerm: scientificName,
+                              speciesLabel: primaryTitle,
+                            })
+                          }
+                          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono-sci text-[10px] text-[var(--text-secondary)] hover:border-indigo-500 hover:text-indigo-700 dark:hover:text-indigo-300"
+                        >
+                          #{issNum} P.{pg}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
             </section>
           )}
 

@@ -100,7 +100,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
     expect(decryptedV2).toEqual({ ver: '2.5.1', extra: 11 });
   });
 
-  it('verifies all 10 public/data/vault-*.enc.json files are valid encrypted envelopes sharing one salt with zero plaintext shards', () => {
+  it('verifies all 12 public/data/vault-*.enc.json files are valid encrypted envelopes sharing one salt with zero plaintext shards', () => {
     const expectedVaults = [
       'vault-curated.enc.json',
       'vault-taxonomy-index.enc.json',
@@ -112,6 +112,8 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       'vault-dragonflies.enc.json',
       'vault-hkbih-species.enc.json',
       'vault-hkbih-profiles.enc.json',
+      'vault-literature-index.enc.json',
+      'vault-literature-full.enc.json',
     ];
 
     const filesInPublicData = fs.readdirSync(PUBLIC_DATA);

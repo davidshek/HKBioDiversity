@@ -190,7 +190,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.7.0 Multi-Kingdom HKBIH Integration, Suborder/Subfamily Filters, Tags & Photo Progress', () => {
+describe('HK BioAtlas v2.8.0 Literature Archive (Issues 1-28), Bidirectional Species Links & Multi-Kingdom Integration', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -547,6 +547,104 @@ describe('HK BioAtlas v2.7.0 Multi-Kingdom HKBIH Integration, Suborder/Subfamily
         salt,
         5000
       ),
+      'vault-literature-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-26T22:50:00.000Z',
+          sourceTitle: '漁農自然護理署《香港物種探索》（第 1–28 期）',
+          totalIssues: 1,
+          totalPages: 2,
+          totalChars: 300,
+          linkedSpeciesCount: 1,
+          totalExcerpts: 1,
+          issues: [
+            {
+              id: 'issue-28',
+              issueNum: 28,
+              issueLabel: '第 28 期（Issue No. 28）',
+              dateLabel: 'March 2026',
+              filename: 'hkbonewsletter_IssueNo28.pdf',
+              highlightTitle: 'Sample Feature Article',
+              pageCount: 2,
+              mentionedSpeciesCount: 1,
+            },
+          ],
+          bySpecies: {
+            'flora samplei': {
+              totalMentions: 1,
+              excerpts: [
+                {
+                  issueId: 'issue-28',
+                  issueNum: 28,
+                  issueLabel: '第 28 期（Issue No. 28）',
+                  dateLabel: 'March 2026',
+                  page: 2,
+                  matchedTerm: 'Flora samplei',
+                  categories: ['辨識特徵', '生境生態'],
+                  snippet:
+                    'Diagnostic markings of Flora samplei include bright petals in stream-side habitats.',
+                },
+              ],
+              occurrences: [['issue-28', 28, 2]],
+            },
+          },
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-literature-full.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-26T22:50:00.000Z',
+          sourceTitle: '漁農自然護理署《香港物種探索》（第 1–28 期）',
+          totalIssues: 1,
+          totalPages: 2,
+          linkedSpeciesCount: 1,
+          issues: [
+            {
+              id: 'issue-28',
+              issueNum: 28,
+              issueLabel: '第 28 期（Issue No. 28）',
+              dateLabel: 'March 2026',
+              filename: 'hkbonewsletter_IssueNo28.pdf',
+              highlightTitle: 'Sample Feature Article',
+              pageCount: 2,
+              mentionedSpeciesCount: 1,
+              mentionedSpecies: [
+                {
+                  k: 'flora samplei',
+                  s: 'Flora samplei',
+                  z: '示例山花',
+                  g: '植物',
+                },
+              ],
+              pages: [
+                {
+                  p: 1,
+                  text: 'Cover of Issue 28 Hong Kong Biodiversity.',
+                  mentions: [],
+                },
+                {
+                  p: 2,
+                  text: 'Diagnostic markings of Flora samplei include bright petals in stream-side habitats.',
+                  mentions: [
+                    {
+                      k: 'flora samplei',
+                      s: 'Flora samplei',
+                      z: '示例山花',
+                      t: ['Flora samplei'],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          supplementaryTables: [],
+          supplementaryFigures: [],
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -583,9 +681,9 @@ describe('HK BioAtlas v2.7.0 Multi-Kingdom HKBIH Integration, Suborder/Subfamily
     );
   });
 
-  it('starts in Simple Mode (v2.7.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.8.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.7.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.8.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -656,6 +754,10 @@ describe('HK BioAtlas v2.7.0 Multi-Kingdom HKBIH Integration, Suborder/Subfamily
       const nav = screen.getByRole('navigation', { name: '主導覽選單' });
       const navBtns = within(nav).getAllByRole('button');
       expect(navBtns[0]).toHaveTextContent('物種名錄與圖鑑');
+      const litIdx = navBtns.findIndex((b) => b.textContent?.trim() === '文獻');
+      const ecoIdx = navBtns.findIndex((b) => b.textContent?.trim() === '寄主生態與文獻');
+      expect(litIdx).toBeGreaterThan(-1);
+      expect(litIdx).toBe(ecoIdx - 1);
       expect(screen.getByRole('button', { name: '寄主生態與文獻' })).toBeInTheDocument();
       // Automatically landed on Multi-Kingdom Species Guide & Checklist without extra click
       expect(screen.getByRole('group', { name: '生物界別切換' })).toBeInTheDocument();
@@ -664,7 +766,7 @@ describe('HK BioAtlas v2.7.0 Multi-Kingdom HKBIH Integration, Suborder/Subfamily
     // Passphrase was never persisted into saved notes
     expect(screen.queryByText(TEST_PASSPHRASE)).not.toBeInTheDocument();
 
-    // 2b) Switch to Plantae kingdom -> open HKBIH plant -> verify HKBIH official profile & Plant photo checklist
+    // 2b) Switch to Plantae kingdom -> open HKBIH plant -> verify HKBIH official profile + Literature ID Excerpt + Jump to Literature!
     fireEvent.click(screen.getByRole('button', { name: /植物界 \(1\)/ }));
     const plantCard = await screen.findByText('示例山花');
     fireEvent.click(plantCard);
@@ -675,10 +777,35 @@ describe('HK BioAtlas v2.7.0 Multi-Kingdom HKBIH Integration, Suborder/Subfamily
       expect(within(dialog).getByText('4月、5月、6月')).toBeInTheDocument();
       expect(within(dialog).getByText('示例原生受保護植物描述。')).toBeInTheDocument();
       expect(within(dialog).getByText(/植物界 Plantae 專屬拍攝清單/)).toBeInTheDocument();
+      // Literature bidirectional ID excerpt is present
+      expect(within(dialog).getByLabelText('香港物種探索文獻與辨識摘錄')).toBeInTheDocument();
+      expect(within(dialog).getByText('辨識特徵')).toBeInTheDocument();
+      expect(
+        within(dialog).getByRole('button', { name: /前往文獻閱讀全文（P\.2）/ })
+      ).toBeInTheDocument();
     });
+
+    // Click jump-to-literature -> closes modal and opens Issue 28 Page 2 in Literature tab with inline clickable species link
+    fireEvent.click(
+      screen.getByRole('button', { name: /前往文獻閱讀全文（P\.2）/ })
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(
+        screen.getByLabelText('第 28 期（Issue No. 28） 第 2 頁全文')
+      ).toBeInTheDocument();
+    });
+    // Click the inline linked species name inside the Literature article -> re-opens SpeciesDetailModal!
+    const litArticle = screen.getByLabelText('第 28 期（Issue No. 28） 第 2 頁全文');
+    fireEvent.click(within(litArticle).getByRole('button', { name: 'Flora samplei' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Switch back to Animalia kingdom before taxonomy filter tests
+    // Return to Species Guide -> Animalia kingdom before taxonomy filter tests
+    fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /動物界/ })).toBeInTheDocument();
+    });
     fireEvent.click(screen.getByRole('button', { name: /動物界/ }));
 
     // 3) Expand collapsible Advanced Filters -> test Suborder, Subfamily & Genus cascading filters

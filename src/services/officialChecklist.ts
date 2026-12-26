@@ -9,8 +9,11 @@ import type {
   HostCategory,
   HostRelationRecord,
   InsectReferenceRecord,
+  LiteratureFullBundle,
+  LiteratureIndexBundle,
   OfficialChecklistSpecies,
   Species,
+  SpeciesLiteratureEntry,
   TaxonomyIndex,
 } from '../types/biodiversity';
 import { fetchDecryptedVaultShard } from './vaultCrypto';
@@ -62,6 +65,8 @@ let allBiodiversityPromise: Promise<OfficialChecklistSpecies[]> | null = null;
 let dragonflyGuidePromise: Promise<DragonflyGuideBundle> | null = null;
 let hkbihAddedSpeciesPromise: Promise<OfficialChecklistSpecies[]> | null = null;
 let hkbihProfilesPromise: Promise<HkbihProfilesBundle> | null = null;
+let literatureIndexPromise: Promise<LiteratureIndexBundle> | null = null;
+let literatureFullPromise: Promise<LiteratureFullBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -79,6 +84,8 @@ export function clearOfficialChecklistCache(): void {
   dragonflyGuidePromise = null;
   hkbihAddedSpeciesPromise = null;
   hkbihProfilesPromise = null;
+  literatureIndexPromise = null;
+  literatureFullPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -650,6 +657,41 @@ export function loadAllOfficialBiodiversity(): Promise<
       });
   }
   return allBiodiversityPromise;
+}
+
+export function loadLiteratureIndex(): Promise<LiteratureIndexBundle> {
+  if (!literatureIndexPromise) {
+    literatureIndexPromise = fetchDecryptedVaultShard<LiteratureIndexBundle>(
+      'vault-literature-index.enc.json'
+    ).catch((err) => {
+      literatureIndexPromise = null;
+      throw err;
+    });
+  }
+  return literatureIndexPromise;
+}
+
+export function loadLiteratureFull(): Promise<LiteratureFullBundle> {
+  if (!literatureFullPromise) {
+    literatureFullPromise = fetchDecryptedVaultShard<LiteratureFullBundle>(
+      'vault-literature-full.enc.json'
+    ).catch((err) => {
+      literatureFullPromise = null;
+      throw err;
+    });
+  }
+  return literatureFullPromise;
+}
+
+export function findLiteratureEntryForSpecies(
+  index: LiteratureIndexBundle,
+  scientificName: string
+): SpeciesLiteratureEntry | null {
+  const exact = scientificName.trim().toLowerCase();
+  if (index.bySpecies[exact]) return index.bySpecies[exact];
+  const bin = normalizeBinomialKey(scientificName);
+  if (index.bySpecies[bin]) return index.bySpecies[bin];
+  return null;
 }
 
 export function resolveOfficialInsectForHostRow(

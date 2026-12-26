@@ -1,0 +1,958 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Search,
+  Sparkles,
+  Table2,
+  X,
+} from 'lucide-react';
+import {
+  loadAllOfficialBiodiversity,
+  loadLiteratureFull,
+  normalizeBinomialKey,
+} from '../../services/officialChecklist';
+import type {
+  LiteratureFullBundle,
+  LiteratureJumpRequest,
+  LiteraturePageMention,
+  OfficialChecklistSpecies,
+} from '../../types/biodiversity';
+
+interface LiteratureViewProps {
+  onOpenOfficialSpecies: (item: OfficialChecklistSpecies) => void;
+  jumpRequest?: LiteratureJumpRequest | null;
+  onConsumeJump?: () => void;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+interface TextSegment {
+  text: string;
+  mention?: LiteraturePageMention;
+  isHighlight?: boolean;
+}
+
+function buildLinkedSegments(
+  text: string,
+  mentions: LiteraturePageMention[],
+  highlightTerm?: string
+): TextSegment[] {
+  if (!text) return [];
+  const termToMention = new Map<string, LiteraturePageMention>();
+  const terms: string[] = [];
+
+  for (const m of mentions) {
+    for (const rawTerm of m.t) {
+      const t = rawTerm.trim();
+      if (!t || t.length < 3) continue;
+      if (!termToMention.has(t)) {
+        termToMention.set(t, m);
+        terms.push(t);
+      }
+    }
+  }
+
+  if (terms.length === 0 && !highlightTerm?.trim()) {
+    return [{ text }];
+  }
+
+  // Sort longest terms first to prevent partial prefix matching
+  terms.sort((a, b) => b.length - a.length);
+  const hl = highlightTerm?.trim() || '';
+  const allPatterns = terms.map(escapeRegExp);
+  if (hl && !termToMention.has(hl)) {
+    allPatterns.push(escapeRegExp(hl));
+  }
+  if (allPatterns.length === 0) return [{ text }];
+
+  const regex = new RegExp(`(${allPatterns.join('|')})`, 'g');
+  const out: TextSegment[] = [];
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      out.push({ text: text.slice(lastIdx, match.index) });
+    }
+    const matchedStr = match[0];
+    const mention = termToMention.get(matchedStr);
+    const isHl =
+      Boolean(hl) && matchedStr.toLowerCase() === hl.toLowerCase();
+    out.push({ text: matchedStr, mention, isHighlight: isHl });
+    lastIdx = match.index + matchedStr.length;
+  }
+  if (lastIdx < text.length) {
+    out.push({ text: text.slice(lastIdx) });
+  }
+  return out;
+}
+
+export function LiteratureView({
+  onOpenOfficialSpecies,
+  jumpRequest,
+  onConsumeJump,
+}: LiteratureViewProps) {
+  const [bundle, setBundle] = useState<LiteratureFullBundle | null>(null);
+  const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [selectedIssueId, setSelectedIssueId] = useState<string>('issue-28');
+  const [selectedPage, setSelectedPage] = useState<number>(1);
+  const [viewMode, setViewMode] = useState<'page' | 'all-pages' | 'supplements'>(
+    'page'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAllIssueSpecies, setShowAllIssueSpecies] = useState(false);
+  const [activeHighlight, setActiveHighlight] = useState<{
+    term: string;
+    label?: string;
+  } | null>(null);
+  const [zoomedFigure, setZoomedFigure] = useState<{
+    title: string;
+    dataUri: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    Promise.all([
+      loadLiteratureFull(),
+      loadAllOfficialBiodiversity().catch(() => [] as OfficialChecklistSpecies[]),
+    ])
+      .then(([lit, spList]) => {
+        if (cancelled) return;
+        setBundle(lit);
+        setAllSpecies(spList);
+        if (lit.issues.length > 0) {
+          setSelectedIssueId((prev) =>
+            lit.issues.some((i) => i.id === prev)
+              ? prev
+              : lit.issues[lit.issues.length - 1].id
+          );
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : '未能載入《香港物種探索》文獻庫'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Apply incoming jump from SpeciesDetailModal
+  useEffect(() => {
+    if (!jumpRequest || !bundle) return;
+    const exists = bundle.issues.some((i) => i.id === jumpRequest.issueId);
+    if (exists) {
+      setSelectedIssueId(jumpRequest.issueId);
+      if (jumpRequest.openSupplement || jumpRequest.page === 0) {
+        setViewMode('supplements');
+      } else {
+        setViewMode('page');
+        setSelectedPage(Math.max(1, jumpRequest.page || 1));
+      }
+      if (jumpRequest.highlightTerm) {
+        setActiveHighlight({
+          term: jumpRequest.highlightTerm,
+          label: jumpRequest.speciesLabel,
+        });
+      }
+      setSearchQuery('');
+    }
+    onConsumeJump?.();
+  }, [jumpRequest, bundle, onConsumeJump]);
+
+  // Fast species lookup index for opening SpeciesDetailModal on any mention click
+  const speciesLookup = useMemo(() => {
+    const byExact = new Map<string, OfficialChecklistSpecies>();
+    const byBin = new Map<string, OfficialChecklistSpecies>();
+    for (const sp of allSpecies) {
+      const exact = sp.scientificName.trim().toLowerCase();
+      if (!byExact.has(exact)) byExact.set(exact, sp);
+      const bin = normalizeBinomialKey(sp.scientificName);
+      if (!byBin.has(bin)) byBin.set(bin, sp);
+    }
+    return { byExact, byBin };
+  }, [allSpecies]);
+
+  function handleOpenMentionedSpecies(sciKey: string, sciName: string, zhName: string) {
+    const hit =
+      speciesLookup.byExact.get(sciKey.toLowerCase()) ??
+      speciesLookup.byBin.get(normalizeBinomialKey(sciName));
+    if (hit) {
+      onOpenOfficialSpecies(hit);
+      return;
+    }
+    // Graceful fallback if species list hasn't loaded yet
+    onOpenOfficialSpecies({
+      id: `lit-sp-${sciKey.replace(/\s+/g, '-')}`,
+      scientificName: sciName,
+      enName: '',
+      zhName: zhName || sciName,
+      phylum: '',
+      phylumZh: '',
+      className: '',
+      classZh: '',
+      order: '',
+      orderZh: '',
+      family: '',
+      familyZh: '',
+      genus: sciName.split(/\s+/)[0] || '',
+      genusZh: '',
+      checklistZh: '《香港物種探索》文獻連結',
+      sourceKind: 'afcd_csv',
+    });
+  }
+
+  const currentIssue = useMemo(() => {
+    if (!bundle) return null;
+    return (
+      bundle.issues.find((i) => i.id === selectedIssueId) ??
+      bundle.issues[0] ??
+      null
+    );
+  }, [bundle, selectedIssueId]);
+
+  const currentIssueIndex = useMemo(() => {
+    if (!bundle || !currentIssue) return -1;
+    return bundle.issues.findIndex((i) => i.id === currentIssue.id);
+  }, [bundle, currentIssue]);
+
+  const currentPageRecord = useMemo(() => {
+    if (!currentIssue) return null;
+    return (
+      currentIssue.pages.find((pg) => pg.p === selectedPage) ??
+      currentIssue.pages[0] ??
+      null
+    );
+  }, [currentIssue, selectedPage]);
+
+  const issueSupplements = useMemo(() => {
+    if (!bundle || !currentIssue) return { tables: [], figures: [] };
+    return {
+      tables: bundle.supplementaryTables.filter(
+        (t) => t.issueId === currentIssue.id
+      ),
+      figures: bundle.supplementaryFigures.filter(
+        (f) => f.issueId === currentIssue.id
+      ),
+    };
+  }, [bundle, currentIssue]);
+
+  const hasSupplements =
+    issueSupplements.tables.length > 0 || issueSupplements.figures.length > 0;
+
+  // Cross-issue full-text + species search
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!bundle || q.length < 2) return [];
+    const hits: Array<{
+      issueId: string;
+      issueLabel: string;
+      dateLabel: string;
+      page: number;
+      snippet: string;
+      matchedSpeciesCount: number;
+    }> = [];
+    for (const issue of bundle.issues) {
+      for (const pg of issue.pages) {
+        const lowerText = pg.text.toLowerCase();
+        const idx = lowerText.indexOf(q);
+        const mentionHit =
+          idx === -1 &&
+          pg.mentions.some(
+            (m) =>
+              m.s.toLowerCase().includes(q) || m.z.toLowerCase().includes(q)
+          );
+        if (idx !== -1 || mentionHit) {
+          let snippet = '';
+          if (idx !== -1) {
+            const start = Math.max(0, idx - 60);
+            const end = Math.min(pg.text.length, idx + 150);
+            snippet =
+              (start > 0 ? '…' : '') +
+              pg.text.slice(start, end).replace(/\s+/g, ' ').trim() +
+              (end < pg.text.length ? '…' : '');
+          } else {
+            snippet = pg.text.slice(0, 180).replace(/\s+/g, ' ').trim() + '…';
+          }
+          hits.push({
+            issueId: issue.id,
+            issueLabel: issue.issueLabel,
+            dateLabel: issue.dateLabel,
+            page: pg.p,
+            snippet,
+            matchedSpeciesCount: pg.mentions.length,
+          });
+          if (hits.length >= 50) return hits;
+        }
+      }
+    }
+    return hits;
+  }, [bundle, searchQuery]);
+
+  function selectIssue(issueId: string) {
+    setSelectedIssueId(issueId);
+    setSelectedPage(1);
+    setViewMode('page');
+    setShowAllIssueSpecies(false);
+    setActiveHighlight(null);
+  }
+
+  function renderLinkedParagraphs(
+    text: string,
+    mentions: LiteraturePageMention[],
+    highlightTerm?: string
+  ) {
+    const paragraphs = text.split(/\n{2,}/).filter((p) => p.trim());
+    return (
+      <div className="space-y-3 text-sm leading-relaxed text-[var(--text-primary)]">
+        {paragraphs.map((para, pIdx) => {
+          const segments = buildLinkedSegments(para, mentions, highlightTerm);
+          return (
+            <p key={pIdx} className="whitespace-pre-line break-words">
+              {segments.map((seg, sIdx) => {
+                if (seg.mention) {
+                  const m = seg.mention;
+                  return (
+                    <button
+                      key={sIdx}
+                      type="button"
+                      onClick={() => handleOpenMentionedSpecies(m.k, m.s, m.z)}
+                      title={`開啟物種詳情：${m.z ? `${m.z} ` : ''}${m.s}`}
+                      className={`inline rounded px-1 py-0.2 font-medium underline decoration-dotted underline-offset-2 transition-colors ${
+                        seg.isHighlight
+                          ? 'bg-amber-400/35 text-amber-950 decoration-amber-600 dark:bg-amber-400/25 dark:text-amber-200'
+                          : 'bg-teal-500/12 text-teal-800 decoration-teal-600 hover:bg-teal-500/25 dark:text-teal-300'
+                      }`}
+                    >
+                      {seg.text}
+                    </button>
+                  );
+                }
+                if (seg.isHighlight) {
+                  return (
+                    <mark
+                      key={sIdx}
+                      className="rounded bg-amber-300/60 px-0.5 text-amber-950 dark:bg-amber-500/30 dark:text-amber-100"
+                    >
+                      {seg.text}
+                    </mark>
+                  );
+                }
+                return <span key={sIdx}>{seg.text}</span>;
+              })}
+            </p>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-16 text-sm text-[var(--text-muted)]">
+        <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-primary)]" />
+        正在解密並載入《香港物種探索》全 26 期（504 頁）文獻庫…
+      </div>
+    );
+  }
+
+  if (error || !bundle) {
+    return (
+      <div className="rounded-xl border border-red-500/30 bg-[var(--danger-soft)] p-6 text-center text-sm text-[var(--danger)]">
+        {error || '未能載入文獻庫'}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header & Cross-Issue Full-Text Search */}
+      <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)] sm:text-lg">
+              <BookOpen className="h-5 w-5 shrink-0 text-[var(--accent-primary)]" />
+              《香港物種探索》文獻庫（第 1–28 期）
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              原整收錄 {bundle.totalIssues} 期共 {bundle.totalPages} 頁全文及第 26 期附表附圖 · 已自動建立{' '}
+              <strong className="text-[var(--accent-primary)]">
+                {bundle.linkedSpeciesCount.toLocaleString()} 種
+              </strong>{' '}
+              物種雙向連結（點擊內文物種名即開詳情）
+            </p>
+          </div>
+
+          <div className="relative w-full sm:w-80">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="跨 26 期搜尋全文／學名／中文名／關鍵字…"
+              aria-label="跨期全文搜尋香港物種探索"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Cross-Issue Search Results */}
+        {searchQuery.trim().length >= 2 && (
+          <div className="mt-3 rounded-xl border border-[var(--accent-primary)]/30 bg-[var(--bg-elevated)] p-3">
+            <div className="flex items-center justify-between gap-2 pb-2 text-xs">
+              <span className="font-semibold text-[var(--text-primary)]">
+                全文檢索「{searchQuery.trim()}」：找到 {searchResults.length} 頁
+                {searchResults.length >= 50 ? '（顯示前 50 頁）' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="text-[11px] text-[var(--text-muted)] hover:underline"
+              >
+                清除搜尋
+              </button>
+            </div>
+            {searchResults.length === 0 ? (
+              <p className="py-3 text-center text-xs text-[var(--text-muted)]">
+                全 26 期未找到相符內容。
+              </p>
+            ) : (
+              <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                {searchResults.map((hit, idx) => (
+                  <button
+                    key={`${hit.issueId}-${hit.page}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedIssueId(hit.issueId);
+                      setSelectedPage(hit.page);
+                      setViewMode('page');
+                      setActiveHighlight({ term: searchQuery.trim() });
+                    }}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:border-[var(--accent-primary)]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                      <span className="font-bold text-[var(--accent-primary)]">
+                        {hit.issueLabel} · 第 {hit.page} 頁
+                      </span>
+                      <span className="text-[var(--text-muted)]">
+                        {hit.dateLabel} · 頁內連結 {hit.matchedSpeciesCount} 種
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-xs text-[var(--text-secondary)]">
+                      {hit.snippet}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Main Split Layout: Issue Directory + Reader */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Desktop Issue Sidebar */}
+        <aside className="hidden lg:col-span-3 lg:block">
+          <div className="sticky top-28 max-h-[75dvh] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-xs space-y-1">
+            <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              全部期數（共 {bundle.issues.length} 期）
+            </p>
+            {bundle.issues.map((iss) => {
+              const active = iss.id === currentIssue?.id;
+              return (
+                <button
+                  key={iss.id}
+                  type="button"
+                  onClick={() => selectIssue(iss.id)}
+                  className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors ${
+                    active
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/40'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs font-bold">
+                    <span className="truncate">{iss.issueLabel}</span>
+                    <span className="shrink-0 font-mono-sci text-[10px] opacity-75">
+                      {iss.pageCount}p
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+                    <span>{iss.dateLabel || 'AFCD'}</span>
+                    <span>{iss.mentionedSpeciesCount} 種連結</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Active Issue Reader Column */}
+        {currentIssue && (
+          <div className="space-y-3 lg:col-span-9">
+            {/* Mobile Issue Picker + Prev/Next Issue */}
+            <div className="flex items-center gap-2 lg:hidden">
+              <select
+                aria-label="選擇香港物種探索期數"
+                value={currentIssue.id}
+                onChange={(e) => selectIssue(e.target.value)}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                {bundle.issues.map((iss) => (
+                  <option key={iss.id} value={iss.id}>
+                    {iss.issueLabel} ({iss.dateLabel || `${iss.pageCount}頁`} ·{' '}
+                    {iss.mentionedSpeciesCount}種)
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={currentIssueIndex <= 0}
+                onClick={() =>
+                  currentIssueIndex > 0 &&
+                  selectIssue(bundle.issues[currentIssueIndex - 1].id)
+                }
+                aria-label="上一期"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[var(--text-secondary)] disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={currentIssueIndex >= bundle.issues.length - 1}
+                onClick={() =>
+                  currentIssueIndex < bundle.issues.length - 1 &&
+                  selectIssue(bundle.issues[currentIssueIndex + 1].id)
+                }
+                aria-label="下一期"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[var(--text-secondary)] disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Issue Info & Mode Controls */}
+            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-primary)]">
+                      <FileText className="h-3 w-3" /> {currentIssue.issueLabel}
+                    </span>
+                    {currentIssue.dateLabel && (
+                      <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+                        {currentIssue.dateLabel}
+                      </span>
+                    )}
+                    <span className="font-mono-sci text-[11px] text-[var(--text-muted)]">
+                      {currentIssue.pageCount} 頁 · {currentIssue.filename}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-xs text-[var(--text-secondary)]">
+                    {currentIssue.highlightTitle}
+                  </p>
+                </div>
+
+                {/* View Mode Switcher */}
+                <div className="inline-flex flex-wrap gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('page')}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                      viewMode === 'page'
+                        ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    逐頁閱讀
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('all-pages')}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                      viewMode === 'all-pages'
+                        ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    全期全文
+                  </button>
+                  {hasSupplements && (
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('supplements')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                        viewMode === 'supplements'
+                          ? 'bg-amber-600 text-white'
+                          : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" /> 附表與附圖
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Jump Highlight Banner */}
+              {activeHighlight && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/12 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                  <span>
+                    <Sparkles className="mr-1 inline h-3.5 w-3.5" />
+                    已定位至關鍵字／物種：
+                    <strong>
+                      {activeHighlight.label || activeHighlight.term}
+                    </strong>
+                    （頁內已以琥珀色高亮標示）
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveHighlight(null)}
+                    className="rounded px-1.5 py-0.5 text-[11px] hover:bg-amber-500/20"
+                  >
+                    清除標示
+                  </button>
+                </div>
+              )}
+
+              {/* Issue Mentioned Species Chips */}
+              {currentIssue.mentionedSpecies.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                      本期雙向連結物種（{currentIssue.mentionedSpecies.length}{' '}
+                      種，點擊開啟詳情）
+                    </span>
+                    {currentIssue.mentionedSpecies.length > 14 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllIssueSpecies((v) => !v)}
+                        className="font-medium text-[var(--accent-primary)] hover:underline"
+                      >
+                        {showAllIssueSpecies
+                          ? '收合清單'
+                          : `展開全部 ${currentIssue.mentionedSpecies.length} 種`}
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {(showAllIssueSpecies
+                      ? currentIssue.mentionedSpecies
+                      : currentIssue.mentionedSpecies.slice(0, 14)
+                    ).map((sp) => (
+                      <button
+                        key={sp.k}
+                        type="button"
+                        onClick={() =>
+                          handleOpenMentionedSpecies(sp.k, sp.s, sp.z)
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-teal-500/30 bg-teal-500/8 px-2 py-0.5 text-[11px] text-[var(--text-primary)] hover:border-teal-500 hover:bg-teal-500/18"
+                      >
+                        {sp.z && <span className="font-semibold">{sp.z}</span>}
+                        <span className="font-mono-sci italic text-[10px] text-[var(--text-secondary)]">
+                          {sp.s}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* VIEW 1: Single Page Reader */}
+            {viewMode === 'page' && currentPageRecord && (
+              <article
+                aria-label={`${currentIssue.issueLabel} 第 ${currentPageRecord.p} 頁全文`}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs sm:p-5 space-y-4"
+              >
+                {/* Page Controls Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      第 {currentPageRecord.p} / {currentIssue.pageCount} 頁
+                    </span>
+                    <select
+                      aria-label="跳至頁碼"
+                      value={currentPageRecord.p}
+                      onChange={(e) => setSelectedPage(Number(e.target.value))}
+                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-primary)]"
+                    >
+                      {currentIssue.pages.map((pg) => (
+                        <option key={pg.p} value={pg.p}>
+                          第 {pg.p} 頁
+                          {pg.mentions.length > 0
+                            ? ` (${pg.mentions.length} 種)`
+                            : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={currentPageRecord.p <= 1}
+                      onClick={() =>
+                        setSelectedPage((p) => Math.max(1, p - 1))
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)] disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" /> 上一頁
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPageRecord.p >= currentIssue.pageCount}
+                      onClick={() =>
+                        setSelectedPage((p) =>
+                          Math.min(currentIssue.pageCount, p + 1)
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-medium text-[var(--text-primary)] hover:bg-[var(--bg-muted)] disabled:opacity-40"
+                    >
+                      下一頁 <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Page Mentioned Species Pills */}
+                {currentPageRecord.mentions.length > 0 && (
+                  <div className="rounded-lg bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                      本頁提及物種（{currentPageRecord.mentions.length} 種）：
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {currentPageRecord.mentions.map((m) => (
+                        <button
+                          key={m.k}
+                          type="button"
+                          onClick={() =>
+                            handleOpenMentionedSpecies(m.k, m.s, m.z)
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-teal-500/30 bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--accent-primary)] hover:bg-teal-500/12"
+                        >
+                          {m.z ? <span className="font-bold">{m.z}</span> : null}
+                          <span className="font-mono-sci italic">{m.s}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Full Linked Page Text */}
+                {renderLinkedParagraphs(
+                  currentPageRecord.text,
+                  currentPageRecord.mentions,
+                  activeHighlight?.term
+                )}
+              </article>
+            )}
+
+            {/* VIEW 2: Full Issue Continuous Reader */}
+            {viewMode === 'all-pages' && (
+              <div className="space-y-4">
+                {currentIssue.pages.map((pg) => (
+                  <article
+                    key={pg.p}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs sm:p-5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2 text-xs">
+                      <span className="font-bold text-[var(--accent-primary)]">
+                        {currentIssue.issueLabel} · 第 {pg.p} 頁
+                      </span>
+                      {pg.mentions.length > 0 && (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          提及 {pg.mentions.length} 種物種
+                        </span>
+                      )}
+                    </div>
+                    {renderLinkedParagraphs(
+                      pg.text,
+                      pg.mentions,
+                      activeHighlight?.term
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {/* VIEW 3: Issue 26 Supplementary Tables (S1, S2) & Figures (S1, S2) */}
+            {viewMode === 'supplements' && hasSupplements && (
+              <div
+                aria-label="第 26 期補充附表與附圖"
+                className="space-y-4"
+              >
+                {issueSupplements.tables.map((tbl) => (
+                  <section
+                    key={tbl.name}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                        <Table2 className="h-4 w-4 text-amber-600" />
+                        附表 {tbl.name}（HKBiodiv26_Tables_S1_S2.xlsx · 共{' '}
+                        {tbl.rows.length} 列）
+                      </h3>
+                      {tbl.mentions.length > 0 && (
+                        <span className="rounded-full bg-teal-500/12 px-2 py-0.5 text-[11px] font-medium text-teal-700 dark:text-teal-300">
+                          表內已連結 {tbl.mentions.length} 種物種
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="max-h-96 overflow-auto rounded-lg border border-[var(--border-subtle)]">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <tbody className="divide-y divide-[var(--border-subtle)]">
+                          {tbl.rows.map((row, rIdx) => (
+                            <tr
+                              key={rIdx}
+                              className={
+                                rIdx < 2
+                                  ? 'bg-[var(--bg-muted)]/70 font-semibold text-[var(--text-primary)]'
+                                  : 'hover:bg-[var(--bg-elevated)]'
+                              }
+                            >
+                              {row.map((cell, cIdx) => {
+                                const segs =
+                                  rIdx >= 2 && tbl.mentions.length > 0
+                                    ? buildLinkedSegments(
+                                        cell,
+                                        tbl.mentions,
+                                        activeHighlight?.term
+                                      )
+                                    : [{ text: cell }];
+                                return (
+                                  <td
+                                    key={cIdx}
+                                    className="whitespace-nowrap px-2.5 py-1.5 text-[var(--text-secondary)]"
+                                  >
+                                    {segs.map((seg, sIdx) =>
+                                      seg.mention ? (
+                                        <button
+                                          key={sIdx}
+                                          type="button"
+                                          onClick={() =>
+                                            handleOpenMentionedSpecies(
+                                              seg.mention!.k,
+                                              seg.mention!.s,
+                                              seg.mention!.z
+                                            )
+                                          }
+                                          className="rounded bg-teal-500/12 px-1 font-medium text-teal-800 underline decoration-dotted hover:bg-teal-500/25 dark:text-teal-300"
+                                        >
+                                          {seg.text}
+                                        </button>
+                                      ) : (
+                                        <span key={sIdx}>{seg.text}</span>
+                                      )
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                ))}
+
+                {issueSupplements.figures.length > 0 && (
+                  <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs space-y-3">
+                    <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                      <ImageIcon className="h-4 w-4 text-amber-600" />
+                      第 26 期補充附圖（點擊放大檢視）
+                    </h3>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {issueSupplements.figures.map((fig) => (
+                        <figure
+                          key={fig.id}
+                          className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setZoomedFigure({
+                                title: fig.title,
+                                dataUri: fig.dataUri,
+                              })
+                            }
+                            className="block w-full overflow-hidden rounded-lg bg-white"
+                          >
+                            <img
+                              src={fig.dataUri}
+                              alt={fig.title}
+                              className="h-auto w-full object-contain"
+                            />
+                          </button>
+                          <figcaption className="mt-2 flex items-center justify-between text-xs text-[var(--text-muted)]">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {fig.title}
+                            </span>
+                            <span className="font-mono-sci text-[10px]">
+                              {fig.filename}
+                            </span>
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Zoomed Supplementary Figure Modal */}
+      {zoomedFigure && (
+        <div
+          className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedFigure.title}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setZoomedFigure(null);
+          }}
+        >
+          <div className="max-h-[92dvh] max-w-5xl overflow-auto rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                {zoomedFigure.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomedFigure(null)}
+                aria-label="關閉附圖預覽"
+                className="rounded-lg border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={zoomedFigure.dataUri}
+              alt={zoomedFigure.title}
+              className="h-auto max-h-[82dvh] w-auto rounded-lg bg-white"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
