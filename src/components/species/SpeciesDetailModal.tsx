@@ -86,6 +86,7 @@ interface SpeciesDetailModalProps {
   }) => void;
   onJumpToEcology?: (req: EcologyJumpRequest) => void;
   onJumpToTaxonomy?: (req: TaxonomyFilterJumpRequest) => void;
+  onJumpToDragonflyCompare?: (vsId: string) => void;
   onSelectOfficialSpecies?: (item: OfficialChecklistSpecies) => void;
 }
 
@@ -103,6 +104,7 @@ export function SpeciesDetailModal({
   onTakeNote,
   onJumpToEcology,
   onJumpToTaxonomy,
+  onJumpToDragonflyCompare,
   onSelectOfficialSpecies,
 }: SpeciesDetailModalProps) {
   const [recentObs, setRecentObs] = useState<INatObservationRecord[]>([]);
@@ -1030,76 +1032,45 @@ export function SpeciesDetailModal({
                 </div>
               )}
 
-              {dragonflyProfile.similarSpeciesNames.length > 0 && (
-                <div className="mt-3">
-                  <p className="mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
-                    相似種（點擊切換查看詳情）：
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {dragonflyProfile.similarSpeciesNames.map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => handleOpenSimilarDragonfly(name)}
-                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
-                      >
-                        {name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {dragonflyComparisons.length > 0 && (
+              {(dragonflyProfile.similarSpeciesNames.length > 0 ||
+                dragonflyComparisons.length > 0) && (
                 <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3">
-                  <p className="text-xs font-bold text-[var(--text-primary)]">
-                    相關相似種比較（vs）
-                  </p>
-                  {dragonflyComparisons.map((cmp) => (
-                    <div
-                      key={cmp.id}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[var(--text-primary)]">
-                          {cmp.title}
-                        </span>
-                        <a
-                          href={cmp.sourceUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-0.5 text-[11px] text-[var(--accent-primary)] hover:underline"
-                        >
-                          比較原頁 <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {cmp.entries.map((entry, idx) => (
-                          <div
-                            key={idx}
-                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
+                  {dragonflyProfile.similarSpeciesNames.length > 0 && (
+                    <div>
+                      <p className="mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                        相關相似種（點擊切換查看詳情）：
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {dragonflyProfile.similarSpeciesNames.map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={() => handleOpenSimilarDragonfly(name)}
+                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
                           >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleOpenSimilarDragonfly(
-                                  entry.scientificName || entry.zhName
-                                )
-                              }
-                              className="font-bold text-[var(--accent-primary)] hover:underline"
-                            >
-                              {entry.zhName}
-                            </button>
-                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-[var(--text-secondary)]">
-                              {entry.traits.map((tr, ti) => (
-                                <li key={ti}>{tr}</li>
-                              ))}
-                            </ul>
-                          </div>
+                            {name}
+                          </button>
                         ))}
                       </div>
                     </div>
-                  ))}
+                  )}
+
+                  {dragonflyComparisons.length > 0 && onJumpToDragonflyCompare && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {dragonflyComparisons.map((cmp) => (
+                        <button
+                          key={cmp.id}
+                          type="button"
+                          onClick={() => onJumpToDragonflyCompare(cmp.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                        >
+                          <GitCompare className="h-3.5 w-3.5 shrink-0" />
+                          前往相似種對比：{cmp.title}
+                          <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -84,6 +84,9 @@ export default function App() {
     'white-lipped-pit-viper',
     'greater-green-snake',
   ]);
+  const [selectedDragonflyVsId, setSelectedDragonflyVsId] = useState<
+    string | null
+  >(null);
   const [logPrefill, setLogPrefill] = useState<{
     speciesId?: string;
     speciesName?: string;
@@ -216,6 +219,7 @@ export default function App() {
     setSearchFocused(false);
     setEcologyJump(null);
     setGuideTaxonJump(null);
+    setSelectedDragonflyVsId(null);
     setActiveTab((prev) =>
       prev === 'map' || prev === 'notes' ? prev : 'map'
     );
@@ -334,7 +338,14 @@ export default function App() {
   }
 
   function handleComparePair(leftId: string, rightId: string) {
+    setSelectedDragonflyVsId(null);
     setComparePair([leftId, rightId]);
+    setActiveTab('compare');
+  }
+
+  function handleJumpToDragonflyCompare(vsId: string) {
+    setSelectedModalState(null);
+    setSelectedDragonflyVsId(vsId);
     setActiveTab('compare');
   }
 
@@ -643,7 +654,12 @@ export default function App() {
             classicPairs={vaultBundle?.classicComparisonPairs ?? []}
             leftId={comparePair[0]}
             rightId={comparePair[1]}
-            onChangePair={(l, r) => setComparePair([l, r])}
+            activeDragonflyVsId={selectedDragonflyVsId}
+            onSelectDragonflyVs={setSelectedDragonflyVsId}
+            onChangePair={(l, r) => {
+              setSelectedDragonflyVsId(null);
+              setComparePair([l, r]);
+            }}
             onOpenDetail={handleOpenCuratedSpecies}
             onOpenOfficialSpecies={handleOpenOfficialSpecies}
           />
@@ -703,6 +719,7 @@ export default function App() {
             onTakeNote={handleQuickNoteForSpecies}
             onJumpToEcology={handleJumpToEcology}
             onJumpToTaxonomy={handleJumpToTaxonomy}
+            onJumpToDragonflyCompare={handleJumpToDragonflyCompare}
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
           />
         )}

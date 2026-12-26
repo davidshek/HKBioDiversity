@@ -38,6 +38,8 @@ interface SpeciesCompareViewProps {
   classicPairs: ClassicComparisonPair[];
   leftId: string;
   rightId: string;
+  activeDragonflyVsId?: string | null;
+  onSelectDragonflyVs?: (vsId: string | null) => void;
   onChangePair: (leftId: string, rightId: string) => void;
   onOpenDetail: (speciesId: string) => void;
   onOpenOfficialSpecies?: (item: OfficialChecklistSpecies) => void;
@@ -48,13 +50,15 @@ export function SpeciesCompareView({
   classicPairs,
   leftId,
   rightId,
+  activeDragonflyVsId = null,
+  onSelectDragonflyVs,
   onChangePair,
   onOpenDetail,
   onOpenOfficialSpecies,
 }: SpeciesCompareViewProps) {
   const [dragonflyGuide, setDragonflyGuide] =
     useState<DragonflyGuideBundle | null>(null);
-  const [vsQuery, setVsQuery] = useState('');
+  const [presetQuery, setPresetQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -68,16 +72,32 @@ export function SpeciesCompareView({
     };
   }, []);
 
+  const filteredClassicPairs = useMemo(() => {
+    const q = presetQuery.trim().toLowerCase();
+    if (!q) return classicPairs;
+    return classicPairs.filter((pair) =>
+      `${pair.title} ${pair.subtitle}`.toLowerCase().includes(q)
+    );
+  }, [classicPairs, presetQuery]);
+
   const filteredDragonflyVs = useMemo(() => {
     if (!dragonflyGuide) return [];
-    const q = vsQuery.trim().toLowerCase();
+    const q = presetQuery.trim().toLowerCase();
     if (!q) return dragonflyGuide.comparisons;
     return dragonflyGuide.comparisons.filter((cmp) =>
       `${cmp.title} ${cmp.entries.map((e) => `${e.zhName} ${e.scientificName || ''} ${e.traits.join(' ')}`).join(' ')}`
         .toLowerCase()
         .includes(q)
     );
-  }, [dragonflyGuide, vsQuery]);
+  }, [dragonflyGuide, presetQuery]);
+
+  const activeDragonflyVs = useMemo(() => {
+    if (!activeDragonflyVsId || !dragonflyGuide) return null;
+    return (
+      dragonflyGuide.comparisons.find((c) => c.id === activeDragonflyVsId) ??
+      null
+    );
+  }, [activeDragonflyVsId, dragonflyGuide]);
 
   async function handleOpenDragonflyEntry(zhOrSci: string) {
     if (!onOpenOfficialSpecies || !dragonflyGuide) return;
@@ -141,7 +161,7 @@ export function SpeciesCompareView({
 
   return (
     <div className="space-y-5">
-      {/* Preset Classic HK Pairs */}
+      {/* Unified Preset Pairs (Curated Classic HK Pairs + HK Dragonfly VS Pairs) */}
       <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -150,28 +170,47 @@ export function SpeciesCompareView({
               相似物種辨識對比
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              點選香港自然觀察最經典易混淆對比組，或自由揀選任何兩個物種作形態與生態對照。
+              點選經典易混淆對比組或香港蜻蜓 vs 專組，亦可透過下方選單自由配對任何兩個精選物種。
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onChangePair(right.id, left.id)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" /> 左右互換
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <input
+                type="search"
+                value={presetQuery}
+                onChange={(e) => setPresetQuery(e.target.value)}
+                placeholder="篩選對比組（中文／學名／特徵）…"
+                aria-label="篩選相似種對比組"
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              />
+            </div>
+            {!activeDragonflyVs && (
+              <button
+                type="button"
+                onClick={() => onChangePair(right.id, left.id)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" /> 左右互換
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {classicPairs.map((pair) => {
+          {filteredClassicPairs.map((pair) => {
             const isSelected =
-              (pair.leftId === left.id && pair.rightId === right.id) ||
-              (pair.leftId === right.id && pair.rightId === left.id);
+              !activeDragonflyVs &&
+              ((pair.leftId === left.id && pair.rightId === right.id) ||
+                (pair.leftId === right.id && pair.rightId === left.id));
             return (
               <button
                 key={pair.id}
                 type="button"
-                onClick={() => onChangePair(pair.leftId, pair.rightId)}
+                onClick={() => {
+                  onSelectDragonflyVs?.(null);
+                  onChangePair(pair.leftId, pair.rightId);
+                }}
                 className={`rounded-lg border p-2.5 text-left transition-all ${
                   isSelected
                     ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
@@ -187,21 +226,62 @@ export function SpeciesCompareView({
               </button>
             );
           })}
+
+          {filteredDragonflyVs.map((cmp) => {
+            const isSelected = activeDragonflyVs?.id === cmp.id;
+            return (
+              <button
+                key={cmp.id}
+                type="button"
+                onClick={() => onSelectDragonflyVs?.(cmp.id)}
+                className={`rounded-lg border p-2.5 text-left transition-all ${
+                  isSelected
+                    ? 'border-amber-500 bg-amber-500/12 ring-1 ring-amber-500/40'
+                    : 'border-amber-500/25 bg-[var(--bg-elevated)] hover:border-amber-500/60'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                    <Bug className="h-3 w-3" /> 蜻蜓 vs
+                  </span>
+                  <span className="text-[10px] text-[var(--text-muted)]">
+                    {cmp.entries.length} 種
+                  </span>
+                </div>
+                <p className="mt-1 text-xs font-bold text-[var(--text-primary)]">
+                  {cmp.title}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                  hkdragonfly.com 辨識重點
+                </p>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Free Selector */}
+        {filteredClassicPairs.length === 0 &&
+          filteredDragonflyVs.length === 0 && (
+            <p className="mt-3 rounded-lg bg-[var(--bg-muted)]/60 p-3 text-center text-xs text-[var(--text-muted)]">
+              找不到符合「{presetQuery}」的對比組。
+            </p>
+          )}
+
+        {/* Free Selector (switches back to curated 2-species comparison) */}
         <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-2">
           <div>
             <label
               htmlFor="compare-left"
               className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
             >
-              物種 A（左）
+              精選自由配對 · 物種 A（左）
             </label>
             <select
               id="compare-left"
               value={left.id}
-              onChange={(e) => onChangePair(e.target.value, right.id)}
+              onChange={(e) => {
+                onSelectDragonflyVs?.(null);
+                onChangePair(e.target.value, right.id);
+              }}
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text-primary)]"
             >
               {speciesList.map((s) => (
@@ -216,12 +296,15 @@ export function SpeciesCompareView({
               htmlFor="compare-right"
               className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
             >
-              物種 B（右）
+              精選自由配對 · 物種 B（右）
             </label>
             <select
               id="compare-right"
               value={right.id}
-              onChange={(e) => onChangePair(left.id, e.target.value)}
+              onChange={(e) => {
+                onSelectDragonflyVs?.(null);
+                onChangePair(left.id, e.target.value);
+              }}
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text-primary)]"
             >
               {speciesList.map((s) => (
@@ -234,7 +317,148 @@ export function SpeciesCompareView({
         </div>
       </section>
 
-      {/* Side-by-side Photo & Identity Cards */}
+      {activeDragonflyVs && dragonflyGuide ? (
+        /* Focused Single HK Dragonfly VS Comparison Stage */
+        <section
+          aria-label="香港蜻蜓易混淆種對比焦點"
+          className="rounded-xl border border-amber-500/40 bg-[var(--bg-surface)] p-5 shadow-xs space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                  <Bug className="h-3.5 w-3.5" /> 香港蜻蜓相似種對比
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  共 {activeDragonflyVs.entries.length} 種對照
+                </span>
+              </div>
+              <h3 className="mt-1.5 font-serif-editorial text-xl font-bold text-[var(--text-primary)]">
+                {activeDragonflyVs.title}
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                資料來源：香港蜻蜓（hkdragonfly.com）· {dragonflyGuide.copyright}。點擊任一蜻蜓名稱可開啟完整圖鑑檔案。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href={activeDragonflyVs.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+              >
+                原頁 <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={() => onSelectDragonflyVs?.(null)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+              >
+                返回精選對比
+              </button>
+            </div>
+          </div>
+
+          <div
+            className={`grid grid-cols-1 gap-4 ${
+              activeDragonflyVs.entries.length >= 3
+                ? 'md:grid-cols-3'
+                : 'md:grid-cols-2'
+            }`}
+          >
+            {activeDragonflyVs.entries.map((entry, idx) => {
+              const profile = findDragonflyProfile(
+                dragonflyGuide,
+                entry.scientificName || entry.zhName,
+                entry.zhName
+              );
+              const sciName = entry.scientificName || profile?.scientificName;
+              return (
+                <article
+                  key={`${activeDragonflyVs.id}-${idx}`}
+                  className="flex flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4"
+                >
+                  <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenDragonflyEntry(sciName || entry.zhName)
+                        }
+                        className="font-serif-editorial text-lg font-bold text-[var(--accent-primary)] hover:underline text-left"
+                      >
+                        {entry.zhName}
+                      </button>
+                      {sciName && (
+                        <p className="font-mono-sci text-xs italic text-[var(--text-muted)]">
+                          {sciName}
+                          {profile?.familyZh ? ` · ${profile.familyZh}` : ''}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenDragonflyEntry(sciName || entry.zhName)
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)] shrink-0"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> 詳情
+                    </button>
+                  </div>
+
+                  {profile &&
+                    (profile.bodyLength ||
+                      profile.flightSeason ||
+                      profile.habitat) && (
+                      <dl className="mt-2.5 grid grid-cols-1 gap-1.5 rounded-lg bg-[var(--bg-surface)] p-2.5 text-xs">
+                        {profile.bodyLength && (
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-[var(--text-muted)]">體長</dt>
+                            <dd className="font-medium text-[var(--text-primary)]">
+                              {profile.bodyLength}
+                            </dd>
+                          </div>
+                        )}
+                        {profile.flightSeason && (
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-[var(--text-muted)]">飛行季節</dt>
+                            <dd className="font-medium text-[var(--text-primary)]">
+                              {profile.flightSeason}
+                            </dd>
+                          </div>
+                        )}
+                        {profile.habitat && (
+                          <div className="flex justify-between gap-2">
+                            <dt className="shrink-0 text-[var(--text-muted)]">
+                              生境
+                            </dt>
+                            <dd className="text-right font-medium text-[var(--text-primary)]">
+                              {profile.habitat}
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
+
+                  <div className="mt-3 flex-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                      辨識重點
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-[var(--text-primary)]">
+                      {entry.traits.map((tr, ti) => (
+                        <li key={ti}>{tr}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Side-by-side Photo & Identity Cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {[left, right].map((sp, idx) => (
           <article
@@ -442,88 +666,7 @@ export function SpeciesCompareView({
           </table>
         </div>
       </section>
-
-      {/* HK Dragonfly (hkdragonfly.com) VS Confusing Species Comparisons */}
-      {dragonflyGuide && dragonflyGuide.comparisons.length > 0 && (
-        <section
-          aria-label="香港蜻蜓易混淆種對比專區"
-          className="rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="flex items-center gap-2 font-serif-editorial text-lg font-bold text-[var(--text-primary)]">
-                <Bug className="h-5 w-5 text-amber-500" />
-                香港蜻蜓易混淆種對比（vs 專區 · {dragonflyGuide.comparisons.length} 組）
-              </h3>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                資料來源：香港蜻蜓（hkdragonfly.com）· {dragonflyGuide.copyright}。點擊任一蜻蜓名稱可直接開啟詳細檔案。
-              </p>
-            </div>
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
-              <input
-                type="search"
-                value={vsQuery}
-                onChange={(e) => setVsQuery(e.target.value)}
-                placeholder="篩選蜻蜓對比組（中／學名／特徵）…"
-                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {filteredDragonflyVs.map((cmp) => (
-              <article
-                key={cmp.id}
-                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
-                  <h4 className="text-sm font-bold text-[var(--text-primary)]">
-                    {cmp.title}
-                  </h4>
-                  <a
-                    href={cmp.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline shrink-0"
-                  >
-                    原頁 <ExternalLink className="h-3 w-3" />
-                  </a>
-                </div>
-                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {cmp.entries.map((entry, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOpenDragonflyEntry(
-                            entry.scientificName || entry.zhName
-                          )
-                        }
-                        className="font-bold text-[var(--accent-primary)] hover:underline text-left"
-                      >
-                        {entry.zhName}
-                      </button>
-                      {entry.scientificName && (
-                        <p className="font-mono-sci text-[10px] italic text-[var(--text-muted)]">
-                          {entry.scientificName}
-                        </p>
-                      )}
-                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                        {entry.traits.map((tr, ti) => (
-                          <li key={ti}>{tr}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
+        </>
       )}
     </div>
   );

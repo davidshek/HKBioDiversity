@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from '../App';
 import {
   bytesToBase64,
@@ -190,7 +190,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take Notes Integration', () => {
+describe('HK BioAtlas v2.5.1 Stealth Mode, Encrypted Vault, Dragonfly VS & Conditional Similar Species Integration', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -296,6 +296,30 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
             'Libelluloidea',
             '蜻總科',
           ],
+          [
+            'in-4',
+            'Odonata solitaria',
+            'Author, 1960',
+            'Insecta',
+            '昆蟲綱',
+            'Odonata',
+            '蜻蛉目',
+            'Libellulidae',
+            '蜻科',
+            '',
+            '示例孤獨蜻',
+            'Solitary Skimmer',
+            205,
+            [],
+            'AFCD',
+            '',
+            'Odonata',
+            '示例蜻屬',
+            'Anisoptera',
+            '差翅亞目',
+            'Libelluloidea',
+            '蜻總科',
+          ],
         ],
         key,
         salt,
@@ -346,8 +370,8 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
           sourceTitle: '香港蜻蜓（HK Dragonfly）',
           sourceSiteUrl: 'https://www.hkdragonfly.com/',
           copyright: '© 2019 by Ernest Chiu, Tom Li & Nelson Wan (hkdragonfly.com)',
-          speciesCount: 1,
-          afcdMatchedCount: 1,
+          speciesCount: 2,
+          afcdMatchedCount: 2,
           comparisonsCount: 1,
           species: [
             {
@@ -363,12 +387,32 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
               bodyLength: '35-40 mm',
               hkDistribution: '全港廣泛分佈',
               flightSeason: '三至十一月',
-              similarSpeciesNames: [],
+              similarSpeciesNames: ['示例黃蜻'],
               traitsGeneral: [],
               traitsMale: ['合胸和腹部紅色'],
               traitsFemale: ['合胸和腹部黃褐色'],
               extraNotes: [],
               sourceUrl: 'https://www.hkdragonfly.com/demo-1',
+            },
+            {
+              id: 'hkdf-demo-2',
+              zhName: '示例孤獨蜻',
+              scientificName: 'Odonata solitaria',
+              afcdSpeciesId: 'in-4',
+              family: 'Libellulidae',
+              familyZh: '蜻科',
+              genus: 'Odonata',
+              genusZh: '示例蜻屬',
+              habitat: '山澗',
+              bodyLength: '42 mm',
+              hkDistribution: '局部區域',
+              flightSeason: '五至九月',
+              similarSpeciesNames: [],
+              traitsGeneral: ['翅透明無斑'],
+              traitsMale: [],
+              traitsFemale: [],
+              extraNotes: [],
+              sourceUrl: 'https://www.hkdragonfly.com/demo-2',
             },
           ],
           comparisons: [
@@ -431,9 +475,9 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
     );
   });
 
-  it('starts in Simple Mode (v2.5.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.5.1) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.5.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.5.1');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -525,18 +569,65 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
     fireEvent.click(screen.getByRole('button', { name: /查看 示例鳳蝶 物種詳情/ }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
 
-    // Close modal & verify HK Dragonfly VS section in Compare View
+    // Close modal & verify unified preset grid in Compare View (curated + HK Dragonfly VS)
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
     fireEvent.click(screen.getByRole('button', { name: '相似種對比' }));
-    await waitFor(() => {
-      expect(screen.getByText('示例紅蜻 vs 示例黃蜻')).toBeInTheDocument();
+    const vsPresetBtn = await screen.findByRole('button', {
+      name: /示例紅蜻 vs 示例黃蜻/,
     });
+    expect(vsPresetBtn).toBeInTheDocument();
+
+    // Clicking the dragonfly VS preset focuses ONLY that dragonfly VS comparison card
+    fireEvent.click(vsPresetBtn);
+    await waitFor(() => {
+      expect(screen.getByLabelText('香港蜻蜓易混淆種對比焦點')).toBeInTheDocument();
+      expect(screen.getByText('翅基部具紅斑')).toBeInTheDocument();
+      expect(screen.queryByText('生態與分類規格總覽對照')).not.toBeInTheDocument();
+    });
+
+    // Clicking species name inside the focused VS stage opens SpeciesDetailModal
     fireEvent.click(screen.getByRole('button', { name: '示例紅蜻' }));
     await waitFor(() => {
-      expect(screen.getByLabelText('香港蜻蜓圖鑑檔案')).toBeInTheDocument();
-      expect(screen.getByText('35-40 mm')).toBeInTheDocument();
-      expect(screen.getByText('合胸和腹部紅色')).toBeInTheDocument();
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByLabelText('香港蜻蜓圖鑑檔案')).toBeInTheDocument();
+      expect(within(dialog).getByText('35-40 mm')).toBeInTheDocument();
+      expect(within(dialog).getByText('合胸和腹部紅色')).toBeInTheDocument();
+      // Shows compact jump link to Compare View instead of inline bulky VS card
+      expect(
+        within(dialog).getByRole('button', {
+          name: /前往相似種對比：示例紅蜻 vs 示例黃蜻/,
+        })
+      ).toBeInTheDocument();
+      expect(within(dialog).queryByText('相關相似種比較（vs）')).not.toBeInTheDocument();
+    });
+
+    // Clicking the jump link closes modal and returns to Compare View with that VS pair focused
+    fireEvent.click(
+      screen.getByRole('button', { name: /前往相似種對比：示例紅蜻 vs 示例黃蜻/ })
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('香港蜻蜓易混淆種對比焦點')).toBeInTheDocument();
+    });
+
+    // Verify a dragonfly with NO similar species & NO VS comparison hides similar-species block entirely
+    fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
+    await waitFor(() => {
+      expect(screen.getByText(/全部動物界 \(10,996\)/)).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /蜻蛉目/ })).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText('目 Order 篩選'), {
+      target: { value: 'Odonata' },
+    });
+    const solitaryCard = await screen.findByText('示例孤獨蜻');
+    fireEvent.click(solitaryCard);
+    await waitFor(() => {
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByLabelText('香港蜻蜓圖鑑檔案')).toBeInTheDocument();
+      expect(within(dialog).getByText('42 mm')).toBeInTheDocument();
+      expect(within(dialog).queryByText(/相似物種/)).not.toBeInTheDocument();
+      expect(within(dialog).queryByText(/前往相似種對比/)).not.toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 

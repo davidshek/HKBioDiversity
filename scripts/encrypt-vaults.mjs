@@ -106,14 +106,42 @@ async function encryptPayload(plaintextStr, key, saltB64) {
   };
 }
 
+async function resolveVaultSalt(rotateSalt) {
+  if (!rotateSalt) {
+    try {
+      const existingRaw = await fs.readFile(
+        path.join(OUT_DIR, 'vault-curated.enc.json'),
+        'utf8'
+      );
+      const existing = JSON.parse(existingRaw);
+      if (typeof existing.salt === 'string' && existing.salt.length >= 16) {
+        const bytes = Buffer.from(existing.salt, 'base64');
+        if (bytes.length === 16) {
+          console.log(
+            'Reusing existing vault salt (preserves unlocked browser sessions across app updates; pass --rotate-salt to force re-unlock).'
+          );
+          return { saltBytes: new Uint8Array(bytes), saltB64: existing.salt };
+        }
+      }
+    } catch {
+      // No existing vault yet; generate a fresh random salt below
+    }
+  } else {
+    console.log('Rotating vault salt (--rotate-salt): all devices will require re-unlock.');
+  }
+  const saltBytes = webcrypto.getRandomValues(new Uint8Array(16));
+  return { saltBytes, saltB64: toBase64(saltBytes) };
+}
+
 async function main() {
+  const rotateSalt = process.argv.includes('--rotate-salt');
   const passphrase = await resolvePassphrase(process.argv);
   await fs.mkdir(OUT_DIR, { recursive: true });
 
-  // Single random 16-byte salt per vault generation so browser derives key ONCE on unlock,
-  // while every vault file uses its own unique random 96-bit AES-GCM IV.
-  const saltBytes = webcrypto.getRandomValues(new Uint8Array(16));
-  const saltB64 = toBase64(saltBytes);
+  // Reuse existing 16-byte salt by default so clients unlocked with the same passphrase
+  // stay unlocked seamlessly across app updates, while every vault file still gets a
+  // fresh random 96-bit AES-GCM IV on every build.
+  const { saltBytes, saltB64 } = await resolveVaultSalt(rotateSalt);
   const key = await deriveKey(passphrase, saltBytes);
 
   console.log('Encrypting biological vault shards (AES-256-GCM / PBKDF2-SHA256)...');
@@ -142,7 +170,7 @@ async function main() {
     }
   }
 
-  console.log('\nDONE! All 7 biological vaults encrypted cleanly.');
+  console.log(`\nDONE! All ${VAULT_FILES.length} biological vaults encrypted cleanly.`);
 }
 
 main().catch((err) => {

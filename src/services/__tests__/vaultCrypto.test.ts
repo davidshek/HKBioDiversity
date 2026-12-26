@@ -48,6 +48,39 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
     await expect(decryptVaultEnvelope(envelope, keyWrong)).rejects.toThrow();
   });
 
+  it('keeps a persisted derived key working across app updates when the salt is reused with a fresh random IV', async () => {
+    const sharedSalt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
+    const keyV1 = await deriveVaultKeyFromPassphrase('persist-passphrase', sharedSalt, 5000);
+
+    // Simulate exporting and persisting the derived raw key in localStorage on v1
+    const exportedRaw = await globalThis.crypto.subtle.exportKey('raw', keyV1);
+    const savedKeyB64 = bytesToBase64(new Uint8Array(exportedRaw));
+
+    // Simulate a future app update re-encrypting new data with the SAME salt but a fresh IV
+    const keyV2 = await deriveVaultKeyFromPassphrase('persist-passphrase', sharedSalt, 5000);
+    const envV1 = await encryptVaultEnvelope({ ver: '2.5.0' }, keyV1, sharedSalt, 5000);
+    const envV2 = await encryptVaultEnvelope({ ver: '2.5.1', extra: 11 }, keyV2, sharedSalt, 5000);
+
+    expect(envV2.salt).toBe(envV1.salt);
+    expect(envV2.iv).not.toBe(envV1.iv);
+
+    // Re-import only the previously cached raw key from localStorage (no re-entering passphrase)
+    const rawBytes = Uint8Array.from(atob(savedKeyB64), (c) => c.charCodeAt(0));
+    const restoredKey = await globalThis.crypto.subtle.importKey(
+      'raw',
+      rawBytes,
+      { name: 'AES-GCM', length: 256 },
+      true,
+      ['decrypt']
+    );
+
+    const decryptedV2 = await decryptVaultEnvelope<{ ver: string; extra: number }>(
+      envV2,
+      restoredKey
+    );
+    expect(decryptedV2).toEqual({ ver: '2.5.1', extra: 11 });
+  });
+
   it('verifies all 8 public/data/vault-*.enc.json files are valid encrypted envelopes with zero plaintext shards', () => {
     const expectedVaults = [
       'vault-curated.enc.json',
