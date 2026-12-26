@@ -1,0 +1,149 @@
+/**
+ * AES-256-GCM + PBKDF2-SHA256 Static Vault Encryptor for HK BioAtlas v2.4.0
+ *
+ * Reads plaintext biological JSON files from gitignored `data-raw/vault-source/`
+ * and writes authenticated ciphertext envelopes to `public/data/vault-*.enc.json`,
+ * removing any plaintext JSON shards from `public/data/`.
+ *
+ * Passphrase is NEVER hardcoded: provide via `BIOATLAS_VAULT_KEY` environment variable
+ * (or `--passphrase-file <path>`).
+ *
+ * Uses strictly relative paths from project root (zero hardcoded local paths).
+ */
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { webcrypto } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+
+const SOURCE_DIR = path.join(PROJECT_ROOT, 'data-raw', 'vault-source');
+const OUT_DIR = path.join(PROJECT_ROOT, 'public', 'data');
+
+const PBKDF2_ITERATIONS = 250000;
+
+const VAULT_FILES = [
+  { src: 'curated-bundle.json', out: 'vault-curated.enc.json' },
+  { src: 'taxonomy-index.json', out: 'vault-taxonomy-index.enc.json' },
+  { src: 'checklist-chordata.json', out: 'vault-chordata.enc.json' },
+  { src: 'checklist-insects.json', out: 'vault-insects.enc.json' },
+  { src: 'insect-hosts-plant.json', out: 'vault-hosts-plant.enc.json' },
+  { src: 'insect-hosts-other.json', out: 'vault-hosts-other.enc.json' },
+  { src: 'insect-references.json', out: 'vault-references.enc.json' },
+];
+
+const PLAINTEXT_TO_REMOVE = [
+  'taxonomy-index.json',
+  'checklist-chordata.json',
+  'checklist-insects.json',
+  'insect-hosts-plant.json',
+  'insect-hosts-other.json',
+  'insect-references.json',
+];
+
+function toBase64(bytes) {
+  return Buffer.from(bytes).toString('base64');
+}
+
+async function resolvePassphrase(argv) {
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] === '--passphrase-file' && argv[i + 1]) {
+      const p = path.resolve(argv[++i]);
+      return (await fs.readFile(p, 'utf8')).trim();
+    }
+  }
+  const envKey = (process.env.BIOATLAS_VAULT_KEY || '').trim();
+  if (envKey) return envKey;
+  throw new Error(
+    'Missing BIOATLAS_VAULT_KEY environment variable (or --passphrase-file <path>). Passphrase is never hardcoded.'
+  );
+}
+
+async function deriveKey(passphrase, saltBytes) {
+  const enc = new TextEncoder();
+  const keyMaterial = await webcrypto.subtle.importKey(
+    'raw',
+    enc.encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return webcrypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptPayload(plaintextStr, key, saltB64) {
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(plaintextStr);
+  const cipherBuf = await webcrypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    data
+  );
+  return {
+    v: 1,
+    alg: 'AES-256-GCM',
+    kdf: 'PBKDF2-SHA256',
+    iter: PBKDF2_ITERATIONS,
+    salt: saltB64,
+    iv: toBase64(iv),
+    ct: toBase64(new Uint8Array(cipherBuf)),
+  };
+}
+
+async function main() {
+  const passphrase = await resolvePassphrase(process.argv);
+  await fs.mkdir(OUT_DIR, { recursive: true });
+
+  // Single random 16-byte salt per vault generation so browser derives key ONCE on unlock,
+  // while every vault file uses its own unique random 96-bit AES-GCM IV.
+  const saltBytes = webcrypto.getRandomValues(new Uint8Array(16));
+  const saltB64 = toBase64(saltBytes);
+  const key = await deriveKey(passphrase, saltBytes);
+
+  console.log('Encrypting biological vault shards (AES-256-GCM / PBKDF2-SHA256)...');
+  for (const item of VAULT_FILES) {
+    const srcPath = path.join(SOURCE_DIR, item.src);
+    const raw = await fs.readFile(srcPath, 'utf8');
+    // Validate JSON before encrypting
+    JSON.parse(raw);
+    const envelope = await encryptPayload(raw, key, saltB64);
+    const outPath = path.join(OUT_DIR, item.out);
+    await fs.writeFile(outPath, JSON.stringify(envelope), 'utf8');
+    const stat = await fs.stat(outPath);
+    console.log(
+      `   [OK] ${item.out} (${(stat.size / 1024).toFixed(1)} KB encrypted)`
+    );
+  }
+
+  // Remove plaintext JSON files from public/data/
+  for (const plain of PLAINTEXT_TO_REMOVE) {
+    const p = path.join(OUT_DIR, plain);
+    try {
+      await fs.unlink(p);
+      console.log(`   [CLEANED] Removed plaintext public/data/${plain}`);
+    } catch {
+      // already absent
+    }
+  }
+
+  console.log('\nDONE! All 7 biological vaults encrypted cleanly.');
+}
+
+main().catch((err) => {
+  console.error(err.message || err);
+  process.exit(1);
+});

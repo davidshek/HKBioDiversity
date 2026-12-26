@@ -1,0 +1,710 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  ClipboardList,
+  Compass,
+  GitCompare,
+  Lock,
+  MapPin,
+  Moon,
+  NotebookPen,
+  Search,
+  ShieldCheck,
+  Sprout,
+  Sun,
+} from 'lucide-react';
+import { ECO_SPOTS } from './data/ecoSpots';
+import { BioAtlasLogo } from './components/common/BioAtlasLogo';
+import { MapExplorerView } from './components/map/MapExplorerView';
+import { NotesView, type NotePrefill } from './components/notes/NotesView';
+import { SpeciesGuideView } from './components/species/SpeciesGuideView';
+import { SpeciesDetailModal } from './components/species/SpeciesDetailModal';
+import { SpeciesCompareView } from './components/compare/SpeciesCompareView';
+import { HostRelationsView } from './components/ecology/HostRelationsView';
+import { FieldLogView } from './components/log/FieldLogView';
+import { SourcesAndEthicsView } from './components/sources/SourcesAndEthicsView';
+import {
+  loadCustomSpots,
+  saveCustomSpots,
+} from './services/customSpotsStorage';
+import {
+  clearOfficialChecklistCache,
+  loadInsectsChecklist,
+  resolveOfficialInsectForHostRow,
+  setCuratedSpeciesIndex,
+} from './services/officialChecklist';
+import {
+  lockVault,
+  tryRestoreSavedVault,
+  unlockVaultWithPassphrase,
+} from './services/vaultCrypto';
+import type {
+  CuratedVaultBundle,
+  EcoSpot,
+  EcologyJumpRequest,
+  HostRelationRecord,
+  OfficialChecklistSpecies,
+  Species,
+  TaxonomyFilterJumpRequest,
+} from './types/biodiversity';
+
+type ActiveTab =
+  | 'map'
+  | 'notes'
+  | 'guide'
+  | 'ecology'
+  | 'compare'
+  | 'log'
+  | 'sources';
+
+const THEME_STORAGE_KEY = 'hk_bioatlas_theme_v1';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('map');
+
+  // Encrypted biological vault state (null = Simple Mode: only Eco Map + Take Notes)
+  const [vaultBundle, setVaultBundle] = useState<CuratedVaultBundle | null>(
+    null
+  );
+  const isUnlocked = vaultBundle !== null;
+
+  // User custom eco-spots (localStorage, available in both Simple & Unlocked modes)
+  const [customSpots, setCustomSpots] = useState<EcoSpot[]>(() =>
+    loadCustomSpots()
+  );
+
+  // Default null so opening the Eco Map reveals a pure unobstructed full map
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  const [selectedModalState, setSelectedModalState] = useState<{
+    curatedId?: string;
+    official?: OfficialChecklistSpecies;
+  } | null>(null);
+
+  const [comparePair, setComparePair] = useState<[string, string]>([
+    'white-lipped-pit-viper',
+    'greater-green-snake',
+  ]);
+  const [logPrefill, setLogPrefill] = useState<{
+    speciesId?: string;
+    speciesName?: string;
+    scientificName?: string;
+    spotId?: string;
+  } | null>(null);
+  const [notePrefill, setNotePrefill] = useState<NotePrefill | null>(null);
+  const [ecologyJump, setEcologyJump] = useState<EcologyJumpRequest | null>(
+    null
+  );
+  const [guideTaxonJump, setGuideTaxonJump] =
+    useState<TaxonomyFilterJumpRequest | null>(null);
+
+  // Restore saved vault key on startup (if previously unlocked on this device)
+  useEffect(() => {
+    let cancelled = false;
+    tryRestoreSavedVault()
+      .then((bundle) => {
+        if (!cancelled && bundle) {
+          setCuratedSpeciesIndex(bundle.speciesList, bundle.curatedAliases);
+          setVaultBundle(bundle);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    saveCustomSpots(customSpots);
+  }, [customSpots]);
+
+  // Combine 14 baseline spots (enriched with encrypted highlights/species when unlocked) + custom spots
+  const allSpots = useMemo<EcoSpot[]>(() => {
+    const enrichments = vaultBundle?.spotEnrichments;
+    const baseSpots = ECO_SPOTS.map((spot) => {
+      const extra = enrichments?.[spot.id];
+      if (!extra) return spot;
+      return {
+        ...spot,
+        ecologicalHighlights: extra.ecologicalHighlights,
+        featuredSpeciesIds: extra.featuredSpeciesIds,
+      };
+    });
+    return [...baseSpots, ...customSpots];
+  }, [vaultBundle, customSpots]);
+
+  const curatedSpeciesList = useMemo<Species[]>(
+    () => vaultBundle?.speciesList ?? [],
+    [vaultBundle]
+  );
+
+  // Light / Night-Observation Dark Mode
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+    } catch {
+      // ignore
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, isDark ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  }, [isDark]);
+
+  // Global cross-language quick search (Unlocked Mode only)
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const quickSearchResults = useMemo(() => {
+    const q = globalQuery.trim().toLowerCase();
+    if (!q || !isUnlocked)
+      return { spots: [] as EcoSpot[], species: [] as Species[] };
+
+    const spots = allSpots
+      .filter((s) =>
+        `${s.zhName} ${s.enName} ${s.districtZh}`.toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+
+    const species = curatedSpeciesList
+      .filter((sp) =>
+        `${sp.zhName} ${sp.enName} ${sp.scientificName}`
+          .toLowerCase()
+          .includes(q)
+      )
+      .slice(0, 6);
+
+    return { spots, species };
+  }, [globalQuery, isUnlocked, allSpots, curatedSpeciesList]);
+
+  const activeCuratedSpecies = useMemo(() => {
+    if (!isUnlocked) return null;
+    const id =
+      selectedModalState?.curatedId ??
+      selectedModalState?.official?.curatedSpeciesId;
+    if (!id) return null;
+    return curatedSpeciesList.find((s) => s.id === id) ?? null;
+  }, [selectedModalState, isUnlocked, curatedSpeciesList]);
+
+  function handleLockVault() {
+    lockVault();
+    clearOfficialChecklistCache();
+    setVaultBundle(null);
+    setSelectedModalState(null);
+    setGlobalQuery('');
+    setSearchFocused(false);
+    setEcologyJump(null);
+    setGuideTaxonJump(null);
+    setActiveTab((prev) =>
+      prev === 'map' || prev === 'notes' ? prev : 'map'
+    );
+  }
+
+  /**
+   * Stealth note command handler:
+   * - "/lock" (when unlocked) -> locks vault & returns to Simple Mode
+   * - "/unlock <passphrase>" -> decrypts vault via Web Crypto AES-256-GCM
+   * - Bare single-line passphrase when locked -> quietly tests vault decryption;
+   *   if authentic, unlocks without saving note; otherwise saves as a normal note!
+   */
+  async function handleCheckNoteCommand(
+    titleInput: string,
+    contentInput: string,
+    tagsRaw: string
+  ): Promise<'unlocked' | 'locked' | 'invalid_unlock' | 'normal'> {
+    const primary = (contentInput || titleInput).trim();
+    if (!primary) return 'normal';
+
+    if (primary === '/lock') {
+      if (isUnlocked) {
+        handleLockVault();
+        return 'locked';
+      }
+      return 'normal';
+    }
+
+    if (primary.startsWith('/unlock ')) {
+      const candidate = primary.slice('/unlock '.length).trim();
+      const bundle = await unlockVaultWithPassphrase(candidate);
+      if (bundle) {
+        setCuratedSpeciesIndex(bundle.speciesList, bundle.curatedAliases);
+        setVaultBundle(bundle);
+        return 'unlocked';
+      }
+      return 'invalid_unlock';
+    }
+
+    // Bare passphrase convenience when currently locked (single-line, no tags)
+    if (
+      !isUnlocked &&
+      !tagsRaw.trim() &&
+      !primary.includes('\n') &&
+      primary.length >= 4 &&
+      primary.length <= 64
+    ) {
+      const bundle = await unlockVaultWithPassphrase(primary);
+      if (bundle) {
+        setCuratedSpeciesIndex(bundle.speciesList, bundle.curatedAliases);
+        setVaultBundle(bundle);
+        return 'unlocked';
+      }
+    }
+
+    return 'normal';
+  }
+
+  function handleSaveCustomSpot(spot: EcoSpot) {
+    setCustomSpots((prev) => {
+      const exists = prev.some((s) => s.id === spot.id);
+      return exists
+        ? prev.map((s) => (s.id === spot.id ? spot : s))
+        : [spot, ...prev];
+    });
+  }
+
+  function handleDeleteCustomSpot(spotId: string) {
+    setCustomSpots((prev) => prev.filter((s) => s.id !== spotId));
+  }
+
+  function handleJumpToSpot(spotId: string) {
+    setSelectedSpotId(spotId);
+    setActiveTab('map');
+    setSearchFocused(false);
+    setGlobalQuery('');
+  }
+
+  function handleOpenCuratedSpecies(speciesId: string) {
+    if (!isUnlocked) return;
+    setSelectedModalState({ curatedId: speciesId });
+    setSearchFocused(false);
+    setGlobalQuery('');
+  }
+
+  function handleOpenOfficialSpecies(item: OfficialChecklistSpecies) {
+    if (!isUnlocked) return;
+    setSelectedModalState({
+      curatedId: item.curatedSpeciesId,
+      official: item,
+    });
+  }
+
+  async function handleOpenHostInsect(row: HostRelationRecord) {
+    if (!isUnlocked) return;
+    try {
+      const insects = await loadInsectsChecklist();
+      const resolved = resolveOfficialInsectForHostRow(row, insects);
+      handleOpenOfficialSpecies(resolved);
+    } catch {
+      const fallback = resolveOfficialInsectForHostRow(row, []);
+      handleOpenOfficialSpecies(fallback);
+    }
+  }
+
+  function handleJumpToEcology(req: EcologyJumpRequest) {
+    setSelectedModalState(null);
+    setEcologyJump(req);
+    setActiveTab('ecology');
+  }
+
+  function handleJumpToTaxonomy(req: TaxonomyFilterJumpRequest) {
+    setSelectedModalState(null);
+    setGuideTaxonJump(req);
+    setActiveTab('guide');
+  }
+
+  function handleComparePair(leftId: string, rightId: string) {
+    setComparePair([leftId, rightId]);
+    setActiveTab('compare');
+  }
+
+  function handleLogObservation(payload: {
+    speciesId?: string;
+    speciesName: string;
+    scientificName: string;
+  }) {
+    setLogPrefill(payload);
+    setActiveTab('log');
+  }
+
+  function handleLogSpot(spot: EcoSpot) {
+    setLogPrefill({ spotId: spot.id });
+    setActiveTab('log');
+  }
+
+  function handleQuickNoteForSpot(spot: EcoSpot) {
+    setNotePrefill({
+      targetType: 'spot',
+      targetId: spot.id,
+      targetLabel: spot.zhName,
+    });
+    setActiveTab('notes');
+  }
+
+  function handleQuickNoteForSpecies(payload: {
+    speciesId?: string;
+    speciesName: string;
+    scientificName: string;
+  }) {
+    setNotePrefill({
+      targetType: 'species',
+      targetId: payload.speciesId,
+      targetLabel: `${payload.speciesName} (${payload.scientificName})`,
+    });
+    setActiveTab('notes');
+  }
+
+  const navItems = useMemo<
+    Array<{ id: ActiveTab; label: string; icon: typeof Compass }>
+  >(() => {
+    const basic: Array<{ id: ActiveTab; label: string; icon: typeof Compass }> = [
+      { id: 'map', label: '生態地圖', icon: Compass },
+      { id: 'notes', label: '隨手筆記', icon: NotebookPen },
+    ];
+    if (!isUnlocked) return basic;
+    return [
+      ...basic,
+      { id: 'guide', label: '物種名錄與圖鑑', icon: BookOpen },
+      { id: 'ecology', label: '寄主生態與文獻', icon: Sprout },
+      { id: 'compare', label: '相似種對比', icon: GitCompare },
+      { id: 'log', label: '觀察日誌', icon: ClipboardList },
+      { id: 'sources', label: '出處與守則', icon: ShieldCheck },
+    ];
+  }, [isUnlocked]);
+
+  const isFullMap = activeTab === 'map';
+
+  return (
+    <div
+      className={`flex flex-col bg-[var(--bg-page)] text-[var(--text-primary)] ${
+        isFullMap ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'
+      }`}
+    >
+      {/* Sticky Editorial Header */}
+      <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 sm:px-4">
+          {/* Brand + Version Badge */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BioAtlasLogo className="h-9 w-9 shrink-0 rounded-xl shadow-xs sm:h-10 sm:w-10" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h1 className="font-serif-editorial text-base font-bold leading-tight tracking-tight text-[var(--text-primary)] sm:text-lg">
+                  香港生態誌{' '}
+                  <span className="font-sans text-xs font-medium text-[var(--accent-primary)]">
+                    HK BioAtlas
+                  </span>
+                </h1>
+                <span
+                  data-testid="app-version-badge"
+                  title={`版本 v${__APP_VERSION__} · 建置日期 ${__BUILD_DATE__}`}
+                  className="rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--accent-primary)]"
+                >
+                  v{__APP_VERSION__}
+                </span>
+              </div>
+              <p className="hidden truncate text-[11px] text-[var(--text-muted)] sm:block">
+                {isUnlocked
+                  ? '香港生態多樣性探索 · 漁護署官方名錄骨架（10,996 種）'
+                  : '香港郊野生態地圖與個人隨手筆記'}
+              </p>
+            </div>
+          </div>
+
+          {/* Global Quick Search (Unlocked Mode only) */}
+          {isUnlocked && (
+            <div
+              ref={searchBoxRef}
+              className="relative order-3 w-full sm:order-2 sm:w-64 md:w-72"
+            >
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--text-muted)]" />
+              <input
+                type="search"
+                value={globalQuery}
+                onFocus={() => setSearchFocused(true)}
+                onChange={(e) => setGlobalQuery(e.target.value)}
+                placeholder="快速搜尋精選物種／學名／景點…"
+                aria-label="全域中英學名快速搜尋"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              />
+
+              {searchFocused && globalQuery.trim() && (
+                <div className="absolute left-0 right-0 top-10 z-50 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-xl">
+                  {quickSearchResults.species.length === 0 &&
+                  quickSearchResults.spots.length === 0 ? (
+                    <p className="p-2 text-center text-xs text-[var(--text-muted)]">
+                      精選清單未找到「{globalQuery}」，可切換至「物種名錄與圖鑑」檢索全港 10,996 種官方名錄
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {quickSearchResults.species.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            深度導賞物種
+                          </p>
+                          {quickSearchResults.species.map((sp) => (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              onClick={() => handleOpenCuratedSpecies(sp.id)}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--accent-soft)]"
+                            >
+                              <div>
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  {sp.zhName}
+                                </span>{' '}
+                                <span className="text-[var(--text-muted)]">
+                                  {sp.enName}
+                                </span>
+                              </div>
+                              <span className="font-mono-sci text-[10px] italic text-[var(--text-muted)]">
+                                {sp.scientificName}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {quickSearchResults.spots.length > 0 && (
+                        <div>
+                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            香港生態景點
+                          </p>
+                          {quickSearchResults.spots.map((spot) => (
+                            <button
+                              key={spot.id}
+                              type="button"
+                              onClick={() => handleJumpToSpot(spot.id)}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--accent-soft)]"
+                            >
+                              <MapPin className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
+                              <span className="font-semibold text-[var(--text-primary)]">
+                                {spot.zhName}
+                              </span>
+                              <span className="text-[var(--text-muted)]">
+                                {spot.districtZh}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Header Utility Controls: Lock (when unlocked) + Night/Day Theme */}
+          <div className="order-2 flex items-center gap-1.5 sm:order-3">
+            {isUnlocked && (
+              <button
+                type="button"
+                onClick={handleLockVault}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]"
+                title="鎖定進階生物資料並返回簡約模式"
+                aria-label="鎖定並返回簡約模式"
+              >
+                <Lock className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                <span className="hidden sm:inline">鎖定</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsDark((d) => !d)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+              title={
+                isDark
+                  ? '切換至日間自然誌模式'
+                  : '切換至夜間觀察低眩光模式'
+              }
+            >
+              {isDark ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-amber-400" /> 日間模式
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-[var(--accent-primary)]" />{' '}
+                  夜觀模式
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Module Navigation Tabs */}
+        <nav
+          aria-label="主導覽選單"
+          className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+        >
+          <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-3 sm:px-4">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                    active
+                      ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </header>
+
+      {/* Main Content */}
+      <main
+        className={
+          isFullMap
+            ? 'relative min-h-0 flex-1 w-full overflow-hidden'
+            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-5'
+        }
+      >
+        {activeTab === 'map' && (
+          <MapExplorerView
+            isUnlocked={isUnlocked}
+            spots={allSpots}
+            speciesList={curatedSpeciesList}
+            selectedSpotId={selectedSpotId}
+            onSelectSpot={setSelectedSpotId}
+            onSelectSpecies={handleOpenCuratedSpecies}
+            onQuickLogSpot={handleLogSpot}
+            onQuickNoteSpot={handleQuickNoteForSpot}
+            onSaveCustomSpot={handleSaveCustomSpot}
+            onDeleteCustomSpot={handleDeleteCustomSpot}
+          />
+        )}
+
+        {activeTab === 'notes' && (
+          <NotesView
+            isUnlocked={isUnlocked}
+            spots={allSpots}
+            speciesList={curatedSpeciesList}
+            prefill={notePrefill}
+            onClearPrefill={() => setNotePrefill(null)}
+            onJumpToSpot={handleJumpToSpot}
+            onOpenCuratedSpecies={handleOpenCuratedSpecies}
+            onCheckCommand={handleCheckNoteCommand}
+          />
+        )}
+
+        {isUnlocked && activeTab === 'guide' && (
+          <SpeciesGuideView
+            speciesList={curatedSpeciesList}
+            spots={allSpots}
+            onSelectCuratedSpecies={handleOpenCuratedSpecies}
+            onSelectOfficialSpecies={handleOpenOfficialSpecies}
+            onComparePair={handleComparePair}
+            taxonomyJump={guideTaxonJump}
+            onConsumeTaxonomyJump={() => setGuideTaxonJump(null)}
+          />
+        )}
+
+        {isUnlocked && activeTab === 'ecology' && (
+          <HostRelationsView
+            onOpenInsectDetail={handleOpenHostInsect}
+            jumpRequest={ecologyJump}
+            onConsumeJump={() => setEcologyJump(null)}
+          />
+        )}
+
+        {isUnlocked && activeTab === 'compare' && (
+          <SpeciesCompareView
+            speciesList={curatedSpeciesList}
+            classicPairs={vaultBundle?.classicComparisonPairs ?? []}
+            leftId={comparePair[0]}
+            rightId={comparePair[1]}
+            onChangePair={(l, r) => setComparePair([l, r])}
+            onOpenDetail={handleOpenCuratedSpecies}
+          />
+        )}
+
+        {isUnlocked && activeTab === 'log' && (
+          <FieldLogView
+            speciesList={curatedSpeciesList}
+            spots={allSpots}
+            prefill={logPrefill}
+            onClearPrefill={() => setLogPrefill(null)}
+            onOpenSpecies={handleOpenCuratedSpecies}
+          />
+        )}
+
+        {isUnlocked && activeTab === 'sources' && <SourcesAndEthicsView />}
+      </main>
+
+      {/* Footer (hidden on Full-Viewport Map tab) */}
+      {!isFullMap && (
+        <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] py-4 text-center text-[11px] text-[var(--text-muted)]">
+          <div className="mx-auto max-w-7xl px-4">
+            {isUnlocked ? (
+              <>
+                香港生態誌（HK BioAtlas）
+                <strong className="font-mono-sci text-[var(--text-secondary)]">
+                  v{__APP_VERSION__}
+                </strong>{' '}
+                · 建置日期 {__BUILD_DATE__} · 漁護署官方名錄骨架（10,996 種）· 即時整合 iNaturalist 與 GBIF
+              </>
+            ) : (
+              <>
+                香港生態誌（HK BioAtlas）
+                <strong className="font-mono-sci text-[var(--text-secondary)]">
+                  v{__APP_VERSION__}
+                </strong>{' '}
+                · 香港郊野生態地圖與個人隨手筆記
+              </>
+            )}
+          </div>
+        </footer>
+      )}
+
+      {/* Unified Species Monograph Modal (Unlocked Mode only) */}
+      {isUnlocked &&
+        selectedModalState &&
+        (activeCuratedSpecies || selectedModalState.official) && (
+          <SpeciesDetailModal
+            species={activeCuratedSpecies}
+            officialSpecies={selectedModalState.official}
+            spots={allSpots}
+            allSpecies={curatedSpeciesList}
+            onClose={() => setSelectedModalState(null)}
+            onJumpToSpot={handleJumpToSpot}
+            onComparePair={handleComparePair}
+            onLogObservation={handleLogObservation}
+            onTakeNote={handleQuickNoteForSpecies}
+            onJumpToEcology={handleJumpToEcology}
+            onJumpToTaxonomy={handleJumpToTaxonomy}
+            onSelectOfficialSpecies={handleOpenOfficialSpecies}
+          />
+        )}
+    </div>
+  );
+}

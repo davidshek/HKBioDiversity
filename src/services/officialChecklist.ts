@@ -1,0 +1,480 @@
+import type {
+  HostCategory,
+  HostRelationRecord,
+  InsectReferenceRecord,
+  OfficialChecklistSpecies,
+  Species,
+  TaxonomyIndex,
+} from '../types/biodiversity';
+import { fetchDecryptedVaultShard } from './vaultCrypto';
+
+const curatedByNormName = new Map<string, string>();
+
+/**
+ * Registers decrypted curated species + taxonomic aliases in memory upon vault unlock.
+ */
+export function setCuratedSpeciesIndex(
+  speciesList: Species[],
+  aliases: Record<string, string>
+): void {
+  curatedByNormName.clear();
+  for (const sp of speciesList) {
+    curatedByNormName.set(sp.scientificName.toLowerCase(), sp.id);
+  }
+  for (const [alias, id] of Object.entries(aliases)) {
+    curatedByNormName.set(alias.toLowerCase(), id);
+  }
+}
+
+export function normalizeBinomialKey(sciName: string): string {
+  const cleaned = sciName
+    .replace(/\([A-Z][a-z]+\)\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  const parts = cleaned.split(' ');
+  return parts.length >= 2 ? `${parts[0]} ${parts[1]}` : cleaned;
+}
+
+export function matchCuratedSpeciesId(sciName: string): string | undefined {
+  const exact = sciName.trim().toLowerCase();
+  return (
+    curatedByNormName.get(exact) ??
+    curatedByNormName.get(normalizeBinomialKey(sciName))
+  );
+}
+
+let indexPromise: Promise<TaxonomyIndex> | null = null;
+let chordataPromise: Promise<OfficialChecklistSpecies[]> | null = null;
+let insectsPromise: Promise<OfficialChecklistSpecies[]> | null = null;
+let plantHostsPromise: Promise<HostRelationRecord[]> | null = null;
+let otherHostsPromise: Promise<Record<Exclude<HostCategory, 'plant'>, HostRelationRecord[]>> | null = null;
+let referencesPromise: Promise<InsectReferenceRecord[]> | null = null;
+let allAnimaliaPromise: Promise<OfficialChecklistSpecies[]> | null = null;
+
+/**
+ * Clears all decrypted biological checklist caches from memory upon vault lock.
+ */
+export function clearOfficialChecklistCache(): void {
+  curatedByNormName.clear();
+  indexPromise = null;
+  chordataPromise = null;
+  insectsPromise = null;
+  plantHostsPromise = null;
+  otherHostsPromise = null;
+  referencesPromise = null;
+  allAnimaliaPromise = null;
+}
+
+export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
+  if (!indexPromise) {
+    indexPromise = fetchDecryptedVaultShard<TaxonomyIndex>(
+      'vault-taxonomy-index.enc.json'
+    ).catch((err) => {
+      indexPromise = null;
+      throw err;
+    });
+  }
+  return indexPromise;
+}
+
+export function extractGenusName(sciName: string): string {
+  const first = String(sciName || '').trim().split(/\s+/)[0] || '';
+  return /^[A-Z][a-z-]+$/.test(first) ? first : '';
+}
+
+const ORDER_CODE_MAP: Record<string, { order: string; orderZh: string }> = {
+  ARCH: { order: 'Archaeognatha', orderZh: '石蛃目' },
+  BLAT: { order: 'Blattodea', orderZh: '蜚蠊目' },
+  COLE: { order: 'Coleoptera', orderZh: '鞘翅目' },
+  COLL: { order: 'Collembola', orderZh: '彈尾目' },
+  DERM: { order: 'Dermaptera', orderZh: '革翅目' },
+  DIPL: { order: 'Diplura', orderZh: '雙尾目' },
+  DIPT: { order: 'Diptera', orderZh: '雙翅目' },
+  EMBI: { order: 'Embioptera', orderZh: '紡足目' },
+  EPHE: { order: 'Ephemeroptera', orderZh: '蜉蝣目' },
+  HEMI: { order: 'Hemiptera', orderZh: '半翅目' },
+  HYME: { order: 'Hymenoptera', orderZh: '膜翅目' },
+  ISOP: { order: 'Isoptera', orderZh: '等翅目' },
+  LEPI: { order: 'Lepidoptera', orderZh: '鱗翅目' },
+  MANT: { order: 'Mantodea', orderZh: '螳螂目' },
+  MECO: { order: 'Mecoptera', orderZh: '長翅目' },
+  MEGA: { order: 'Megaloptera', orderZh: '廣翅目' },
+  NEUR: { order: 'Neuroptera', orderZh: '脈翅目' },
+  ODON: { order: 'Odonata', orderZh: '蜻蛉目' },
+  ORTH: { order: 'Orthoptera', orderZh: '直翅目' },
+  PHAS: { order: 'Phasmida', orderZh: '䗛目' },
+  PHTH: { order: 'Phthiraptera', orderZh: '蝨目' },
+  PLEC: { order: 'Plecoptera', orderZh: '襀翅目' },
+  PROT: { order: 'Protura', orderZh: '原尾目' },
+  PSOC: { order: 'Psocoptera', orderZh: '囓蟲目' },
+  RAPH: { order: 'Raphidioptera', orderZh: '蛇蛉目' },
+  SIPH: { order: 'Siphonaptera', orderZh: '蚤目' },
+  STRE: { order: 'Strepsiptera', orderZh: '撚翅目' },
+  THYS: { order: 'Thysanoptera', orderZh: '纓翅目' },
+  TRIC: { order: 'Trichoptera', orderZh: '毛翅目' },
+  ZORA: { order: 'Zoraptera', orderZh: '缺翅目' },
+  ZYGE: { order: 'Zygentoma', orderZh: '衣魚目' },
+};
+
+type ChordataTuple = [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string?,
+  string?,
+];
+
+export function loadChordataChecklist(): Promise<OfficialChecklistSpecies[]> {
+  if (!chordataPromise) {
+    chordataPromise = fetchDecryptedVaultShard<ChordataTuple[]>(
+      'vault-chordata.enc.json'
+    )
+      .then((rows) =>
+        rows.map((r) => ({
+          id: r[0],
+          scientificName: r[1],
+          enName: r[2],
+          zhName: r[3],
+          phylum: r[4],
+          phylumZh: r[5],
+          className: r[6],
+          classZh: r[7],
+          order: r[8],
+          orderZh: r[9],
+          family: r[10],
+          familyZh: r[11],
+          genus: r[14] || extractGenusName(r[1]),
+          genusZh: r[15] || '',
+          checklistEn: r[12],
+          checklistZh: r[13],
+          sourceKind: 'afcd_csv' as const,
+          curatedSpeciesId: matchCuratedSpeciesId(r[1]),
+        }))
+      )
+      .catch((err) => {
+        chordataPromise = null;
+        throw err;
+      });
+  }
+  return chordataPromise;
+}
+
+type InsectTuple = [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number,
+  string[],
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+];
+
+export function loadInsectsChecklist(): Promise<OfficialChecklistSpecies[]> {
+  if (!insectsPromise) {
+    insectsPromise = fetchDecryptedVaultShard<InsectTuple[]>(
+      'vault-insects.enc.json'
+    )
+      .then((rows) =>
+        rows.map((r) => ({
+          id: r[0],
+          scientificName: r[1],
+          authority: r[2],
+          phylum: 'Arthropoda',
+          phylumZh: '節肢動物門',
+          className: r[3],
+          classZh: r[4],
+          order: r[5],
+          orderZh: r[6],
+          suborder: r[18] || '',
+          suborderZh: r[19] || '',
+          superfamily: r[20] || '',
+          superfamilyZh: r[21] || '',
+          family: r[7],
+          familyZh: r[8],
+          subfamily: r[9],
+          subfamilyZh: r[15] || '',
+          genus: r[16] || extractGenusName(r[1]),
+          genusZh: r[17] || '',
+          zhName: r[10],
+          zhNameSource: r[14] || (r[10] ? 'AFCD data.gov.hk CSV' : undefined),
+          enName: r[11],
+          pdfPage: r[12],
+          synonyms: r[13],
+          checklistEn: 'Insects (2nd Ed.)',
+          checklistZh: '香港昆蟲名錄（第二版）',
+          sourceKind: 'afcd_insects_2nd_ed' as const,
+          curatedSpeciesId: matchCuratedSpeciesId(r[1]),
+        }))
+      )
+      .catch((err) => {
+        insectsPromise = null;
+        throw err;
+      });
+  }
+  return insectsPromise;
+}
+
+type HostTuple = [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+  string?,
+];
+
+function mapHostTuple(category: HostCategory, t: HostTuple): HostRelationRecord {
+  return {
+    category,
+    hostName: t[0],
+    hostFamily: t[1],
+    hostCommonName: t[2],
+    orderCode: t[3],
+    insectFamily: t[4],
+    insectScientificName: t[5],
+    insectCommonName: t[6],
+    pdfPage: t[7],
+    insectZhName: t[8] || '',
+    hostFamilyZh: t[9] || '',
+    insectFamilyZh: t[10] || '',
+    insectGenus: t[11] || extractGenusName(t[5]),
+    insectGenusZh: t[12] || '',
+    hostOrder: t[13] || '',
+    hostOrderZh: t[14] || '',
+    hostGenus: t[15] || (category !== 'stored' ? extractGenusName(t[0]) : ''),
+    hostGenusZh: t[16] || '',
+    hostZhName: t[17] || '',
+  };
+}
+
+export function loadPlantHosts(): Promise<HostRelationRecord[]> {
+  if (!plantHostsPromise) {
+    plantHostsPromise = fetchDecryptedVaultShard<HostTuple[]>(
+      'vault-hosts-plant.enc.json'
+    )
+      .then((rows) => rows.map((t) => mapHostTuple('plant', t)))
+      .catch((err) => {
+        plantHostsPromise = null;
+        throw err;
+      });
+  }
+  return plantHostsPromise;
+}
+
+export function loadOtherHostRelations(): Promise<
+  Record<Exclude<HostCategory, 'plant'>, HostRelationRecord[]>
+> {
+  if (!otherHostsPromise) {
+    otherHostsPromise = fetchDecryptedVaultShard<{
+      stored: HostTuple[];
+      enemies: HostTuple[];
+      vertebrates: HostTuple[];
+    }>('vault-hosts-other.enc.json')
+      .then((obj) => ({
+        stored: obj.stored.map((t) => mapHostTuple('stored', t)),
+        enemies: obj.enemies.map((t) => mapHostTuple('enemies', t)),
+        vertebrates: obj.vertebrates.map((t) => mapHostTuple('vertebrates', t)),
+      }))
+      .catch((err) => {
+        otherHostsPromise = null;
+        throw err;
+      });
+  }
+  return otherHostsPromise;
+}
+
+export function loadInsectReferences(): Promise<InsectReferenceRecord[]> {
+  if (!referencesPromise) {
+    referencesPromise = fetchDecryptedVaultShard<Array<[number, string, number]>>(
+      'vault-references.enc.json'
+    )
+      .then((rows) =>
+        rows.map((r) => ({
+          index: r[0],
+          citation: r[1],
+          pdfPage: r[2],
+        }))
+      )
+      .catch((err) => {
+        referencesPromise = null;
+        throw err;
+      });
+  }
+  return referencesPromise;
+}
+
+export async function getEcologicalRelationsForInsect(
+  scientificName: string
+): Promise<{
+  plantHosts: HostRelationRecord[];
+  storedProducts: HostRelationRecord[];
+  naturalEnemies: HostRelationRecord[];
+  vertebrateHosts: HostRelationRecord[];
+}> {
+  const targetBinomial = normalizeBinomialKey(scientificName);
+  const [plants, others] = await Promise.all([
+    loadPlantHosts(),
+    loadOtherHostRelations(),
+  ]);
+
+  const matches = (r: HostRelationRecord) =>
+    normalizeBinomialKey(r.insectScientificName) === targetBinomial;
+
+  return {
+    plantHosts: plants.filter(matches),
+    storedProducts: others.stored.filter(matches),
+    naturalEnemies: others.enemies.filter(matches),
+    vertebrateHosts: others.vertebrates.filter(matches),
+  };
+}
+
+export function loadAllOfficialAnimalia(): Promise<OfficialChecklistSpecies[]> {
+  if (!allAnimaliaPromise) {
+    allAnimaliaPromise = Promise.all([
+      loadChordataChecklist(),
+      loadInsectsChecklist(),
+    ])
+      .then(([chordates, insects]) => [...chordates, ...insects])
+      .catch((err) => {
+        allAnimaliaPromise = null;
+        throw err;
+      });
+  }
+  return allAnimaliaPromise;
+}
+
+export async function findOfficialSpeciesForCurated(
+  curatedId: string,
+  scientificName: string
+): Promise<OfficialChecklistSpecies | null> {
+  const all = await loadAllOfficialAnimalia();
+  const byId = all.find((item) => item.curatedSpeciesId === curatedId);
+  if (byId) return byId;
+  const norm = normalizeBinomialKey(scientificName);
+  return (
+    all.find(
+      (item) =>
+        item.scientificName.toLowerCase() === scientificName.toLowerCase() ||
+        normalizeBinomialKey(item.scientificName) === norm
+    ) ?? null
+  );
+}
+
+const insectLookupCache = new WeakMap<
+  OfficialChecklistSpecies[],
+  {
+    byExact: Map<string, OfficialChecklistSpecies>;
+    bySynonym: Map<string, OfficialChecklistSpecies>;
+    byBinomial: Map<string, OfficialChecklistSpecies>;
+  }
+>();
+
+function getInsectLookupIndex(insectsList: OfficialChecklistSpecies[]) {
+  let idx = insectLookupCache.get(insectsList);
+  if (!idx) {
+    const byExact = new Map<string, OfficialChecklistSpecies>();
+    const bySynonym = new Map<string, OfficialChecklistSpecies>();
+    const byBinomial = new Map<string, OfficialChecklistSpecies>();
+    for (const sp of insectsList) {
+      const exact = sp.scientificName.trim().toLowerCase();
+      if (!byExact.has(exact)) byExact.set(exact, sp);
+      const bin = normalizeBinomialKey(sp.scientificName);
+      if (bin && !byBinomial.has(bin)) byBinomial.set(bin, sp);
+      for (const syn of sp.synonyms ?? []) {
+        const synBin = normalizeBinomialKey(syn);
+        if (synBin && !bySynonym.has(synBin)) bySynonym.set(synBin, sp);
+      }
+    }
+    idx = { byExact, bySynonym, byBinomial };
+    insectLookupCache.set(insectsList, idx);
+  }
+  return idx;
+}
+
+/**
+ * Resolves a Part II host-association row to its official Part I insect record
+ * (exact -> synonym -> binomial), or constructs a traceable Part II fallback
+ * OfficialChecklistSpecies record so every single Part II row opens smoothly.
+ */
+export function resolveOfficialInsectForHostRow(
+  row: HostRelationRecord,
+  insectsList: OfficialChecklistSpecies[]
+): OfficialChecklistSpecies {
+  const { byExact, bySynonym, byBinomial } = getInsectLookupIndex(insectsList);
+  const exactKey = row.insectScientificName.trim().toLowerCase();
+  const binKey = normalizeBinomialKey(row.insectScientificName);
+
+  const matched =
+    byExact.get(exactKey) ??
+    bySynonym.get(binKey) ??
+    (!binKey.endsWith(' sp.') && !binKey.endsWith(' spp.')
+      ? byBinomial.get(binKey)
+      : undefined);
+
+  if (matched) return matched;
+
+  const ordMeta = ORDER_CODE_MAP[(row.orderCode || '').toUpperCase()];
+  const genus = row.insectGenus || extractGenusName(row.insectScientificName);
+
+  return {
+    id: `afcd-p2-${row.category}-${row.pdfPage}-${exactKey.replace(/[^a-z0-9]+/g, '-')}`,
+    scientificName: row.insectScientificName,
+    enName: row.insectCommonName || '',
+    zhName: row.insectZhName || '',
+    phylum: 'Arthropoda',
+    phylumZh: '節肢動物門',
+    className: 'Insecta',
+    classZh: '昆蟲綱',
+    order: ordMeta?.order || row.orderCode || 'Unplaced',
+    orderZh: ordMeta?.orderZh || '',
+    family: row.insectFamily || 'Unplaced',
+    familyZh: row.insectFamilyZh || '',
+    genus,
+    genusZh: row.insectGenusZh || '',
+    pdfPage: row.pdfPage,
+    checklistEn: 'Insects (2nd Ed.) Part II',
+    checklistZh: '香港昆蟲名錄（第二版）Part II 附錄',
+    sourceKind: 'afcd_insects_2nd_ed',
+    curatedSpeciesId: matchCuratedSpeciesId(row.insectScientificName),
+    isPart2Fallback: true,
+  };
+}

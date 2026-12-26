@@ -1,0 +1,12 @@
+node_modules/
+dist/
+data-raw/
+exports/
+public/data/exports/
+*.pdf
+*.tsbuildinfo
+.DS_Store
+*.local
+.env
+.env.*
+verified_species_report.json

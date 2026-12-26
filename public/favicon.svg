@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="香港生態誌 HK BioAtlas 標誌">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#173A2B" />
+      <stop offset="55%" stop-color="#1F4D3A" />
+      <stop offset="100%" stop-color="#143326" />
+    </linearGradient>
+    <linearGradient id="wingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFDF7" stop-opacity="0.96" />
+      <stop offset="65%" stop-color="#F6E4B5" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#E9B44C" stop-opacity="0.88" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F7D77E" />
+      <stop offset="100%" stop-color="#D99B34" />
+    </linearGradient>
+    <clipPath id="badgeClip">
+      <circle cx="256" cy="256" r="204" />
+    </clipPath>
+  </defs>
+
+  <!-- Full-bleed forest green canvas (clean for iOS squircle mask & browser favicons) -->
+  <rect width="512" height="512" rx="96" fill="url(#bgGrad)" />
+
+  <!-- Subtle editorial compass outer ring & ticks -->
+  <circle cx="256" cy="256" r="218" fill="none" stroke="#E9B44C" stroke-width="5" stroke-opacity="0.72" />
+  <circle cx="256" cy="256" r="204" fill="#173D2D" stroke="#E9B44C" stroke-width="2" stroke-opacity="0.35" />
+
+  <!-- Cardinal compass pointers (N / E / S / W) -->
+  <polygon points="256,22 266,46 246,46" fill="url(#goldGrad)" />
+  <polygon points="256,490 264,468 248,468" fill="#E9B44C" opacity="0.7" />
+  <polygon points="22,256 44,248 44,264" fill="#E9B44C" opacity="0.7" />
+  <polygon points="490,256 468,248 468,264" fill="#E9B44C" opacity="0.7" />
+
+  <!-- Intercardinal compass ticks -->
+  <g stroke="#E9B44C" stroke-width="4" stroke-linecap="round" opacity="0.55">
+    <line x1="103" y1="103" x2="117" y2="117" />
+    <line x1="409" y1="103" x2="395" y2="117" />
+    <line x1="103" y1="409" x2="117" y2="395" />
+    <line x1="409" y1="409" x2="395" y2="395" />
+  </g>
+
+  <!-- Clipped inner Hong Kong Mountain Ridge & Wetland Ripples -->
+  <g clip-path="url(#badgeClip)">
+    <!-- Distant Tai Mo Shan / Lion Rock silhouette -->
+    <path
+      d="M 40 370 Q 115 292 175 322 Q 218 282 256 305 Q 302 276 352 318 Q 405 296 472 365 L 472 470 L 40 470 Z"
+      fill="#26634A"
+      opacity="0.55"
+    />
+    <path
+      d="M 40 392 Q 130 336 210 364 Q 275 338 355 362 Q 418 345 472 392 L 472 470 L 40 470 Z"
+      fill="#122F23"
+      opacity="0.78"
+    />
+    <!-- Wetland water ripples -->
+    <path
+      d="M 118 402 Q 186 388 256 402 Q 326 416 394 402"
+      fill="none"
+      stroke="#8FCAB0"
+      stroke-width="5"
+      stroke-linecap="round"
+      opacity="0.7"
+    />
+    <path
+      d="M 152 426 Q 204 416 256 426 Q 308 436 360 426"
+      fill="none"
+      stroke="#E9B44C"
+      stroke-width="4"
+      stroke-linecap="round"
+      opacity="0.65"
+    />
+  </g>
+
+  <!-- Hero Hong Kong Dragonfly (Odonata) -->
+  <g>
+    <!-- Upper Left Forewing -->
+    <path
+      d="M 244 196 C 194 148 118 118 82 140 C 66 150 74 176 112 192 C 154 210 206 214 244 210 Z"
+      fill="url(#wingGrad)"
+      stroke="#E9B44C"
+      stroke-width="4"
+      stroke-linejoin="round"
+    />
+    <!-- Upper Right Forewing -->
+    <path
+      d="M 268 196 C 318 148 394 118 430 140 C 446 150 438 176 400 192 C 358 210 306 214 268 210 Z"
+      fill="url(#wingGrad)"
+      stroke="#E9B44C"
+      stroke-width="4"
+      stroke-linejoin="round"
+    />
+    <!-- Lower Left Hindwing -->
+    <path
+      d="M 245 218 C 198 220 132 238 114 266 C 106 279 124 294 156 286 C 194 276 226 254 247 232 Z"
+      fill="url(#wingGrad)"
+      fill-opacity="0.88"
+      stroke="#E9B44C"
+      stroke-width="4"
+      stroke-linejoin="round"
+    />
+    <!-- Lower Right Hindwing -->
+    <path
+      d="M 267 218 C 314 220 380 238 398 266 C 406 279 388 294 356 286 C 318 276 286 254 265 232 Z"
+      fill="url(#wingGrad)"
+      fill-opacity="0.88"
+      stroke="#E9B44C"
+      stroke-width="4"
+      stroke-linejoin="round"
+    />
+
+    <!-- Delicate Wing Veins -->
+    <g stroke="#1F4D3A" stroke-width="2.5" stroke-linecap="round" opacity="0.4">
+      <path d="M 234 202 Q 165 174 102 154" fill="none" />
+      <path d="M 278 202 Q 347 174 410 154" fill="none" />
+      <path d="M 236 226 Q 182 248 134 268" fill="none" />
+      <path d="M 276 226 Q 330 248 378 268" fill="none" />
+    </g>
+
+    <!-- Dragonfly Head & Twin Compound Eyes -->
+    <circle cx="243" cy="144" r="13" fill="url(#goldGrad)" stroke="#143326" stroke-width="3" />
+    <circle cx="269" cy="144" r="13" fill="url(#goldGrad)" stroke="#143326" stroke-width="3" />
+    <circle cx="256" cy="150" r="12" fill="#FBF8F1" />
+
+    <!-- Thorax -->
+    <ellipse cx="256" cy="196" rx="18" ry="30" fill="url(#goldGrad)" stroke="#143326" stroke-width="3.5" />
+    <ellipse cx="256" cy="190" rx="7" ry="15" fill="#FFFDF7" opacity="0.55" />
+
+    <!-- Slender Segmented Abdomen -->
+    <path
+      d="M 248 226 L 264 226 L 261 364 C 260 374 252 374 251 364 Z"
+      fill="url(#goldGrad)"
+      stroke="#143326"
+      stroke-width="3"
+      stroke-linejoin="round"
+    />
+    <!-- Abdomen segment bands -->
+    <g stroke="#173A2B" stroke-width="3.5" stroke-linecap="round" opacity="0.75">
+      <line x1="250" y1="254" x2="262" y2="254" />
+      <line x1="251" y1="280" x2="261" y2="280" />
+      <line x1="251" y1="306" x2="261" y2="306" />
+      <line x1="252" y1="332" x2="260" y2="332" />
+    </g>
+    <!-- Tail cerci -->
+    <path d="M 253 366 L 246 382 M 259 366 L 266 382" stroke="#F7D77E" stroke-width="3.5" stroke-linecap="round" />
+  </g>
+</svg>

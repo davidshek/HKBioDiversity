@@ -1,0 +1,320 @@
+export type TaxonGroup = 'birds' | 'amphibians' | 'reptiles' | 'insects' | 'mammals';
+
+export type HabitatType =
+  | 'wetland'
+  | 'forest'
+  | 'stream'
+  | 'mangrove'
+  | 'grassland'
+  | 'coastal';
+
+export type HKRegion = 'NT' | 'KLN' | 'HKI' | 'Islands';
+
+export type IUCNStatus = 'LC' | 'NT' | 'VU' | 'EN' | 'CR' | 'DD' | 'NE';
+
+export type ActivityPeriod = 'diurnal' | 'nocturnal' | 'crepuscular' | 'both';
+
+export interface Citation {
+  title: string;
+  publisher: string;
+  url: string;
+  note?: string;
+}
+
+export interface VerifiedPhoto {
+  url: string;
+  attribution: string;
+  license: string;
+  sourceUrl: string;
+  caption?: string;
+}
+
+export interface TraitComparison {
+  trait: string;
+  selfValue: string;
+  otherValue: string;
+}
+
+export interface SimilarSpeciesLink {
+  speciesId: string;
+  summary: string;
+  comparisons: TraitComparison[];
+}
+
+export interface Species {
+  id: string;
+  zhName: string;
+  enName: string;
+  scientificName: string;
+  familyZh: string;
+  familyEn: string;
+  taxonGroup: TaxonGroup;
+  inatTaxonId: number;
+  gbifTaxonKey: number;
+  iucnStatus: IUCNStatus;
+  hkProtection: string[];
+  localStatus: string;
+  locationSensitivity: 'standard' | 'high';
+  habitats: HabitatType[];
+  activeMonths: number[];
+  activityPeriod: ActivityPeriod;
+  sizeRange: string;
+  diagnosticTraits: string[];
+  ecologyNotes: string;
+  seasonalNotes: string;
+  hotspotIds: string[];
+  similarSpecies: SimilarSpeciesLink[];
+  referencePhoto: VerifiedPhoto;
+  sources: Citation[];
+}
+
+export interface EcoSpot {
+  id: string;
+  zhName: string;
+  enName: string;
+  region: HKRegion;
+  districtZh: string;
+  coordinates: [number, number];
+  primaryHabitat: HabitatType;
+  habitats: HabitatType[];
+  conservationDesignation: string;
+  permitRequired?: boolean;
+  permitInfo?: string;
+  bestMonths: number[];
+  ecologicalHighlights: string;
+  accessSummary: string;
+  featuredSpeciesIds: string[];
+  sources: Citation[];
+  isCustom?: boolean;
+  createdAt?: string;
+}
+
+export type NoteTargetType = 'general' | 'spot' | 'species';
+
+export interface FieldNote {
+  id: string;
+  targetType: NoteTargetType;
+  targetId?: string;
+  targetLabel?: string;
+  title: string;
+  content: string;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EncryptedVaultEnvelope {
+  v: 1;
+  alg: 'AES-256-GCM';
+  kdf: 'PBKDF2-SHA256';
+  iter: number;
+  salt: string;
+  iv: string;
+  ct: string;
+}
+
+export interface ClassicComparisonPair {
+  id: string;
+  title: string;
+  subtitle: string;
+  leftId: string;
+  rightId: string;
+}
+
+export interface CuratedVaultBundle {
+  speciesList: Species[];
+  classicComparisonPairs: ClassicComparisonPair[];
+  curatedAliases: Record<string, string>;
+  spotEnrichments: Record<
+    string,
+    {
+      ecologicalHighlights: string;
+      featuredSpeciesIds: string[];
+    }
+  >;
+}
+
+export interface FieldObservation {
+  id: string;
+  speciesId: string | null;
+  speciesName: string;
+  scientificName?: string;
+  spotId: string | null;
+  locationName: string;
+  observedDate: string;
+  timeOfDay: 'diurnal' | 'nocturnal' | 'crepuscular';
+  count: number;
+  coordinates?: [number, number];
+  notes: string;
+  createdAt: string;
+}
+
+export interface INatObservationRecord {
+  id: number;
+  observedOn: string;
+  placeGuess: string;
+  userLogin: string;
+  userName: string;
+  photoUrl: string | null;
+  photoAttribution: string;
+  photoLicense: string;
+  obscured: boolean;
+  coordinates: [number, number] | null;
+  taxonName: string;
+  taxonPreferredCommonName: string;
+  uri: string;
+}
+
+export interface GbifHKStats {
+  totalOccurrences: number;
+  taxonKey: number;
+  datasets: {
+    datasetKey: string;
+    title: string;
+    count: number;
+    url: string;
+  }[];
+  gbifSpeciesUrl: string;
+  gbifHkSearchUrl: string;
+}
+
+export interface CsvExportMeta {
+  filename: string;
+  title: string;
+  source: string;
+  rowCount: number;
+  sizeBytes: number;
+  relativePath: string;
+}
+
+export interface TaxonomyFamilyNode {
+  name: string;
+  zh: string;
+  count: number;
+}
+
+export interface TaxonomyOrderNode {
+  name: string;
+  zh: string;
+  count: number;
+  families: TaxonomyFamilyNode[];
+}
+
+export interface TaxonomyClassNode {
+  name: string;
+  zh: string;
+  count: number;
+  orders: TaxonomyOrderNode[];
+}
+
+export interface TaxonomyPhylumNode {
+  name: string;
+  zh: string;
+  count: number;
+  classes: TaxonomyClassNode[];
+}
+
+export interface TaxonomyIndex {
+  generatedAt: string;
+  sources: {
+    biodiversityCsv: {
+      title: string;
+      url: string;
+      csvUrl: string;
+      chordataCount: number;
+      csvInsectEnrichedCount: number;
+    };
+    insectsPdf: {
+      title: string;
+      isbn: string;
+      url: string;
+      speciesCount: number;
+      synonymsCount: number;
+      part2Counts: {
+        plant: number;
+        stored: number;
+        enemies: number;
+        vertebrates: number;
+      };
+      referencesCount: number;
+    };
+  };
+  totalAnimaliaSpecies: number;
+  taxonomyTree: TaxonomyPhylumNode[];
+}
+
+export interface OfficialChecklistSpecies {
+  id: string;
+  scientificName: string;
+  authority?: string;
+  enName: string;
+  zhName: string;
+  zhNameSource?: string;
+  phylum: string;
+  phylumZh: string;
+  className: string;
+  classZh: string;
+  order: string;
+  orderZh: string;
+  suborder?: string;
+  suborderZh?: string;
+  superfamily?: string;
+  superfamilyZh?: string;
+  family: string;
+  familyZh: string;
+  subfamily?: string;
+  subfamilyZh?: string;
+  genus: string;
+  genusZh: string;
+  checklistEn?: string;
+  checklistZh?: string;
+  pdfPage?: number;
+  synonyms?: string[];
+  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed';
+  curatedSpeciesId?: string;
+  isPart2Fallback?: boolean;
+}
+
+export type HostCategory = 'plant' | 'stored' | 'enemies' | 'vertebrates';
+
+export interface HostRelationRecord {
+  category: HostCategory;
+  hostName: string;
+  hostOrder?: string;
+  hostOrderZh?: string;
+  hostFamily: string;
+  hostFamilyZh?: string;
+  hostGenus?: string;
+  hostGenusZh?: string;
+  hostCommonName: string;
+  hostZhName?: string;
+  orderCode: string;
+  insectFamily: string;
+  insectFamilyZh?: string;
+  insectGenus?: string;
+  insectGenusZh?: string;
+  insectScientificName: string;
+  insectCommonName: string;
+  insectZhName?: string;
+  pdfPage: number;
+}
+
+export interface EcologyJumpRequest {
+  tab: HostCategory;
+  query: string;
+  label?: string;
+}
+
+export interface TaxonomyFilterJumpRequest {
+  phylum?: string;
+  className?: string;
+  order?: string;
+  family?: string;
+  genus?: string;
+}
+
+export interface InsectReferenceRecord {
+  index: number;
+  citation: string;
+  pdfPage: number;
+}

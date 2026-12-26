@@ -1,0 +1,1281 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import {
+  AlertTriangle,
+  Compass,
+  Crosshair,
+  Edit3,
+  Eye,
+  Info,
+  Layers,
+  List,
+  Loader2,
+  MapPin,
+  Navigation,
+  NotebookPen,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  HABITAT_META,
+  HK_CENTER_COORDS,
+  MAP_TILE_LAYERS,
+  MONTH_LABELS,
+  REGION_META,
+  type MapLayerId,
+} from '../../data/constants';
+import { filterEcoSpots } from '../../data/searchAndFilter';
+import { createCustomSpotPayload } from '../../services/customSpotsStorage';
+import { fetchSpotNearbyObservations } from '../../services/inaturalist';
+import type {
+  EcoSpot,
+  HKRegion,
+  HabitatType,
+  INatObservationRecord,
+  Species,
+} from '../../types/biodiversity';
+import {
+  formatCoordinates,
+  formatDistanceKm,
+  haversineDistanceKm,
+} from '../../utils/geo';
+import {
+  CitationList,
+  HabitatBadge,
+  IucnBadge,
+  TaxonBadge,
+} from '../common/Badges';
+
+interface MapExplorerViewProps {
+  isUnlocked: boolean;
+  spots: EcoSpot[];
+  speciesList: Species[];
+  selectedSpotId: string | null;
+  onSelectSpot: (spotId: string | null) => void;
+  onSelectSpecies: (speciesId: string) => void;
+  onQuickLogSpot: (spot: EcoSpot) => void;
+  onQuickNoteSpot: (spot: EcoSpot) => void;
+  onSaveCustomSpot: (spot: EcoSpot) => void;
+  onDeleteCustomSpot: (spotId: string) => void;
+}
+
+export function MapExplorerView({
+  isUnlocked,
+  spots,
+  speciesList,
+  selectedSpotId,
+  onSelectSpot,
+  onSelectSpecies,
+  onQuickLogSpot,
+  onQuickNoteSpot,
+  onSaveCustomSpot,
+  onDeleteCustomSpot,
+}: MapExplorerViewProps) {
+  const [regionFilter, setRegionFilter] = useState<HKRegion | 'all'>('all');
+  const [habitatFilter, setHabitatFilter] = useState<HabitatType | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [layerId, setLayerId] = useState<MapLayerId>('topo');
+  const [isListOpen, setIsListOpen] = useState(false);
+  const [isLayerMenuOpen, setIsLayerMenuOpen] = useState(false);
+  const [isLegendOpen, setIsLegendOpen] = useState(false);
+
+  // Add / Edit Custom Eco-Spot state
+  const [isAddSpotOpen, setIsAddSpotOpen] = useState(false);
+  const [isPickingCoords, setIsPickingCoords] = useState(false);
+  const [editingCustomId, setEditingCustomId] = useState<string | null>(null);
+  const [spotZhName, setSpotZhName] = useState('');
+  const [spotEnName, setSpotEnName] = useState('');
+  const [spotRegion, setSpotRegion] = useState<HKRegion>('NT');
+  const [spotDistrict, setSpotDistrict] = useState('');
+  const [spotHabitat, setSpotHabitat] = useState<HabitatType>('forest');
+  const [spotLat, setSpotLat] = useState(String(HK_CENTER_COORDS[0]));
+  const [spotLng, setSpotLng] = useState(String(HK_CENTER_COORDS[1]));
+  const [spotAccess, setSpotAccess] = useState('');
+  const [spotNotes, setSpotNotes] = useState('');
+  const [spotFormError, setSpotFormError] = useState<string | null>(null);
+
+  const [userCoords, setUserCoords] = useState<[number, number] | null>(null);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  // Live iNaturalist nearby observation overlay state
+  const [showLiveOverlay, setShowLiveOverlay] = useState(false);
+  const [liveObservations, setLiveObservations] = useState<
+    INatObservationRecord[]
+  >([]);
+  const [loadingOverlay, setLoadingOverlay] = useState(false);
+  const [overlayError, setOverlayError] = useState<string | null>(null);
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const spotMarkersRef = useRef<L.LayerGroup | null>(null);
+  const liveLayerRef = useRef<L.LayerGroup | null>(null);
+  const userMarkerRef = useRef<L.CircleMarker | null>(null);
+
+  const speciesById = useMemo(
+    () => new Map(speciesList.map((s) => [s.id, s])),
+    [speciesList]
+  );
+
+  const filteredSpots = useMemo(() => {
+    const base = filterEcoSpots(spots, {
+      query: searchQuery,
+      region: regionFilter,
+      habitat: habitatFilter,
+    });
+    if (!userCoords) return base;
+    return [...base].sort(
+      (a, b) =>
+        haversineDistanceKm(userCoords, a.coordinates) -
+        haversineDistanceKm(userCoords, b.coordinates)
+    );
+  }, [spots, searchQuery, regionFilter, habitatFilter, userCoords]);
+
+  const selectedSpot = useMemo(
+    () => spots.find((s) => s.id === selectedSpotId) ?? null,
+    [spots, selectedSpotId]
+  );
+
+  // Initialize Leaflet full-viewport map once
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
+
+    const map = L.map(mapContainerRef.current, {
+      center: HK_CENTER_COORDS,
+      zoom: 11,
+      minZoom: 10,
+      maxZoom: 18,
+      zoomControl: false,
+    });
+
+    // Place zoom controls at bottom-right so top floating pills never collide on iPhone
+    if (L.control?.zoom) {
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+    }
+
+    spotMarkersRef.current = L.layerGroup().addTo(map);
+    liveLayerRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(mapContainerRef.current);
+
+    return () => {
+      resizeObserver.disconnect();
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Switch tile layers cleanly
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    const cfg = MAP_TILE_LAYERS[layerId];
+    tileLayerRef.current = L.tileLayer(cfg.url, {
+      maxZoom: cfg.maxZoom,
+      attribution: cfg.attribution,
+    }).addTo(map);
+  }, [layerId]);
+
+  // Turn off live iNat overlay if user locks back to Simple Mode
+  useEffect(() => {
+    if (!isUnlocked && showLiveOverlay) {
+      setShowLiveOverlay(false);
+    }
+  }, [isUnlocked, showLiveOverlay]);
+
+  // Allow clicking on map to pick WGS84 coordinates when adding/editing a custom spot
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isPickingCoords) return;
+
+    const onMapClick = (e: L.LeafletMouseEvent) => {
+      setSpotLat(e.latlng.lat.toFixed(5));
+      setSpotLng(e.latlng.lng.toFixed(5));
+      setIsPickingCoords(false);
+      setIsAddSpotOpen(true);
+    };
+    map.on('click', onMapClick);
+    return () => {
+      if (typeof map.off === 'function') {
+        map.off('click', onMapClick);
+      }
+    };
+  }, [isPickingCoords]);
+
+  function openNewCustomSpotForm() {
+    setIsListOpen(false);
+    setIsLayerMenuOpen(false);
+    onSelectSpot(null);
+    setEditingCustomId(null);
+    setSpotZhName('');
+    setSpotEnName('');
+    setSpotRegion('NT');
+    setSpotDistrict('');
+    setSpotHabitat('forest');
+    setSpotLat(String((userCoords?.[0] ?? HK_CENTER_COORDS[0]).toFixed(5)));
+    setSpotLng(String((userCoords?.[1] ?? HK_CENTER_COORDS[1]).toFixed(5)));
+    setSpotAccess('');
+    setSpotNotes('');
+    setSpotFormError(null);
+    setIsAddSpotOpen(true);
+  }
+
+  function openEditCustomSpotForm(spot: EcoSpot) {
+    setEditingCustomId(spot.id);
+    setSpotZhName(spot.zhName);
+    setSpotEnName(spot.enName === spot.zhName ? '' : spot.enName);
+    setSpotRegion(spot.region);
+    setSpotDistrict(spot.districtZh);
+    setSpotHabitat(spot.primaryHabitat);
+    setSpotLat(String(spot.coordinates[0]));
+    setSpotLng(String(spot.coordinates[1]));
+    setSpotAccess(spot.accessSummary);
+    setSpotNotes(spot.ecologicalHighlights);
+    setSpotFormError(null);
+    setIsAddSpotOpen(true);
+  }
+
+  function handleSaveCustomSpotSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const latNum = Number(spotLat);
+    const lngNum = Number(spotLng);
+    if (!spotZhName.trim()) {
+      setSpotFormError('請輸入景點名稱。');
+      return;
+    }
+    if (
+      Number.isNaN(latNum) ||
+      Number.isNaN(lngNum) ||
+      latNum < -90 ||
+      latNum > 90 ||
+      lngNum < -180 ||
+      lngNum > 180
+    ) {
+      setSpotFormError('請輸入有效的 WGS84 經緯度（例如香港 22.35, 114.15）。');
+      return;
+    }
+    const existing = editingCustomId
+      ? spots.find((s) => s.id === editingCustomId)
+      : undefined;
+    const saved = createCustomSpotPayload({
+      id: editingCustomId ?? undefined,
+      zhName: spotZhName,
+      enName: spotEnName,
+      region: spotRegion,
+      districtZh: spotDistrict,
+      lat: latNum,
+      lng: lngNum,
+      primaryHabitat: spotHabitat,
+      accessSummary: spotAccess,
+      ecologicalHighlights: spotNotes,
+      createdAt: existing?.createdAt,
+    });
+    onSaveCustomSpot(saved);
+    setIsAddSpotOpen(false);
+    setIsPickingCoords(false);
+    onSelectSpot(saved.id);
+    mapRef.current?.flyTo(saved.coordinates, 14, { duration: 0.6 });
+  }
+
+  // Render color-coded habitat markers for filtered spots
+  useEffect(() => {
+    const group = spotMarkersRef.current;
+    if (!group) return;
+    group.clearLayers();
+
+    filteredSpots.forEach((spot) => {
+      const color = spot.isCustom
+        ? '#D97706'
+        : HABITAT_META[spot.primaryHabitat].markerColor;
+      const isSelected = spot.id === selectedSpotId;
+
+      const markerLabel = spot.isCustom
+        ? '★'
+        : isUnlocked && spot.featuredSpeciesIds.length > 0
+          ? String(spot.featuredSpeciesIds.length)
+          : '';
+
+      const icon = L.divIcon({
+        className: 'hk-eco-marker',
+        html: `
+          <div style="
+            display:flex;align-items:center;justify-content:center;
+            width:${isSelected ? '34px' : '26px'};
+            height:${isSelected ? '34px' : '26px'};
+            border-radius:9999px;
+            background:${color};
+            border:${isSelected ? '3px solid #ffffff' : '2px solid #ffffff'};
+            box-shadow:0 2px 10px rgba(0,0,0,0.42);
+            color:#ffffff;font-size:${isSelected ? '13px' : '11px'};font-weight:700;
+            transition:all 150ms ease;
+          ">${markerLabel}</div>
+        `,
+        iconSize: isSelected ? [34, 34] : [26, 26],
+        iconAnchor: isSelected ? [17, 17] : [13, 13],
+      });
+
+      const tooltipMeta = spot.isCustom
+        ? `${HABITAT_META[spot.primaryHabitat].zh} · 個人自訂景點`
+        : isUnlocked && spot.featuredSpeciesIds.length > 0
+          ? `${HABITAT_META[spot.primaryHabitat].zh} · ${spot.featuredSpeciesIds.length} 種代表物種`
+          : `${HABITAT_META[spot.primaryHabitat].zh} · ${spot.districtZh}`;
+
+      const marker = L.marker(spot.coordinates, { icon })
+        .bindTooltip(
+          `<strong>${spot.zhName}</strong><br/><span style="opacity:0.8">${tooltipMeta}</span>`,
+          { direction: 'top', offset: [0, -14] }
+        )
+        .on('click', () => {
+          setIsLayerMenuOpen(false);
+          onSelectSpot(spot.id);
+        });
+
+      marker.addTo(group);
+    });
+  }, [filteredSpots, selectedSpotId, isUnlocked, onSelectSpot]);
+
+  // Fly to selected spot
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !selectedSpot) return;
+    map.flyTo(selectedSpot.coordinates, Math.max(map.getZoom(), 13), {
+      duration: 0.65,
+    });
+  }, [selectedSpot]);
+
+  // Fetch & draw live iNaturalist observations around selected spot
+  useEffect(() => {
+    const layer = liveLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (!showLiveOverlay || !selectedSpot) {
+      setLiveObservations([]);
+      setOverlayError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOverlay(true);
+    setOverlayError(null);
+
+    fetchSpotNearbyObservations(
+      selectedSpot.coordinates[0],
+      selectedSpot.coordinates[1],
+      2.2,
+      undefined,
+      24
+    )
+      .then((records) => {
+        if (cancelled) return;
+        setLiveObservations(records);
+
+        records.forEach((obs) => {
+          if (!obs.coordinates) return;
+          const marker = L.circleMarker(obs.coordinates, {
+            radius: obs.obscured ? 8 : 5.5,
+            color: obs.obscured ? '#d97706' : '#059669',
+            weight: obs.obscured ? 2 : 1.5,
+            dashArray: obs.obscured ? '3 3' : undefined,
+            fillColor: obs.obscured ? '#fbbf24' : '#34d399',
+            fillOpacity: obs.obscured ? 0.35 : 0.75,
+          });
+
+          const popupHtml = `
+            <div style="min-width:190px;max-width:230px;font-size:12px;line-height:1.45;">
+              ${
+                obs.photoUrl
+                  ? `<img src="${obs.photoUrl}" alt="${obs.taxonName}" style="width:100%;height:110px;object-fit:cover;border-radius:6px;margin-bottom:6px;" />`
+                  : ''
+              }
+              <div style="font-weight:700;">${obs.taxonPreferredCommonName}</div>
+              <div style="font-style:italic;opacity:0.75;font-size:11px;">${obs.taxonName}</div>
+              <div style="margin-top:4px;font-size:11px;">觀察日期：${obs.observedOn}</div>
+              <div style="font-size:11px;">觀察者：${obs.userName}</div>
+              ${
+                obs.obscured
+                  ? `<div style="margin-top:4px;padding:3px 6px;border-radius:4px;background:rgba(217,119,6,0.15);color:#b45309;font-size:10px;">⚠️ 座標已為保育目的模糊化</div>`
+                  : ''
+              }
+              <a href="${obs.uri}" target="_blank" rel="noreferrer" style="display:inline-block;margin-top:6px;color:#1f5c43;font-weight:600;text-decoration:underline;font-size:11px;">
+                於 iNaturalist 查閱原記錄 ↗
+              </a>
+            </div>
+          `;
+          marker.bindPopup(popupHtml);
+          marker.addTo(layer);
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setOverlayError(
+            err instanceof Error ? err.message : '未能載入 iNaturalist 點位'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOverlay(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showLiveOverlay, selectedSpot]);
+
+  // Render user GPS location marker
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (userMarkerRef.current) {
+      map.removeLayer(userMarkerRef.current);
+      userMarkerRef.current = null;
+    }
+    if (userCoords) {
+      userMarkerRef.current = L.circleMarker(userCoords, {
+        radius: 8,
+        color: '#2563eb',
+        weight: 3,
+        fillColor: '#60a5fa',
+        fillOpacity: 0.7,
+      })
+        .bindTooltip('你的目前位置')
+        .addTo(map);
+      map.flyTo(userCoords, 12, { duration: 0.7 });
+    }
+  }, [userCoords]);
+
+  function handleLocateUser() {
+    if (!navigator.geolocation) {
+      setGeoError('此瀏覽器唔支援地理定位功能。');
+      return;
+    }
+    setLocating(true);
+    setGeoError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords([pos.coords.latitude, pos.coords.longitude]);
+        setLocating(false);
+      },
+      () => {
+        setGeoError('未能取得定位（可能已拒絕權限），可繼續直接瀏覽全港生態地圖。');
+        setLocating(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  }
+
+  // Consolidated single status banner message (prevents multi-banner overlap on iPhone)
+  const activeToast = geoError
+    ? { kind: 'warn' as const, text: geoError, onDismiss: () => setGeoError(null) }
+    : overlayError
+      ? {
+          kind: 'error' as const,
+          text: `即時點位載入提示：${overlayError}`,
+          onDismiss: () => setOverlayError(null),
+        }
+      : loadingOverlay
+        ? {
+            kind: 'info' as const,
+            text: '正在載入附近 iNaturalist 研究級觀察點位…',
+            onDismiss: null,
+          }
+        : null;
+
+  const hasActiveListFilters =
+    regionFilter !== 'all' || habitatFilter !== 'all' || searchQuery.trim().length > 0;
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden bg-[var(--bg-muted)]"
+      data-testid="full-viewport-map"
+    >
+      {/* 100% Full-Viewport Map Canvas */}
+      <div
+        ref={mapContainerRef}
+        className="h-full w-full"
+        aria-label="香港生態景點全視窗互動地圖"
+      />
+
+      {/* Top-Left Compact Floating Control: Spot List Drawer Trigger + Add Custom Spot */}
+      <div className="pointer-events-none absolute left-3 top-3 z-[400] flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setIsLayerMenuOpen(false);
+            setIsAddSpotOpen(false);
+            setIsListOpen((v) => !v);
+          }}
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3 py-2 text-xs font-semibold text-[var(--text-primary)] shadow-md backdrop-blur-sm hover:bg-[var(--accent-soft)]"
+          aria-expanded={isListOpen}
+          aria-label="開啟或收合香港生態景點清單"
+        >
+          <List className="h-4 w-4 text-[var(--accent-primary)] shrink-0" />
+          <span>景點清單</span>
+          <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono-sci text-[11px] text-[var(--accent-primary)]">
+            {filteredSpots.length}
+          </span>
+          {hasActiveListFilters && (
+            <span
+              className="h-2 w-2 rounded-full bg-amber-500"
+              title="已套用景點篩選"
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={openNewCustomSpotForm}
+          className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)] px-2.5 py-2 text-xs font-semibold text-white shadow-md hover:bg-[var(--accent-primary-hover)] dark:text-[#0c1210]"
+          aria-label="新增自訂生態景點"
+          title="新增個人自訂生態景點"
+        >
+          <Plus className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden sm:inline">新增景點</span>
+        </button>
+      </div>
+
+      {/* Top-Right Compact Floating Control Pill: Layers + GPS + Reset */}
+      <div className="pointer-events-none absolute right-3 top-3 z-[400] flex flex-col items-end gap-1.5">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-1 shadow-md backdrop-blur-sm">
+          <button
+            type="button"
+            onClick={() => setIsLayerMenuOpen((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              isLayerMenuOpen
+                ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                : 'text-[var(--text-primary)] hover:bg-[var(--bg-muted)]'
+            }`}
+            aria-label="切換地圖底圖圖層"
+            aria-expanded={isLayerMenuOpen}
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">{MAP_TILE_LAYERS[layerId].label}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLocateUser}
+            disabled={locating}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)] disabled:opacity-50"
+            aria-label="定位查看附近景點"
+            title="使用瀏覽器定位查看附近景點"
+          >
+            {locating ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+            ) : (
+              <Navigation className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="hidden md:inline">附近</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              mapRef.current?.flyTo(HK_CENTER_COORDS, 11, { duration: 0.6 });
+            }}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+            aria-label="重設全港視野"
+            title="重設全港視野"
+          >
+            <Compass className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden md:inline">全港</span>
+          </button>
+        </div>
+
+        {/* Layer Switcher Dropdown */}
+        {isLayerMenuOpen && (
+          <div className="pointer-events-auto w-40 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]/98 p-1.5 shadow-xl backdrop-blur-sm">
+            {(Object.keys(MAP_TILE_LAYERS) as MapLayerId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setLayerId(id);
+                  setIsLayerMenuOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                  layerId === id
+                    ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-muted)]'
+                }`}
+              >
+                <span>{MAP_TILE_LAYERS[id].label}</span>
+                {layerId === id && <span className="text-[10px]">✓</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Map Coordinate Picker Banner */}
+      {isPickingCoords && (
+        <div className="pointer-events-none absolute inset-x-3 top-16 z-[420] flex justify-center">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-amber-500/60 bg-amber-500 px-4 py-2 text-xs font-semibold text-white shadow-lg">
+            <Crosshair className="h-4 w-4 shrink-0" />
+            <span>請直接點擊地圖選取新景點位置</span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPickingCoords(false);
+                setIsAddSpotOpen(true);
+              }}
+              className="ml-1 rounded-full bg-black/20 px-2 py-0.5 text-[11px] hover:bg-black/30"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Single Non-Overlapping Floating Status Toast (iPhone Narrow-Screen Safe) */}
+      {!isPickingCoords && activeToast && (
+        <div className="pointer-events-none absolute inset-x-3 top-16 z-[410] flex justify-center">
+          <div
+            role="status"
+            className={`pointer-events-auto flex max-w-md items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs shadow-md backdrop-blur-sm ${
+              activeToast.kind === 'error'
+                ? 'border-red-500/40 bg-[var(--danger-soft)] text-[var(--danger)]'
+                : activeToast.kind === 'warn'
+                  ? 'border-amber-500/40 bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-surface)]/95 text-[var(--text-primary)]'
+            }`}
+          >
+            <span className="truncate">{activeToast.text}</span>
+            {activeToast.onDismiss && (
+              <button
+                type="button"
+                onClick={activeToast.onDismiss}
+                className="shrink-0 rounded-full p-0.5 hover:bg-black/10"
+                aria-label="關閉提示"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Left Collapsible Habitat Legend (safe-area aware, no narrow-screen collision) */}
+      <div className="pointer-events-none absolute bottom-4 left-3 z-[400] pb-[env(safe-area-inset-bottom)]">
+        {isLegendOpen && (
+          <div className="pointer-events-auto mb-2 w-56 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-3 text-[11px] shadow-xl backdrop-blur-sm">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-semibold text-[var(--text-primary)]">
+                生境標記圖例
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsLegendOpen(false)}
+                className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+                aria-label="收合圖例"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[var(--text-secondary)]">
+              {(Object.keys(HABITAT_META) as HabitatType[]).map((h) => (
+                <span key={h} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: HABITAT_META[h].markerColor }}
+                  />
+                  <span className="truncate">{HABITAT_META[h].zh}</span>
+                </span>
+              ))}
+            </div>
+            {showLiveOverlay && (
+              <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shrink-0" />
+                  <span>iNat 公開點位</span>
+                </div>
+                <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+                  <span className="h-2.5 w-2.5 rounded-full border border-dashed border-amber-600 bg-amber-400/50 shrink-0" />
+                  <span>保育模糊點位 (Obscured)</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setIsLegendOpen((v) => !v)}
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] shadow-md backdrop-blur-sm hover:bg-[var(--bg-muted)]"
+          aria-expanded={isLegendOpen}
+        >
+          <Info className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+          <span>圖例</span>
+        </button>
+      </div>
+
+      {/* Collapsible Left Floating Spot List Drawer (Closed by default -> Pure Full Map) */}
+      {isListOpen && (
+        <>
+          <div
+            className="absolute inset-0 z-[440] bg-black/30 lg:hidden"
+            onClick={() => setIsListOpen(false)}
+            aria-hidden="true"
+          />
+          <aside
+            aria-label="香港生態熱點篩選清單"
+            className="absolute bottom-3 left-3 top-3 z-[450] flex w-[min(86vw,340px)] flex-col gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/98 p-4 shadow-2xl backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                  香港生態熱點
+                </h2>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  共 {filteredSpots.length} / {spots.length} 個經核實景點
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsListOpen(false)}
+                className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+                aria-label="關閉景點清單"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="搜尋景點中文／英文名或地區…"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+            />
+
+            <div className="flex flex-wrap gap-1.5">
+              {(['all', 'NT', 'HKI', 'Islands'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRegionFilter(r)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    regionFilter === r
+                      ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                      : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                  }`}
+                >
+                  {r === 'all' ? '全港區域' : REGION_META[r].zh}
+                </button>
+              ))}
+            </div>
+
+            <select
+              aria-label="生境類型篩選"
+              value={habitatFilter}
+              onChange={(e) =>
+                setHabitatFilter(e.target.value as HabitatType | 'all')
+              }
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+            >
+              <option value="all">全部生境類型</option>
+              {(Object.keys(HABITAT_META) as HabitatType[]).map((h) => (
+                <option key={h} value={h}>
+                  {HABITAT_META[h].zh} ({HABITAT_META[h].en})
+                </option>
+              ))}
+            </select>
+
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+              {filteredSpots.map((spot) => {
+                const active = spot.id === selectedSpotId;
+                const dist = userCoords
+                  ? haversineDistanceKm(userCoords, spot.coordinates)
+                  : null;
+                return (
+                  <button
+                    key={spot.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectSpot(spot.id);
+                      setIsListOpen(false);
+                    }}
+                    className={`w-full rounded-xl border p-3 text-left transition-all ${
+                      active
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/70'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{
+                              backgroundColor: spot.isCustom
+                                ? '#D97706'
+                                : HABITAT_META[spot.primaryHabitat].markerColor,
+                            }}
+                          />
+                          <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                            {spot.zhName}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                          {spot.enName} · {spot.districtZh}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        {spot.isCustom ? (
+                          <span className="inline-block rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                            ★ 自訂
+                          </span>
+                        ) : isUnlocked && spot.featuredSpeciesIds.length > 0 ? (
+                          <span className="inline-block rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                            {spot.featuredSpeciesIds.length} 種
+                          </span>
+                        ) : (
+                          <span className="inline-block rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                            {HABITAT_META[spot.primaryHabitat].zh}
+                          </span>
+                        )}
+                        {dist !== null && (
+                          <p className="mt-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
+                            約 {formatDistanceKm(dist)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {spot.permitRequired && (
+                      <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-amber)]">
+                        <AlertTriangle className="h-3 w-3" /> 須持許可證或參加導賞團
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+              {filteredSpots.length === 0 && (
+                <p className="py-8 text-center text-xs text-[var(--text-muted)]">
+                  沒有符合條件嘅生態景點。
+                </p>
+              )}
+            </div>
+          </aside>
+        </>
+      )}
+
+      {/* Floating Spot Detail Sheet (Desktop Right Panel / iPhone Bottom Sheet) */}
+      {selectedSpot && (
+        <article
+          aria-label={`${selectedSpot.zhName} 景點詳情`}
+          className="absolute inset-x-0 bottom-0 z-[445] flex max-h-[68dvh] flex-col overflow-hidden rounded-t-2xl border-t border-[var(--border-strong)] bg-[var(--bg-surface)]/98 shadow-2xl backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:inset-x-auto lg:bottom-4 lg:right-3 lg:top-16 lg:max-h-none lg:w-[410px] lg:rounded-2xl lg:border"
+        >
+          {/* Mobile visual handle */}
+          <div className="flex justify-center pt-2 lg:hidden">
+            <span className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+          </div>
+
+          <header className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
+            <div className="min-w-0">
+              <h3 className="font-serif-editorial text-lg font-bold text-[var(--text-primary)]">
+                {selectedSpot.zhName}
+              </h3>
+              <p className="truncate text-xs text-[var(--text-muted)]">
+                {selectedSpot.enName}
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-0.5">
+                  <MapPin className="h-3 w-3 text-[var(--accent-primary)]" />
+                  {REGION_META[selectedSpot.region].zh} · {selectedSpot.districtZh}
+                </span>
+                <span className="font-mono-sci text-[10px] text-[var(--text-muted)]">
+                  ({formatCoordinates(selectedSpot.coordinates)})
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectSpot(null)}
+              className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)] shrink-0"
+              aria-label="關閉景點詳情"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </header>
+
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3">
+            {/* Quick Action Buttons */}
+            <div className="flex flex-wrap gap-2">
+              {isUnlocked && (
+                <button
+                  type="button"
+                  onClick={() => setShowLiveOverlay((v) => !v)}
+                  className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    showLiveOverlay
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--accent-soft)]'
+                  }`}
+                >
+                  {loadingOverlay ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {showLiveOverlay
+                    ? `隱藏 iNat 點位 (${liveObservations.length})`
+                    : '疊加 iNat 附近觀察'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onQuickNoteSpot(selectedSpot)}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              >
+                <NotebookPen className="h-3.5 w-3.5" /> 寫景點筆記
+              </button>
+
+              {isUnlocked && (
+                <button
+                  type="button"
+                  onClick={() => onQuickLogSpot(selectedSpot)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-primary-hover)] dark:text-[#0c1210]"
+                >
+                  <Eye className="h-3.5 w-3.5" /> 記錄觀察
+                </button>
+              )}
+
+              {selectedSpot.isCustom && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openEditCustomSpotForm(selectedSpot)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                    aria-label="編輯自訂景點"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" /> 編輯
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteCustomSpot(selectedSpot.id);
+                      onSelectSpot(null);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-[var(--danger-soft)] px-2.5 py-1.5 text-xs text-[var(--danger)] hover:bg-red-500/20"
+                    aria-label="刪除自訂景點"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> 刪除
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {selectedSpot.habitats.map((h) => (
+                <HabitatBadge key={h} habitat={h} />
+              ))}
+              <span className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+                {selectedSpot.conservationDesignation}
+              </span>
+            </div>
+
+            {selectedSpot.permitRequired && selectedSpot.permitInfo && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-[var(--accent-amber-soft)] p-2.5 text-xs text-[var(--accent-amber)]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <span className="font-semibold">進入許可證須知：</span>
+                  {selectedSpot.permitInfo}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p>{selectedSpot.ecologicalHighlights}</p>
+              <p className="text-[var(--text-muted)]">
+                <strong>交通：</strong>
+                {selectedSpot.accessSummary}
+              </p>
+              <p className="text-[var(--text-muted)]">
+                <strong>建議季節：</strong>
+                {selectedSpot.bestMonths
+                  .map((m) => MONTH_LABELS[m - 1])
+                  .join('、')}
+              </p>
+            </div>
+
+            {isUnlocked && selectedSpot.featuredSpeciesIds.length > 0 && (
+              <div>
+                <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  此景點代表物種（點擊開啟詳情）
+                </h4>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {selectedSpot.featuredSpeciesIds.map((spId) => {
+                    const sp = speciesById.get(spId);
+                    if (!sp) return null;
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => onSelectSpecies(sp.id)}
+                        className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 text-left transition-colors hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]/40"
+                      >
+                        <img
+                          src={sp.referencePhoto.url}
+                          alt={sp.zhName}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="h-11 w-11 rounded-md object-cover shrink-0 bg-[var(--bg-muted)]"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                              {sp.zhName}
+                            </span>
+                            <IucnBadge status={sp.iucnStatus} compact />
+                          </div>
+                          <p className="truncate font-mono-sci text-[10px] italic text-[var(--text-muted)]">
+                            {sp.scientificName}
+                          </p>
+                          <div className="mt-0.5">
+                            <TaxonBadge taxon={sp.taxonGroup} />
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {selectedSpot.sources.length > 0 && (
+              <div>
+                <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  景點資料與座標出處
+                </h4>
+                <CitationList citations={selectedSpot.sources} />
+              </div>
+            )}
+          </div>
+        </article>
+      )}
+
+      {/* Add / Edit Custom Eco-Spot Floating Modal */}
+      {isAddSpotOpen && (
+        <div
+          className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/50 p-3 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingCustomId ? '編輯自訂生態景點' : '新增自訂生態景點'}
+        >
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+              <h3 className="flex items-center gap-1.5 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                <MapPin className="h-4 w-4 text-amber-500" />
+                {editingCustomId ? '編輯自訂生態景點' : '新增自訂生態景點'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAddSpotOpen(false)}
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+                aria-label="關閉新增景點視窗"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCustomSpotSubmit} className="mt-3 space-y-3 text-xs">
+              <div>
+                <label htmlFor="custom-spot-zh" className="mb-1 block font-semibold text-[var(--text-secondary)]">
+                  景點名稱（必填）
+                </label>
+                <input
+                  id="custom-spot-zh"
+                  type="text"
+                  required
+                  value={spotZhName}
+                  onChange={(e) => setSpotZhName(e.target.value)}
+                  placeholder="例如：西貢企嶺下紅樹林"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="custom-spot-region" className="mb-1 block font-semibold text-[var(--text-secondary)]">
+                    區域
+                  </label>
+                  <select
+                    id="custom-spot-region"
+                    value={spotRegion}
+                    onChange={(e) => setSpotRegion(e.target.value as HKRegion)}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[var(--text-primary)]"
+                  >
+                    {(Object.keys(REGION_META) as HKRegion[]).map((r) => (
+                      <option key={r} value={r}>
+                        {REGION_META[r].zh}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="custom-spot-habitat" className="mb-1 block font-semibold text-[var(--text-secondary)]">
+                    主要生境
+                  </label>
+                  <select
+                    id="custom-spot-habitat"
+                    value={spotHabitat}
+                    onChange={(e) => setSpotHabitat(e.target.value as HabitatType)}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[var(--text-primary)]"
+                  >
+                    {(Object.keys(HABITAT_META) as HabitatType[]).map((h) => (
+                      <option key={h} value={h}>
+                        {HABITAT_META[h].zh}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="custom-spot-district" className="mb-1 block font-semibold text-[var(--text-secondary)]">
+                    分區（選填）
+                  </label>
+                  <input
+                    id="custom-spot-district"
+                    type="text"
+                    value={spotDistrict}
+                    onChange={(e) => setSpotDistrict(e.target.value)}
+                    placeholder="例如：西貢區"
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="custom-spot-en" className="mb-1 block font-semibold text-[var(--text-secondary)]">
+                    英文名（選填）
+                  </label>
+                  <input
+                    id="custom-spot-en"
+                    type="text"
+                    value={spotEnName}
+                    onChange={(e) => setSpotEnName(e.target.value)}
+                    placeholder="Kei Ling Ha"
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)]"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    WGS84 座標
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddSpotOpen(false);
+                        setIsPickingCoords(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+                    >
+                      <Crosshair className="h-3 w-3" /> 點地圖選點
+                    </button>
+                    {userCoords && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpotLat(userCoords[0].toFixed(5));
+                          setSpotLng(userCoords[1].toFixed(5));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--accent-primary)]"
+                      >
+                        <Navigation className="h-3 w-3" /> 用目前位置
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label="緯度"
+                    value={spotLat}
+                    onChange={(e) => setSpotLat(e.target.value)}
+                    placeholder="緯度 Lat"
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-sci text-[var(--text-primary)]"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label="經度"
+                    value={spotLng}
+                    onChange={(e) => setSpotLng(e.target.value)}
+                    placeholder="經度 Lng"
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-sci text-[var(--text-primary)]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="custom-spot-access" className="mb-1 block font-semibold text-[var(--text-secondary)]">
+                  交通／路線備註
+                </label>
+                <input
+                  id="custom-spot-access"
+                  type="text"
+                  value={spotAccess}
+                  onChange={(e) => setSpotAccess(e.target.value)}
+                  placeholder="例如：乘 99 號巴士落車步行 10 分鐘"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="custom-spot-notes" className="mb-1 block font-semibold text-[var(--text-secondary)]">
+                  地點簡介／環境備註
+                </label>
+                <textarea
+                  id="custom-spot-notes"
+                  rows={2}
+                  value={spotNotes}
+                  onChange={(e) => setSpotNotes(e.target.value)}
+                  placeholder="記低生境特色、潮汐或注意事項…"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--text-primary)]"
+                />
+              </div>
+
+              {spotFormError && (
+                <p className="rounded-md bg-[var(--danger-soft)] px-2.5 py-1.5 text-[var(--danger)]">
+                  {spotFormError}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsAddSpotOpen(false)}
+                  className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[var(--accent-primary)] px-4 py-1.5 font-semibold text-white hover:bg-[var(--accent-primary-hover)] dark:text-[#0c1210]"
+                >
+                  {editingCustomId ? '儲存更新' : '加入地圖'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

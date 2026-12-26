@@ -1,0 +1,182 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  matchCuratedSpeciesId,
+  resolveOfficialInsectForHostRow,
+  setCuratedSpeciesIndex,
+} from '../../services/officialChecklist';
+import type {
+  HostRelationRecord,
+  OfficialChecklistSpecies,
+} from '../../types/biodiversity';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '../../..');
+const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
+const LOCAL_VAULT_SRC = path.join(PROJECT_ROOT, 'data-raw', 'vault-source');
+const LOCAL_EXPORTS_DIR = path.join(PROJECT_ROOT, 'exports');
+
+function findFilesRecursive(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...findFilesRecursive(full));
+    } else {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
+  it('guarantees zero CSV files inside public/ so CSVs are never published to GitHub Pages', () => {
+    const publicFiles = findFilesRecursive(PUBLIC_DIR);
+    const csvFiles = publicFiles.filter((f) => f.toLowerCase().endsWith('.csv'));
+    expect(csvFiles).toEqual([]);
+  });
+
+  it('ships bespoke Dragonfly Compass Badge SVG, iOS apple-touch-icon, and PWA manifest in public/', () => {
+    expect(fs.existsSync(path.join(PUBLIC_DIR, 'favicon.svg'))).toBe(true);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, 'apple-touch-icon.png'))).toBe(true);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, 'icon-192.png'))).toBe(true);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, 'icon-512.png'))).toBe(true);
+    const manifestPath = path.join(PUBLIC_DIR, 'manifest.webmanifest');
+    expect(fs.existsSync(manifestPath)).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    expect(manifest.name).toContain('香港生態誌');
+  });
+
+  it('validates local plaintext vault-source counts, trinomials, and Chinese enrichment when present locally', () => {
+    if (!fs.existsSync(LOCAL_VAULT_SRC)) return; // Expected in public CI (plaintext is gitignored)
+
+    const idx = JSON.parse(
+      fs.readFileSync(path.join(LOCAL_VAULT_SRC, 'taxonomy-index.json'), 'utf8')
+    );
+    expect(idx.sources.biodiversityCsv.chordataCount).toBe(922);
+    expect(idx.sources.insectsPdf.speciesCount).toBeGreaterThan(10000);
+    expect(idx.sources.insectsPdf.part2Counts.plant).toBeGreaterThan(35000);
+
+    const cjkRe = /[\u4e00-\u9fff]/;
+    const insectsRaw = JSON.parse(
+      fs.readFileSync(path.join(LOCAL_VAULT_SRC, 'checklist-insects.json'), 'utf8')
+    ) as Array<unknown[]>;
+    const trinomials = insectsRaw.filter((r) => {
+      const sci = String(r[1]);
+      return sci.split(' ').length >= 3 && !sci.includes('sp.');
+    });
+    expect(trinomials.length).toBeGreaterThanOrEqual(700);
+    expect(insectsRaw.filter((r) => cjkRe.test(String(r[8] || ''))).length).toBeGreaterThanOrEqual(8000);
+
+    const plantHostsRaw = JSON.parse(
+      fs.readFileSync(path.join(LOCAL_VAULT_SRC, 'insect-hosts-plant.json'), 'utf8')
+    ) as Array<unknown[]>;
+    expect(plantHostsRaw.filter((r) => cjkRe.test(String(r[14] || ''))).length).toBeGreaterThanOrEqual(30000);
+    expect(plantHostsRaw.filter((r) => cjkRe.test(String(r[16] || ''))).length).toBeGreaterThanOrEqual(25000);
+  });
+
+  it('validates all 8 local UTF-8 BOM CSV exports when present in gitignored exports/', () => {
+    if (!fs.existsSync(LOCAL_EXPORTS_DIR)) return;
+
+    const expectedFiles = [
+      'afcd_biodiversity_chordata.csv',
+      'afcd_insects_2nd_ed_taxonomic_list.csv',
+      'afcd_insects_2nd_ed_synonyms.csv',
+      'afcd_insects_2nd_ed_part2_plant_hosts.csv',
+      'afcd_insects_2nd_ed_part2_stored_products.csv',
+      'afcd_insects_2nd_ed_part2_natural_enemies.csv',
+      'afcd_insects_2nd_ed_part2_vertebrate_parasites.csv',
+      'afcd_insects_2nd_ed_references.csv',
+    ];
+
+    for (const file of expectedFiles) {
+      const fullPath = path.join(LOCAL_EXPORTS_DIR, file);
+      expect(fs.existsSync(fullPath), `${file} exists locally`).toBe(true);
+      const content = fs.readFileSync(fullPath, 'utf8');
+      expect(content.startsWith('\uFEFF'), `${file} has UTF-8 BOM`).toBe(true);
+      const lines = content.split('\r\n');
+      expect(lines.length).toBeGreaterThan(100);
+      if (file === 'afcd_insects_2nd_ed_part2_plant_hosts.csv') {
+        expect(lines[0]).toContain('host_order_zh');
+        expect(lines[0]).toContain('host_genus_zh');
+        expect(lines[0]).toContain('host_common_name_zh');
+      }
+    }
+  });
+
+  it('resolves curated aliases dynamically and maps Part II host rows with Part II fallback support', () => {
+    setCuratedSpeciesIndex([], { 'sampleus alpha': 'sample-alpha' });
+    expect(matchCuratedSpeciesId('Sampleus alpha subsp.')).toBe('sample-alpha');
+
+    const sampleInsects: OfficialChecklistSpecies[] = [
+      {
+        id: 'ins-1',
+        scientificName: 'Sampleus alpha beta',
+        enName: 'Sample Moth',
+        zhName: '示例蛾',
+        phylum: 'Arthropoda',
+        phylumZh: '節肢動物門',
+        className: 'Insecta',
+        classZh: '昆蟲綱',
+        order: 'Lepidoptera',
+        orderZh: '鱗翅目',
+        family: 'Sampleidae',
+        familyZh: '示例科',
+        genus: 'Sampleus',
+        genusZh: '示例屬',
+        sourceKind: 'afcd_insects_2nd_ed',
+        pdfPage: 100,
+      },
+    ];
+
+    const matchedRow: HostRelationRecord = {
+      category: 'plant',
+      hostName: 'Flora sp.',
+      hostFamily: 'Floraceae',
+      hostFamilyZh: '示例植物科',
+      hostCommonName: '',
+      orderCode: 'LEPI',
+      insectFamily: 'Sampleidae',
+      insectFamilyZh: '示例科',
+      insectGenus: 'Sampleus',
+      insectGenusZh: '示例屬',
+      insectScientificName: 'Sampleus alpha',
+      insectCommonName: 'Sample Moth',
+      insectZhName: '示例蛾',
+      pdfPage: 1001,
+    };
+    expect(resolveOfficialInsectForHostRow(matchedRow, sampleInsects).id).toBe('ins-1');
+
+    const unmatchedRow: HostRelationRecord = {
+      category: 'plant',
+      hostName: 'Flora sp.',
+      hostFamily: 'Floraceae',
+      hostCommonName: '',
+      orderCode: 'HEMI',
+      insectFamily: 'Otheridae',
+      insectScientificName: 'Otherus sp.',
+      insectCommonName: '',
+      pdfPage: 1002,
+    };
+    const fb = resolveOfficialInsectForHostRow(unmatchedRow, sampleInsects);
+    expect(fb.isPart2Fallback).toBe(true);
+    expect(fb.order).toBe('Hemiptera');
+    expect(fb.orderZh).toBe('半翅目');
+    expect(fb.genus).toBe('Otherus');
+  });
+
+  it('enforces path portability: zero hardcoded local /Users/ absolute paths in scripts/', () => {
+    const scriptsDir = path.join(PROJECT_ROOT, 'scripts');
+    const files = fs.readdirSync(scriptsDir);
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(scriptsDir, file), 'utf8');
+      expect(content, `scripts/${file} must not hardcode /Users/ path`).not.toMatch(
+        /\/Users\/[a-zA-Z0-9_-]+\//
+      );
+    }
+  });
+});

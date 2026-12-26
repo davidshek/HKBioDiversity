@@ -1,0 +1,42 @@
+{
+  "name": "hk-bioatlas",
+  "private": true,
+  "version": "2.4.0",
+  "description": "香港生態誌（HK BioAtlas）— 香港生態多樣性探索、漁護署官方名錄骨架與進階自然觀察參考工具",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:checklists": "node scripts/build-official-checklists.mjs --out data-raw/vault-source",
+    "encrypt:vaults": "node scripts/encrypt-vaults.mjs",
+    "enrich:insects-zh": "node scripts/enrich-insect-zh-names.mjs",
+    "enrich:ranks-zh": "node scripts/enrich-taxon-ranks-zh.mjs",
+    "enrich:hosts-zh": "node scripts/enrich-host-plants-zh.mjs"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.2.0",
+    "@types/leaflet": "^1.9.16",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.0.0",
+    "opencc-js": "^1.4.2",
+    "pdfjs-dist": "^5.4.149",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}

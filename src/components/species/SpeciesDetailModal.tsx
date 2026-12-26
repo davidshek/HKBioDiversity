@@ -1,0 +1,1350 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  BookOpen,
+  Bug,
+  Calendar,
+  ChevronDown,
+  Clock,
+  Database,
+  ExternalLink,
+  GitCompare,
+  Layers,
+  Loader2,
+  MapPin,
+  NotebookPen,
+  PlusCircle,
+  Ruler,
+  Search,
+  ShieldCheck,
+  Sprout,
+  X,
+} from 'lucide-react';
+import { ACTIVITY_META, MONTH_LABELS } from '../../data/constants';
+import {
+  fetchGbifHKStats,
+  resolveGbifTaxonKeyByScientificName,
+} from '../../services/gbif';
+import {
+  fetchSpeciesRecentHK,
+  fetchSpeciesSeasonalityHK,
+  resolveINatTaxonByScientificName,
+  type ResolvedINatTaxon,
+} from '../../services/inaturalist';
+import {
+  findOfficialSpeciesForCurated,
+  getEcologicalRelationsForInsect,
+  loadAllOfficialAnimalia,
+} from '../../services/officialChecklist';
+import type {
+  Citation,
+  EcoSpot,
+  EcologyJumpRequest,
+  GbifHKStats,
+  HostCategory,
+  HostRelationRecord,
+  INatObservationRecord,
+  OfficialChecklistSpecies,
+  Species,
+  TaxonomyFilterJumpRequest,
+} from '../../types/biodiversity';
+import {
+  CitationList,
+  HabitatBadge,
+  IucnBadge,
+  LegalBadge,
+  SensitivityNotice,
+  TaxonBadge,
+  VerifiedPhotoBox,
+} from '../common/Badges';
+
+interface SpeciesDetailModalProps {
+  species?: Species | null;
+  officialSpecies?: OfficialChecklistSpecies | null;
+  spots: EcoSpot[];
+  allSpecies: Species[];
+  onClose: () => void;
+  onJumpToSpot: (spotId: string) => void;
+  onComparePair: (leftId: string, rightId: string) => void;
+  onLogObservation: (payload: {
+    speciesId?: string;
+    speciesName: string;
+    scientificName: string;
+  }) => void;
+  onTakeNote?: (payload: {
+    speciesId?: string;
+    speciesName: string;
+    scientificName: string;
+  }) => void;
+  onJumpToEcology?: (req: EcologyJumpRequest) => void;
+  onJumpToTaxonomy?: (req: TaxonomyFilterJumpRequest) => void;
+  onSelectOfficialSpecies?: (item: OfficialChecklistSpecies) => void;
+}
+
+type TaxonRankKey = 'phylum' | 'class' | 'order' | 'family' | 'genus';
+
+export function SpeciesDetailModal({
+  species,
+  officialSpecies,
+  spots,
+  allSpecies,
+  onClose,
+  onJumpToSpot,
+  onComparePair,
+  onLogObservation,
+  onTakeNote,
+  onJumpToEcology,
+  onJumpToTaxonomy,
+  onSelectOfficialSpecies,
+}: SpeciesDetailModalProps) {
+  const [recentObs, setRecentObs] = useState<INatObservationRecord[]>([]);
+  const [totalINatHK, setTotalINatHK] = useState<number | null>(null);
+  const [resolvedINat, setResolvedINat] = useState<ResolvedINatTaxon | null>(
+    null
+  );
+  const [histogram, setHistogram] = useState<Record<number, number> | null>(
+    null
+  );
+  const [gbifStats, setGbifStats] = useState<GbifHKStats | null>(null);
+  const [loadingLive, setLoadingLive] = useState(true);
+  const [liveError, setLiveError] = useState<string | null>(null);
+
+  // Auto-resolve AFCD official taxonomy record when opened from a curated species (e.g. Map)
+  const [autoOfficial, setAutoOfficial] =
+    useState<OfficialChecklistSpecies | null>(null);
+
+  // Interactive Taxonomic Tree sibling members panel
+  const [expandedRank, setExpandedRank] = useState<TaxonRankKey | null>(null);
+  const [allAnimalia, setAllAnimalia] = useState<
+    OfficialChecklistSpecies[] | null
+  >(null);
+  const [loadingSiblings, setLoadingSiblings] = useState(false);
+  const [siblingSearch, setSiblingSearch] = useState('');
+
+  // Part II Ecological Host Relations (loaded for insects)
+  const [hostRelations, setHostRelations] = useState<{
+    plantHosts: HostRelationRecord[];
+    storedProducts: HostRelationRecord[];
+    naturalEnemies: HostRelationRecord[];
+    vertebrateHosts: HostRelationRecord[];
+  } | null>(null);
+  const [loadingHosts, setLoadingHosts] = useState(false);
+
+  const activeOfficial = officialSpecies ?? autoOfficial;
+
+  const primaryTitle =
+    species?.zhName ||
+    activeOfficial?.zhName ||
+    activeOfficial?.scientificName ||
+    '';
+  const secondaryEn = species?.enName || activeOfficial?.enName || '';
+  const scientificName =
+    species?.scientificName || activeOfficial?.scientificName || '';
+  const isInsect =
+    species?.taxonGroup === 'insects' ||
+    activeOfficial?.sourceKind === 'afcd_insects_2nd_ed';
+
+  const linkedSpots = species
+    ? spots.filter((s) => species.hotspotIds.includes(s.id))
+    : [];
+
+  useEffect(() => {
+    setExpandedRank(null);
+    setSiblingSearch('');
+    if (officialSpecies || !species) {
+      setAutoOfficial(null);
+      return;
+    }
+    let cancelled = false;
+    findOfficialSpeciesForCurated(species.id, species.scientificName)
+      .then((found) => {
+        if (!cancelled) setAutoOfficial(found);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [officialSpecies, species]);
+
+  async function handleToggleTaxonRank(rank: TaxonRankKey) {
+    if (expandedRank === rank) {
+      setExpandedRank(null);
+      setSiblingSearch('');
+      return;
+    }
+    setExpandedRank(rank);
+    setSiblingSearch('');
+    if (!allAnimalia) {
+      setLoadingSiblings(true);
+      try {
+        const list = await loadAllOfficialAnimalia();
+        setAllAnimalia(list);
+      } catch {
+        setAllAnimalia([]);
+      } finally {
+        setLoadingSiblings(false);
+      }
+    }
+  }
+
+  const siblingMembers = useMemo(() => {
+    if (!expandedRank || !activeOfficial || !allAnimalia) return [];
+    return allAnimalia.filter((item) => {
+      if (item.phylum !== activeOfficial.phylum) return false;
+      if (expandedRank === 'phylum') return true;
+      if (item.className !== activeOfficial.className) return false;
+      if (expandedRank === 'class') return true;
+      if (item.order !== activeOfficial.order) return false;
+      if (expandedRank === 'order') return true;
+      if (item.family !== activeOfficial.family) return false;
+      if (expandedRank === 'family') return true;
+      return item.genus === activeOfficial.genus;
+    });
+  }, [expandedRank, activeOfficial, allAnimalia]);
+
+  const filteredSiblings = useMemo(() => {
+    const q = siblingSearch.trim().toLowerCase();
+    if (!q) return siblingMembers;
+    return siblingMembers.filter((m) =>
+      `${m.zhName} ${m.scientificName} ${m.enName} ${m.family} ${m.familyZh} ${m.genus} ${m.genusZh}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [siblingMembers, siblingSearch]);
+
+  function buildJumpPayloadForRank(
+    rank: TaxonRankKey,
+    rec: OfficialChecklistSpecies
+  ): TaxonomyFilterJumpRequest {
+    if (rank === 'phylum') return { phylum: rec.phylum };
+    if (rank === 'class')
+      return { phylum: rec.phylum, className: rec.className };
+    if (rank === 'order')
+      return {
+        phylum: rec.phylum,
+        className: rec.className,
+        order: rec.order,
+      };
+    if (rank === 'family')
+      return {
+        phylum: rec.phylum,
+        className: rec.className,
+        order: rec.order,
+        family: rec.family,
+      };
+    return {
+      phylum: rec.phylum,
+      className: rec.className,
+      order: rec.order,
+      family: rec.family,
+      genus: rec.genus,
+    };
+  }
+
+  function getBestEcologyTab(): HostCategory {
+    if (!hostRelations) return 'plant';
+    const counts: Array<[HostCategory, number]> = [
+      ['plant', hostRelations.plantHosts.length],
+      ['enemies', hostRelations.naturalEnemies.length],
+      ['stored', hostRelations.storedProducts.length],
+      ['vertebrates', hostRelations.vertebrateHosts.length],
+    ];
+    counts.sort((a, b) => b[1] - a[1]);
+    return counts[0][0];
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  // Load live iNaturalist & GBIF Hong Kong data (curated IDs OR dynamic resolution by scientific name)
+  useEffect(() => {
+    if (!scientificName) return;
+    let cancelled = false;
+    setLoadingLive(true);
+    setLiveError(null);
+    setRecentObs([]);
+    setTotalINatHK(null);
+    setResolvedINat(null);
+    setHistogram(null);
+    setGbifStats(null);
+
+    async function loadLive() {
+      const errors: string[] = [];
+
+      // 1) Resolve / fetch iNaturalist
+      try {
+        let inatId = species?.inatTaxonId ?? null;
+        if (!inatId) {
+          const resolved = await resolveINatTaxonByScientificName(scientificName);
+          if (cancelled) return;
+          setResolvedINat(resolved);
+          inatId = resolved?.id ?? null;
+        }
+        if (inatId) {
+          const [recentRes, histRes] = await Promise.allSettled([
+            fetchSpeciesRecentHK(inatId, 8),
+            fetchSpeciesSeasonalityHK(inatId),
+          ]);
+          if (!cancelled) {
+            if (recentRes.status === 'fulfilled') {
+              setRecentObs(recentRes.value.observations);
+              setTotalINatHK(recentRes.value.totalResults);
+            } else {
+              errors.push('iNaturalist 近期觀察暫未能連線');
+            }
+            if (histRes.status === 'fulfilled') {
+              setHistogram(histRes.value);
+            }
+          }
+        }
+      } catch {
+        errors.push('iNaturalist 學名查詢暫未能連線');
+      }
+
+      // 2) Resolve / fetch GBIF
+      try {
+        let gbifKey = species?.gbifTaxonKey ?? null;
+        if (!gbifKey) {
+          gbifKey = await resolveGbifTaxonKeyByScientificName(scientificName);
+        }
+        if (gbifKey && !cancelled) {
+          const stats = await fetchGbifHKStats(gbifKey);
+          if (!cancelled) setGbifStats(stats);
+        }
+      } catch {
+        errors.push('GBIF 香港統計暫未能連線');
+      }
+
+      if (!cancelled) {
+        if (errors.length > 0) setLiveError(errors.join('；'));
+        setLoadingLive(false);
+      }
+    }
+
+    loadLive();
+    return () => {
+      cancelled = true;
+    };
+  }, [species?.inatTaxonId, species?.gbifTaxonKey, scientificName]);
+
+  // Load Part II Ecological Relations for insects
+  useEffect(() => {
+    if (!isInsect || !scientificName) {
+      setHostRelations(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingHosts(true);
+    getEcologicalRelationsForInsect(scientificName)
+      .then((rel) => {
+        if (!cancelled) setHostRelations(rel);
+      })
+      .catch(() => {
+        if (!cancelled) setHostRelations(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingHosts(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsect, scientificName]);
+
+  const maxHistCount = histogram
+    ? Math.max(1, ...Object.values(histogram))
+    : 1;
+
+  // Build consolidated official citations
+  const officialCitations: Citation[] = [];
+  if (activeOfficial?.sourceKind === 'afcd_insects_2nd_ed') {
+    officialCitations.push({
+      title: activeOfficial.isPart2Fallback
+        ? `劉紹基（2025）。《香港昆蟲名錄 第二版》Part II 生態附錄（第 ${activeOfficial.pdfPage ?? '?'} 頁）`
+        : `劉紹基（2025）。《香港昆蟲名錄 第二版》Part I（第 ${activeOfficial.pdfPage ?? '?'} 頁）`,
+      publisher: '漁農自然護理署 (AFCD) · ISBN 978-988-70800-0-8',
+      url: 'https://www.afcd.gov.hk/tc_chi/quarantine/qua_plants/files/Checklist_2nd_Edition.pdf',
+    });
+    if (activeOfficial.zhName && activeOfficial.zhNameSource) {
+      const isAfcd = activeOfficial.zhNameSource.includes('AFCD');
+      const isWiki = activeOfficial.zhNameSource.includes('Wikipedia');
+      officialCitations.push({
+        title: `中文俗名出處（${activeOfficial.zhName}）：${activeOfficial.zhNameSource}`,
+        publisher: isAfcd
+          ? '漁農自然護理署 (data.gov.hk)'
+          : isWiki
+            ? '中文維基百科 (zh-hk)'
+            : 'iNaturalist',
+        url: isAfcd
+          ? 'https://data.gov.hk/tc-data/dataset/hk-afcd-afcdlist-checklist-of-biodiversity'
+          : isWiki
+            ? `https://zh.wikipedia.org/zh-hk/${encodeURIComponent(activeOfficial.zhName)}`
+            : `https://www.inaturalist.org/search?q=${encodeURIComponent(activeOfficial.scientificName)}`,
+      });
+    }
+  } else if (activeOfficial?.sourceKind === 'afcd_csv') {
+    officialCitations.push({
+      title: `香港生物多樣性物種名錄 — ${activeOfficial.checklistZh || activeOfficial.checklistEn || '動物名錄'}`,
+      publisher: '漁農自然護理署 (data.gov.hk)',
+      url: 'https://data.gov.hk/tc-data/dataset/hk-afcd-afcdlist-checklist-of-biodiversity',
+    });
+  }
+  if (species) {
+    officialCitations.push(...species.sources);
+  } else {
+    officialCitations.push({
+      title: `香港生物多樣性資訊站 (HKBIH) 檢索`,
+      publisher: '漁農自然護理署 (AFCD)',
+      url: 'https://bih.gov.hk/',
+    });
+  }
+
+  const effectiveINatId = species?.inatTaxonId ?? resolvedINat?.id ?? null;
+  const effectiveGbifKey = species?.gbifTaxonKey ?? gbifStats?.taxonKey ?? null;
+  const displayPhoto = species?.referencePhoto ?? resolvedINat?.defaultPhoto ?? null;
+
+  const totalHostRelCount = hostRelations
+    ? hostRelations.plantHosts.length +
+      hostRelations.storedProducts.length +
+      hostRelations.naturalEnemies.length +
+      hostRelations.vertebrateHosts.length
+    : 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${primaryTitle} 物種詳細檔案`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-page)] shadow-2xl">
+        {/* Sticky Modal Header */}
+        <header className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              {species && <TaxonBadge taxon={species.taxonGroup} />}
+              {species && <IucnBadge status={species.iucnStatus} />}
+              {species && <LegalBadge labels={species.hkProtection} />}
+              {activeOfficial && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <Layers className="h-3 w-3 text-[var(--accent-primary)]" />
+                  {activeOfficial.sourceKind === 'afcd_insects_2nd_ed'
+                    ? activeOfficial.isPart2Fallback
+                      ? `AFCD 昆蟲名錄第二版 Part II P.${activeOfficial.pdfPage}`
+                      : `AFCD 昆蟲名錄第二版 P.${activeOfficial.pdfPage}`
+                    : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
+                </span>
+              )}
+              {activeOfficial?.zhNameSource && (
+                <span className="inline-flex items-center rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
+                  中文名出處：{activeOfficial.zhNameSource}
+                </span>
+              )}
+            </div>
+            <h2 className="mt-1.5 font-serif-editorial text-2xl font-bold text-[var(--text-primary)]">
+              {primaryTitle}
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {secondaryEn ? `${secondaryEn} · ` : ''}
+              <span className="font-mono-sci italic">{scientificName}</span>
+              {activeOfficial?.authority ? (
+                <span className="ml-1.5 text-xs text-[var(--text-muted)]">
+                  {activeOfficial.authority}
+                </span>
+              ) : null}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {onTakeNote && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onTakeNote({
+                    speciesId: species?.id,
+                    speciesName: primaryTitle,
+                    scientificName,
+                  });
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              >
+                <NotebookPen className="h-3.5 w-3.5" /> 筆記
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLogObservation({
+                  speciesId: species?.id,
+                  speciesName: primaryTitle,
+                  scientificName,
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-primary-hover)] dark:text-[#0c1210]"
+            >
+              <PlusCircle className="h-3.5 w-3.5" /> 記錄觀察
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              aria-label="關閉視窗"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          {species?.locationSensitivity === 'high' && <SensitivityNotice />}
+
+          {/* Interactive Official AFCD Taxonomic Tree (門 › 綱 › 目 › 科 › 屬 › 種) */}
+          {activeOfficial && (
+            <section
+              aria-label="漁護署官方分類樹"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)]">
+                  漁護署官方分類樹（點擊任一上級分類即可瀏覽香港同類成員）
+                </p>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                {(
+                  [
+                    {
+                      rank: 'phylum' as TaxonRankKey,
+                      label: '門',
+                      zh: activeOfficial.phylumZh,
+                      latin: activeOfficial.phylum,
+                    },
+                    {
+                      rank: 'class' as TaxonRankKey,
+                      label: '綱',
+                      zh: activeOfficial.classZh,
+                      latin: activeOfficial.className,
+                    },
+                    {
+                      rank: 'order' as TaxonRankKey,
+                      label: '目',
+                      zh: activeOfficial.orderZh,
+                      latin: activeOfficial.order,
+                    },
+                    {
+                      rank: 'family' as TaxonRankKey,
+                      label: '科',
+                      zh: activeOfficial.familyZh,
+                      latin: activeOfficial.family,
+                      highlight: true,
+                    },
+                    ...(activeOfficial.genus
+                      ? [
+                          {
+                            rank: 'genus' as TaxonRankKey,
+                            label: '屬',
+                            zh: activeOfficial.genusZh,
+                            latin: activeOfficial.genus,
+                            highlight: true,
+                            italic: true,
+                          },
+                        ]
+                      : []),
+                  ] as Array<{
+                    rank: TaxonRankKey;
+                    label: string;
+                    zh: string;
+                    latin: string;
+                    highlight?: boolean;
+                    italic?: boolean;
+                  }>
+                ).map((node, idx) => {
+                  const isOpen = expandedRank === node.rank;
+                  return (
+                    <span
+                      key={node.rank}
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      {idx > 0 && (
+                        <span className="text-[var(--text-muted)]">›</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleTaxonRank(node.rank)}
+                        aria-expanded={isOpen}
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-left transition-colors ${
+                          isOpen
+                            ? 'bg-[var(--accent-primary)] font-semibold text-white shadow-xs dark:text-[#0c1210]'
+                            : node.highlight
+                              ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/20'
+                              : 'bg-[var(--bg-muted)] text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]'
+                        }`}
+                      >
+                        <span>
+                          {node.label}：{node.zh ? `${node.zh} ` : ''}
+                          <span className={node.italic ? 'italic' : ''}>
+                            {node.latin}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className={`h-3 w-3 shrink-0 transition-transform ${
+                            isOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </span>
+                  );
+                })}
+                <span className="text-[var(--text-muted)]">›</span>
+                <span className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-1 font-medium text-[var(--text-primary)]">
+                  種：{primaryTitle}
+                </span>
+              </div>
+
+              {(activeOfficial.suborder ||
+                activeOfficial.superfamily ||
+                activeOfficial.subfamily) && (
+                <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-[var(--text-muted)]">
+                  {activeOfficial.suborder && (
+                    <span>
+                      亞目：
+                      {activeOfficial.suborderZh
+                        ? `${activeOfficial.suborderZh} `
+                        : ''}
+                      {activeOfficial.suborder}
+                    </span>
+                  )}
+                  {activeOfficial.superfamily && (
+                    <span>
+                      總科：
+                      {activeOfficial.superfamilyZh
+                        ? `${activeOfficial.superfamilyZh} `
+                        : ''}
+                      {activeOfficial.superfamily}
+                    </span>
+                  )}
+                  {activeOfficial.subfamily && (
+                    <span>
+                      亞科：
+                      {activeOfficial.subfamilyZh
+                        ? `${activeOfficial.subfamilyZh} `
+                        : ''}
+                      {activeOfficial.subfamily}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Inline Expanded Sibling Members Panel */}
+              {expandedRank && (
+                <div className="mt-3 rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--bg-elevated)] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      {expandedRank === 'phylum' &&
+                        `同門成員：${activeOfficial.phylumZh} ${activeOfficial.phylum}`}
+                      {expandedRank === 'class' &&
+                        `同綱成員：${activeOfficial.classZh} ${activeOfficial.className}`}
+                      {expandedRank === 'order' &&
+                        `同目成員：${activeOfficial.orderZh ? `${activeOfficial.orderZh} ` : ''}${activeOfficial.order}`}
+                      {expandedRank === 'family' &&
+                        `同科成員：${activeOfficial.familyZh ? `${activeOfficial.familyZh} ` : ''}${activeOfficial.family}`}
+                      {expandedRank === 'genus' &&
+                        `同屬成員：${activeOfficial.genusZh ? `${activeOfficial.genusZh} ` : ''}${activeOfficial.genus}`}
+                      {!loadingSiblings && (
+                        <span className="ml-1.5 font-mono-sci text-[11px] font-normal text-[var(--text-muted)]">
+                          （香港官方名錄共 {siblingMembers.length.toLocaleString()} 種）
+                        </span>
+                      )}
+                    </div>
+
+                    {onJumpToTaxonomy && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onJumpToTaxonomy(
+                            buildJumpPayloadForRank(expandedRank, activeOfficial)
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-white dark:hover:text-[#0c1210]"
+                      >
+                        喺物種名錄頁篩選查看全部
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {loadingSiblings ? (
+                    <div className="mt-2.5 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-primary)]" />
+                      正在讀取同分類物種成員…
+                    </div>
+                  ) : (
+                    <>
+                      {siblingMembers.length > 18 && (
+                        <div className="relative mt-2">
+                          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                          <input
+                            type="search"
+                            value={siblingSearch}
+                            onChange={(e) => setSiblingSearch(e.target.value)}
+                            placeholder="喺此分類內快速篩選成員（中／學名）…"
+                            className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 pl-8 pr-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                          />
+                        </div>
+                      )}
+                      <div className="mt-2.5 grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                        {filteredSiblings.slice(0, 36).map((member) => {
+                          const isCurrent =
+                            member.scientificName.toLowerCase() ===
+                            scientificName.toLowerCase();
+                          return (
+                            <button
+                              key={member.id}
+                              type="button"
+                              disabled={isCurrent || !onSelectOfficialSpecies}
+                              onClick={() => onSelectOfficialSpecies?.(member)}
+                              className={`flex flex-col rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
+                                isCurrent
+                                  ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-muted)]'
+                              }`}
+                            >
+                              <span className="truncate font-semibold">
+                                {member.zhName || member.scientificName}
+                                {isCurrent ? '（目前檢視）' : ''}
+                              </span>
+                              <span className="truncate font-mono-sci text-[10px] italic text-[var(--text-muted)]">
+                                {member.scientificName}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {filteredSiblings.length > 36 && (
+                        <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+                          目前顯示前 36 種（共 {filteredSiblings.length.toLocaleString()} 種），可使用上方搜尋或點擊「喺物種名錄頁篩選查看全部」檢視完整清單。
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Reference Photo + Curated Metadata (when curated or resolved via iNat) */}
+          {(species || displayPhoto) && (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
+              {displayPhoto && (
+                <div className={species ? 'md:col-span-6' : 'md:col-span-5'}>
+                  <VerifiedPhotoBox
+                    photo={displayPhoto}
+                    alt={`${primaryTitle} (${scientificName})`}
+                    aspectClass="aspect-[4/3]"
+                    showFullCredit
+                  />
+                </div>
+              )}
+
+              {species ? (
+                <div className="space-y-3 md:col-span-6">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                        <Ruler className="h-3.5 w-3.5" /> 參考體型
+                      </div>
+                      <p className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                        {species.sizeRange}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                        <Clock className="h-3.5 w-3.5" /> 活動節律
+                      </div>
+                      <p className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                        {ACTIVITY_META[species.activityPeriod].zh}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                      <ShieldCheck className="h-4 w-4 text-[var(--accent-primary)]" />
+                      本地狀態與法律保護
+                    </div>
+                    <p className="mt-1 text-[var(--text-secondary)]">
+                      本地狀態：{species.localStatus}
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
+                      {species.hkProtection.map((law) => (
+                        <li key={law}>{law}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                    <p className="mb-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                      典型生境
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {species.habitats.map((h) => (
+                        <HabitatBadge key={h} habitat={h} />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs leading-relaxed text-[var(--text-secondary)] md:col-span-7">
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    官方名錄條目說明
+                  </p>
+                  <p className="mt-1.5">
+                    {activeOfficial?.isPart2Fallback
+                      ? `此條目摘自漁農自然護理署《香港昆蟲名錄（第二版）》Part II 生態關聯附錄（P.${activeOfficial.pdfPage}），並未獨立列載於 Part I 主名錄（多屬僅鑑定至屬 sp. 或附錄沿用名）。`
+                      : '此物種收錄於香港特別行政區漁農自然護理署官方名錄。'}
+                    上方參考實拍相片與下方香港觀察數據由本系統按學名{' '}
+                    <span className="font-mono-sci italic">{scientificName}</span>{' '}
+                    即時向 iNaturalist 與 GBIF 公開資料庫檢索載入。
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Curated Morphological Traits & Ecology */}
+          {species && (
+            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                <BookOpen className="h-4 w-4 text-[var(--accent-primary)]" />
+                關鍵形態辨識特徵
+              </h3>
+              <ul className="mt-2.5 space-y-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                {species.diagnosticTraits.map((trait, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] shrink-0" />
+                    <span>{trait}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 border-t border-[var(--border-subtle)] pt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
+                <p>{species.ecologyNotes}</p>
+              </div>
+            </section>
+          )}
+
+          {/* Part I Synonyms (from AFCD Checklist of Insects 2nd Edition) */}
+          {activeOfficial?.synonyms && activeOfficial.synonyms.length > 0 && (
+            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                歷史異名與同物異名（Synonyms · 共 {activeOfficial.synonyms.length}{' '}
+                筆，源自《香港昆蟲名錄 第二版》）
+              </h3>
+              <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1 font-mono-sci text-xs text-[var(--text-secondary)]">
+                {activeOfficial.synonyms.map((syn, i) => (
+                  <li
+                    key={i}
+                    className="rounded bg-[var(--bg-elevated)] px-2.5 py-1"
+                  >
+                    {syn}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Part II Ecological Host Relationships (for Insects) */}
+          {isInsect && (
+            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                  <Sprout className="h-4 w-4 text-[var(--accent-primary)]" />
+                  寄主與生態關係（《香港昆蟲名錄 第二版》Part II）
+                </h3>
+                <div className="flex items-center gap-2">
+                  {loadingHosts && (
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> 查詢寄主記錄…
+                    </span>
+                  )}
+                  {!loadingHosts && totalHostRelCount > 0 && onJumpToEcology && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToEcology({
+                          tab: getBestEcologyTab(),
+                          query: scientificName,
+                          label: `${primaryTitle} (${scientificName})`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-white dark:hover:text-[#0c1210]"
+                    >
+                      喺生態關聯表檢索全部 ({totalHostRelCount})
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {!loadingHosts && totalHostRelCount === 0 && (
+                <p className="mt-2 text-xs text-[var(--text-muted)]">
+                  《香港昆蟲名錄（第二版）》Part II 未列載此物種嘅寄主植物、倉儲或寄生宿主記錄。
+                </p>
+              )}
+
+              {hostRelations && totalHostRelCount > 0 && (
+                <div className="mt-3 space-y-3 text-xs">
+                  {hostRelations.plantHosts.length > 0 && (
+                    <div>
+                      <p className="mb-1.5 font-semibold text-[var(--accent-primary)]">
+                        寄主植物（{hostRelations.plantHosts.length} 筆 · 點擊標籤可於寄主表檢索該植物全部關聯昆蟲）
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {hostRelations.plantHosts.slice(0, 24).map((h, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            disabled={!onJumpToEcology}
+                            onClick={() =>
+                              onJumpToEcology?.({
+                                tab: 'plant',
+                                query: h.hostName,
+                                label: `寄主植物：${h.hostName}`,
+                              })
+                            }
+                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-left text-[11px] text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+                            title={`點擊於 Part II.1 寄主植物表檢索（P.${h.pdfPage}）`}
+                          >
+                            {h.hostZhName && (
+                              <span className="mr-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                                {h.hostZhName}
+                              </span>
+                            )}
+                            <span className="italic">{h.hostName}</span>
+                            {h.hostCommonName ? ` (${h.hostCommonName})` : ''}
+                            {h.hostFamilyZh || h.hostFamily
+                              ? ` · ${h.hostFamilyZh ? `${h.hostFamilyZh} ` : ''}${h.hostFamily}`
+                              : ''}
+                          </button>
+                        ))}
+                        {hostRelations.plantHosts.length > 24 &&
+                          onJumpToEcology && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onJumpToEcology({
+                                  tab: 'plant',
+                                  query: scientificName,
+                                  label: `${primaryTitle} 全部寄主植物`,
+                                })
+                              }
+                              className="inline-flex items-center gap-0.5 self-center rounded-md px-2 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:underline"
+                            >
+                              查看全部 {hostRelations.plantHosts.length} 筆寄主記錄
+                              <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          )}
+                      </div>
+                    </div>
+                  )}
+
+                  {hostRelations.naturalEnemies.length > 0 && (
+                    <div>
+                      <p className="mb-1.5 font-semibold text-amber-600 dark:text-amber-400">
+                        無脊椎動物宿主／共棲夥伴（
+                        {hostRelations.naturalEnemies.length} 筆）
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {hostRelations.naturalEnemies.slice(0, 16).map((h, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            disabled={!onJumpToEcology}
+                            onClick={() =>
+                              onJumpToEcology?.({
+                                tab: 'enemies',
+                                query: h.hostName,
+                                label: `無脊椎宿主／共棲：${h.hostName}`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] transition-colors hover:border-amber-500 hover:bg-amber-500/10"
+                          >
+                            <Bug className="h-3 w-3 text-amber-500" />
+                            <span className="italic">{h.hostName}</span>
+                            {h.hostCommonName ? ` (${h.hostCommonName})` : ''}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {hostRelations.storedProducts.length > 0 && (
+                    <div>
+                      <p className="mb-1.5 font-semibold text-[var(--text-primary)]">
+                        倉儲物品關聯（{hostRelations.storedProducts.length} 筆）
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {hostRelations.storedProducts.map((h, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            disabled={!onJumpToEcology}
+                            onClick={() =>
+                              onJumpToEcology?.({
+                                tab: 'stored',
+                                query: h.hostName,
+                                label: `倉儲物品：${h.hostName}`,
+                              })
+                            }
+                            className="rounded-md bg-[var(--bg-muted)] px-2 py-1 text-[11px] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+                          >
+                            {h.hostName}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {hostRelations.vertebrateHosts.length > 0 && (
+                    <div>
+                      <p className="mb-1.5 font-semibold text-[var(--danger)]">
+                        脊椎動物宿主／醫學相關（
+                        {hostRelations.vertebrateHosts.length} 筆）
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {hostRelations.vertebrateHosts.map((h, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            disabled={!onJumpToEcology}
+                            onClick={() =>
+                              onJumpToEcology?.({
+                                tab: 'vertebrates',
+                                query: h.hostName,
+                                label: `脊椎動物宿主：${h.hostName}`,
+                              })
+                            }
+                            className="rounded-md border border-red-500/30 bg-[var(--danger-soft)] px-2 py-1 text-[11px] text-[var(--danger)] transition-colors hover:bg-red-500/20"
+                          >
+                            {h.hostName}
+                            {h.hostCommonName ? ` (${h.hostCommonName})` : ''}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* 12-Month HK Seasonality Chart */}
+          {(species || histogram) && (
+            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                  <Calendar className="h-4 w-4 text-[var(--accent-primary)]" />
+                  香港全年季節分佈（1–12月）
+                </h3>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {histogram
+                    ? '長條高度＝iNaturalist 香港歷年可查證月度記錄比例'
+                    : '底點＝香港文獻主要活躍月份'}
+                </span>
+              </div>
+              {species && (
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  {species.seasonalNotes}
+                </p>
+              )}
+
+              <div className="mt-4 grid grid-cols-12 items-start gap-1 sm:gap-1.5">
+                {MONTH_LABELS.map((label, idx) => {
+                  const month = idx + 1;
+                  const isCuratedActive = species
+                    ? species.activeMonths.includes(month)
+                    : (histogram?.[month] ?? 0) > 0;
+                  const obsCount = histogram ? (histogram[month] ?? 0) : null;
+                  const barPct =
+                    obsCount !== null
+                      ? Math.max(
+                          obsCount > 0 ? 12 : 4,
+                          Math.round((obsCount / maxHistCount) * 100)
+                        )
+                      : isCuratedActive
+                        ? 75
+                        : 12;
+
+                  return (
+                    <div
+                      key={label}
+                      className="flex min-w-0 flex-col items-center gap-1.5"
+                      title={
+                        obsCount !== null
+                          ? `${label}：iNaturalist 香港記錄 ${obsCount} 筆`
+                          : `${label}`
+                      }
+                    >
+                      <div className="flex h-20 w-full items-end rounded-t bg-[var(--bg-muted)]/60 p-0.5">
+                        <div
+                          className={`w-full rounded-t transition-all ${
+                            isCuratedActive
+                              ? 'bg-[var(--accent-primary)]'
+                              : 'bg-[var(--border-strong)] opacity-60'
+                          }`}
+                          style={{ height: `${barPct}%` }}
+                        />
+                      </div>
+                      <span className="whitespace-nowrap text-[10px] leading-none tabular-nums text-[var(--text-muted)]">
+                        {month}
+                        <span className="hidden sm:inline">月</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Linked HK Eco-Spots & Similar Species (for curated species) */}
+          {species && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                  <MapPin className="h-4 w-4 text-[var(--accent-primary)]" />
+                  香港代表觀察地點（點擊跳轉全地圖）
+                </h3>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {linkedSpots.map((spot) => (
+                    <button
+                      key={spot.id}
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onJumpToSpot(spot.id);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+                    >
+                      <MapPin className="h-3 w-3 text-[var(--accent-primary)]" />
+                      {spot.zhName}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
+                  <GitCompare className="h-4 w-4 text-[var(--accent-primary)]" />
+                  易混淆相似物種對比
+                </h3>
+                {species.similarSpecies.length > 0 ? (
+                  <div className="mt-2.5 space-y-2">
+                    {species.similarSpecies.map((sim) => {
+                      const other = allSpecies.find(
+                        (s) => s.id === sim.speciesId
+                      );
+                      if (!other) return null;
+                      return (
+                        <div
+                          key={sim.speciesId}
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[var(--text-primary)]">
+                              vs {other.zhName}（{other.scientificName}）
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onComparePair(species.id, other.id);
+                              }}
+                              className="rounded-md bg-[var(--accent-soft)] px-2 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:underline shrink-0"
+                            >
+                              開啟並列對比
+                            </button>
+                          </div>
+                          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                            {sim.summary}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-[var(--text-muted)]">
+                    你可前往「相似種對比」分頁自由挑選任何物種作並列對照。
+                  </p>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* Dual Live Public Database Panel */}
+          <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                <Database className="h-4 w-4 text-[var(--accent-primary)]" />
+                即時公開生物多樣性資料庫（iNaturalist & GBIF 香港記錄）
+              </h3>
+              {loadingLive && (
+                <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> 載入即時記錄中…
+                </span>
+              )}
+            </div>
+
+            {liveError && (
+              <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-[var(--accent-amber-soft)] px-3 py-2 text-xs text-[var(--accent-amber)]">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{liveError}</span>
+              </div>
+            )}
+
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    iNaturalist 香港研究級觀察
+                  </span>
+                  <a
+                    href={
+                      effectiveINatId
+                        ? `https://www.inaturalist.org/observations?place_id=7613&taxon_id=${effectiveINatId}&verifiable=any`
+                        : `https://www.inaturalist.org/search?q=${encodeURIComponent(scientificName)}`
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                  >
+                    原頁查證 <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <p className="mt-1 font-mono-sci text-xl font-bold text-[var(--accent-primary)]">
+                  {totalINatHK !== null
+                    ? `${totalINatHK.toLocaleString()} 筆`
+                    : loadingLive
+                      ? '查詢中…'
+                      : '暫無記錄'}
+                </p>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  place_id=7613
+                  {effectiveINatId ? ` · taxon_id=${effectiveINatId}` : ''}
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    GBIF 香港公開出現記錄 (country=HK)
+                  </span>
+                  <a
+                    href={
+                      effectiveGbifKey
+                        ? `https://www.gbif.org/occurrence/search?taxon_key=${effectiveGbifKey}&country=HK`
+                        : `https://www.gbif.org/species/search?q=${encodeURIComponent(scientificName)}`
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
+                  >
+                    GBIF 頁面 <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+                <p className="mt-1 font-mono-sci text-xl font-bold text-[var(--accent-primary)]">
+                  {gbifStats
+                    ? `${gbifStats.totalOccurrences.toLocaleString()} 筆`
+                    : loadingLive
+                      ? '查詢中…'
+                      : '暫無記錄'}
+                </p>
+                {gbifStats && gbifStats.datasets.length > 0 && (
+                  <div className="mt-1.5 space-y-1">
+                    {gbifStats.datasets.slice(0, 2).map((ds) => (
+                      <a
+                        key={ds.datasetKey}
+                        href={ds.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
+                      >
+                        <span className="truncate">{ds.title}</span>
+                        <span className="font-mono-sci shrink-0">
+                          {ds.count.toLocaleString()}
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {recentObs.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-2 text-xs font-semibold text-[var(--text-secondary)]">
+                  香港近期研究級實拍觀察（iNaturalist 即時載入）
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {recentObs.map((obs) => (
+                    <a
+                      key={obs.id}
+                      href={obs.uri}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] transition-colors hover:border-[var(--accent-primary)]"
+                    >
+                      {obs.photoUrl && (
+                        <div className="relative aspect-[4/3] overflow-hidden bg-[var(--bg-muted)]">
+                          <img
+                            src={obs.photoUrl}
+                            alt={`${primaryTitle} - ${obs.observedOn}`}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                          />
+                          {obs.obscured && (
+                            <span className="absolute left-1 top-1 rounded bg-amber-600/90 px-1.5 py-0.5 text-[9px] font-medium text-white">
+                              座標模糊化
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="p-2 text-[11px]">
+                        <p className="font-medium text-[var(--text-primary)]">
+                          {obs.observedOn}
+                        </p>
+                        <p className="truncate text-[var(--text-muted)]">
+                          {obs.userName}
+                        </p>
+                        <p className="truncate text-[10px] text-[var(--text-muted)]">
+                          {obs.photoLicense}
+                        </p>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Verified Citations */}
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              權威參考文獻與資料出處
+            </h3>
+            <CitationList citations={officialCitations} />
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
