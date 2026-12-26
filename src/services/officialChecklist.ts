@@ -1,4 +1,7 @@
 import type {
+  DragonflyGuideBundle,
+  DragonflyGuideProfile,
+  DragonflyVsComparison,
   HostCategory,
   HostRelationRecord,
   InsectReferenceRecord,
@@ -51,6 +54,7 @@ let plantHostsPromise: Promise<HostRelationRecord[]> | null = null;
 let otherHostsPromise: Promise<Record<Exclude<HostCategory, 'plant'>, HostRelationRecord[]>> | null = null;
 let referencesPromise: Promise<InsectReferenceRecord[]> | null = null;
 let allAnimaliaPromise: Promise<OfficialChecklistSpecies[]> | null = null;
+let dragonflyGuidePromise: Promise<DragonflyGuideBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -64,6 +68,7 @@ export function clearOfficialChecklistCache(): void {
   otherHostsPromise = null;
   referencesPromise = null;
   allAnimaliaPromise = null;
+  dragonflyGuidePromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -435,6 +440,98 @@ function getInsectLookupIndex(insectsList: OfficialChecklistSpecies[]) {
  * (exact -> synonym -> binomial), or constructs a traceable Part II fallback
  * OfficialChecklistSpecies record so every single Part II row opens smoothly.
  */
+export function loadDragonflyGuide(): Promise<DragonflyGuideBundle> {
+  if (!dragonflyGuidePromise) {
+    dragonflyGuidePromise = fetchDecryptedVaultShard<DragonflyGuideBundle>(
+      'vault-dragonflies.enc.json'
+    ).catch((err) => {
+      dragonflyGuidePromise = null;
+      throw err;
+    });
+  }
+  return dragonflyGuidePromise;
+}
+
+function normalizeZhVariant(str: string): string {
+  return String(str || '')
+    .replace(/僞/g, '偽')
+    .replace(/鈎/g, '鉤')
+    .replace(/峯/g, '峰')
+    .replace(/羣/g, '群')
+    .replace(/綫/g, '線')
+    .replace(/裏/g, '裡')
+    .replace(/\s+/g, '')
+    .trim();
+}
+
+export function findDragonflyProfile(
+  bundle: DragonflyGuideBundle,
+  scientificName: string,
+  zhName?: string
+): DragonflyGuideProfile | null {
+  const exact = scientificName.trim().toLowerCase();
+  const bin = normalizeBinomialKey(scientificName);
+  const byExact = bundle.species.find(
+    (s) => s.scientificName.trim().toLowerCase() === exact
+  );
+  if (byExact) return byExact;
+  const byBin = bundle.species.find(
+    (s) => normalizeBinomialKey(s.scientificName) === bin
+  );
+  if (byBin) return byBin;
+  if (zhName) {
+    const normZh = normalizeZhVariant(zhName);
+    const byZh = bundle.species.find(
+      (s) => normalizeZhVariant(s.zhName) === normZh
+    );
+    if (byZh) return byZh;
+  }
+  return null;
+}
+
+export function findDragonflyComparisonsForSpecies(
+  bundle: DragonflyGuideBundle,
+  profile: DragonflyGuideProfile
+): DragonflyVsComparison[] {
+  const normZh = normalizeZhVariant(profile.zhName);
+  const normSci = normalizeBinomialKey(profile.scientificName);
+  return bundle.comparisons.filter((cmp) =>
+    cmp.entries.some(
+      (e) =>
+        e.guideSpeciesId === profile.id ||
+        (e.scientificName && normalizeBinomialKey(e.scientificName) === normSci) ||
+        normalizeZhVariant(e.zhName) === normZh
+    )
+  );
+}
+
+export function buildOfficialRecordForDragonflyProfile(
+  profile: DragonflyGuideProfile
+): OfficialChecklistSpecies {
+  const genus = profile.genus || extractGenusName(profile.scientificName);
+  return {
+    id: profile.afcdSpeciesId || profile.id,
+    scientificName: profile.scientificName,
+    enName: '',
+    zhName: profile.zhName,
+    zhNameSource: '香港蜻蜓 (hkdragonfly.com)',
+    phylum: 'Arthropoda',
+    phylumZh: '節肢動物門',
+    className: 'Insecta',
+    classZh: '昆蟲綱',
+    order: 'Odonata',
+    orderZh: '蜻蛉目',
+    family: profile.family || 'Odonata',
+    familyZh: profile.familyZh || '蜻蛉目',
+    genus,
+    genusZh: profile.genusZh || '',
+    checklistEn: 'HK Dragonfly Guide',
+    checklistZh: '香港蜻蜓圖鑑 (hkdragonfly.com)',
+    sourceKind: 'afcd_insects_2nd_ed',
+    curatedSpeciesId: matchCuratedSpeciesId(profile.scientificName),
+  };
+}
+
 export function resolveOfficialInsectForHostRow(
   row: HostRelationRecord,
   insectsList: OfficialChecklistSpecies[]

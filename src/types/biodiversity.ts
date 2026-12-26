@@ -318,3 +318,51 @@ export interface InsectReferenceRecord {
   citation: string;
   pdfPage: number;
 }
+
+export interface DragonflyGuideProfile {
+  id: string;
+  zhName: string;
+  scientificName: string;
+  afcdSpeciesId?: string;
+  family?: string;
+  familyZh?: string;
+  genus?: string;
+  genusZh?: string;
+  habitat: string;
+  bodyLength: string;
+  hkDistribution: string;
+  flightSeason: string;
+  similarSpeciesNames: string[];
+  traitsGeneral: string[];
+  traitsMale: string[];
+  traitsFemale: string[];
+  extraNotes: string[];
+  sourceUrl: string;
+}
+
+export interface DragonflyVsEntry {
+  zhName: string;
+  scientificName?: string;
+  afcdSpeciesId?: string;
+  guideSpeciesId?: string;
+  traits: string[];
+}
+
+export interface DragonflyVsComparison {
+  id: string;
+  title: string;
+  entries: DragonflyVsEntry[];
+  sourceUrl: string;
+}
+
+export interface DragonflyGuideBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceSiteUrl: string;
+  copyright: string;
+  speciesCount: number;
+  afcdMatchedCount: number;
+  comparisonsCount: number;
+  species: DragonflyGuideProfile[];
+  comparisons: DragonflyVsComparison[];
+}

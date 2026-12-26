@@ -91,6 +91,7 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       'afcd_insects_2nd_ed_part2_natural_enemies.csv',
       'afcd_insects_2nd_ed_part2_vertebrate_parasites.csv',
       'afcd_insects_2nd_ed_references.csv',
+      'hkdragonfly_species_guide.csv',
     ];
 
     for (const file of expectedFiles) {

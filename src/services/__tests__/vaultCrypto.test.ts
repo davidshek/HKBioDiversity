@@ -48,7 +48,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
     await expect(decryptVaultEnvelope(envelope, keyWrong)).rejects.toThrow();
   });
 
-  it('verifies all 7 public/data/vault-*.enc.json files are valid encrypted envelopes with zero plaintext shards', () => {
+  it('verifies all 8 public/data/vault-*.enc.json files are valid encrypted envelopes with zero plaintext shards', () => {
     const expectedVaults = [
       'vault-curated.enc.json',
       'vault-taxonomy-index.enc.json',
@@ -57,6 +57,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       'vault-hosts-plant.enc.json',
       'vault-hosts-other.enc.json',
       'vault-references.enc.json',
+      'vault-dragonflies.enc.json',
     ];
 
     const filesInPublicData = fs.readdirSync(PUBLIC_DATA);

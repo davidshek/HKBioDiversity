@@ -645,6 +645,7 @@ export default function App() {
             rightId={comparePair[1]}
             onChangePair={(l, r) => setComparePair([l, r])}
             onOpenDetail={handleOpenCuratedSpecies}
+            onOpenOfficialSpecies={handleOpenOfficialSpecies}
           />
         )}
 

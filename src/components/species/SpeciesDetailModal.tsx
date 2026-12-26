@@ -33,12 +33,19 @@ import {
   type ResolvedINatTaxon,
 } from '../../services/inaturalist';
 import {
+  buildOfficialRecordForDragonflyProfile,
+  findDragonflyComparisonsForSpecies,
+  findDragonflyProfile,
   findOfficialSpeciesForCurated,
   getEcologicalRelationsForInsect,
   loadAllOfficialAnimalia,
+  loadDragonflyGuide,
 } from '../../services/officialChecklist';
 import type {
   Citation,
+  DragonflyGuideBundle,
+  DragonflyGuideProfile,
+  DragonflyVsComparison,
   EcoSpot,
   EcologyJumpRequest,
   GbifHKStats,
@@ -130,6 +137,15 @@ export function SpeciesDetailModal({
     vertebrateHosts: HostRelationRecord[];
   } | null>(null);
   const [loadingHosts, setLoadingHosts] = useState(false);
+
+  // HK Dragonfly (hkdragonfly.com) structured guide profile & vs comparisons (for Odonata)
+  const [dragonflyBundle, setDragonflyBundle] =
+    useState<DragonflyGuideBundle | null>(null);
+  const [dragonflyProfile, setDragonflyProfile] =
+    useState<DragonflyGuideProfile | null>(null);
+  const [dragonflyComparisons, setDragonflyComparisons] = useState<
+    DragonflyVsComparison[]
+  >([]);
 
   const activeOfficial = officialSpecies ?? autoOfficial;
 
@@ -355,6 +371,73 @@ export function SpeciesDetailModal({
       cancelled = true;
     };
   }, [isInsect, scientificName]);
+
+  // Load HK Dragonfly Guide profile when viewing an Odonata species
+  const isOdonata =
+    activeOfficial?.order === 'Odonata' ||
+    species?.id === 'crimson-dropwing';
+
+  useEffect(() => {
+    if (!isOdonata || !scientificName) {
+      setDragonflyProfile(null);
+      setDragonflyComparisons([]);
+      return;
+    }
+    let cancelled = false;
+    loadDragonflyGuide()
+      .then((bundle) => {
+        if (cancelled) return;
+        setDragonflyBundle(bundle);
+        const found = findDragonflyProfile(bundle, scientificName, primaryTitle);
+        setDragonflyProfile(found);
+        setDragonflyComparisons(
+          found ? findDragonflyComparisonsForSpecies(bundle, found) : []
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDragonflyProfile(null);
+          setDragonflyComparisons([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOdonata, scientificName, primaryTitle]);
+
+  async function handleOpenSimilarDragonfly(zhOrSci: string) {
+    if (!onSelectOfficialSpecies) return;
+    try {
+      const [all, guide] = await Promise.all([
+        loadAllOfficialAnimalia().catch(() => [] as OfficialChecklistSpecies[]),
+        dragonflyBundle
+          ? Promise.resolve(dragonflyBundle)
+          : loadDragonflyGuide().catch(() => null),
+      ]);
+      const targetProfile = guide
+        ? findDragonflyProfile(guide, zhOrSci, zhOrSci)
+        : null;
+      const officialHit = all.find(
+        (m) =>
+          (targetProfile?.afcdSpeciesId &&
+            m.id === targetProfile.afcdSpeciesId) ||
+          (targetProfile &&
+            m.scientificName.toLowerCase() ===
+              targetProfile.scientificName.toLowerCase()) ||
+          m.zhName === zhOrSci ||
+          m.scientificName.toLowerCase() === zhOrSci.toLowerCase()
+      );
+      if (officialHit) {
+        onSelectOfficialSpecies(officialHit);
+      } else if (targetProfile) {
+        onSelectOfficialSpecies(
+          buildOfficialRecordForDragonflyProfile(targetProfile)
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   const maxHistCount = histogram
     ? Math.max(1, ...Object.values(histogram))
@@ -839,6 +922,193 @@ export function SpeciesDetailModal({
               <div className="mt-3 border-t border-[var(--border-subtle)] pt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
                 <p>{species.ecologyNotes}</p>
               </div>
+            </section>
+          )}
+
+          {/* HK Dragonfly (hkdragonfly.com) Detailed Field Profile & VS Comparisons */}
+          {dragonflyProfile && (
+            <section
+              aria-label="香港蜻蜓圖鑑檔案"
+              className="rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] p-4 shadow-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                  <Bug className="h-4 w-4 text-amber-500" />
+                  香港蜻蜓圖鑑檔案（hkdragonfly.com）
+                </h3>
+                <a
+                  href={dragonflyProfile.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                >
+                  原頁查閱（含實拍圖集） <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+                {dragonflyProfile.bodyLength && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <span className="text-[11px] text-[var(--text-muted)]">體長</span>
+                    <p className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                      {dragonflyProfile.bodyLength}
+                    </p>
+                  </div>
+                )}
+                {dragonflyProfile.flightSeason && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <span className="text-[11px] text-[var(--text-muted)]">香港飛行期</span>
+                    <p className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                      {dragonflyProfile.flightSeason}
+                    </p>
+                  </div>
+                )}
+                {dragonflyProfile.habitat && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <span className="text-[11px] text-[var(--text-muted)]">典型生境</span>
+                    <p className="mt-0.5 text-[var(--text-primary)]">
+                      {dragonflyProfile.habitat}
+                    </p>
+                  </div>
+                )}
+                {dragonflyProfile.hkDistribution && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <span className="text-[11px] text-[var(--text-muted)]">在香港的分佈</span>
+                    <p className="mt-0.5 text-[var(--text-primary)]">
+                      {dragonflyProfile.hkDistribution}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {dragonflyProfile.traitsGeneral.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    辨認特徵
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {dragonflyProfile.traitsGeneral.map((t, idx) => (
+                      <li key={idx}>{t}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(dragonflyProfile.traitsMale.length > 0 ||
+                dragonflyProfile.traitsFemale.length > 0) && (
+                <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {dragonflyProfile.traitsMale.length > 0 && (
+                    <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3">
+                      <p className="text-xs font-bold text-sky-700 dark:text-sky-300">
+                        辨認特徵（雄 ♂）
+                      </p>
+                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        {dragonflyProfile.traitsMale.map((t, idx) => (
+                          <li key={idx}>{t}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {dragonflyProfile.traitsFemale.length > 0 && (
+                    <div className="rounded-lg border border-rose-500/25 bg-rose-500/5 p-3">
+                      <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
+                        辨認特徵（雌 ♀）
+                      </p>
+                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        {dragonflyProfile.traitsFemale.map((t, idx) => (
+                          <li key={idx}>{t}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {dragonflyProfile.extraNotes.length > 0 && (
+                <div className="mt-3 rounded-lg bg-[var(--bg-elevated)] p-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {dragonflyProfile.extraNotes.join(' ')}
+                </div>
+              )}
+
+              {dragonflyProfile.similarSpeciesNames.length > 0 && (
+                <div className="mt-3">
+                  <p className="mb-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                    相似種（點擊切換查看詳情）：
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {dragonflyProfile.similarSpeciesNames.map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => handleOpenSimilarDragonfly(name)}
+                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {dragonflyComparisons.length > 0 && (
+                <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    相關相似種比較（vs）
+                  </p>
+                  {dragonflyComparisons.map((cmp) => (
+                    <div
+                      key={cmp.id}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {cmp.title}
+                        </span>
+                        <a
+                          href={cmp.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-0.5 text-[11px] text-[var(--accent-primary)] hover:underline"
+                        >
+                          比較原頁 <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {cmp.entries.map((entry, idx) => (
+                          <div
+                            key={idx}
+                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleOpenSimilarDragonfly(
+                                  entry.scientificName || entry.zhName
+                                )
+                              }
+                              className="font-bold text-[var(--accent-primary)] hover:underline"
+                            >
+                              {entry.zhName}
+                            </button>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-[var(--text-secondary)]">
+                              {entry.traits.map((tr, ti) => (
+                                <li key={ti}>{tr}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="mt-3 border-t border-[var(--border-subtle)] pt-2 text-[10px] text-[var(--text-muted)]">
+                資料來源：香港蜻蜓（hkdragonfly.com）·{' '}
+                {dragonflyBundle?.copyright ||
+                  '© 2019 by Ernest Chiu, Tom Li & Nelson Wan'}
+                （相片均即時載自 iNaturalist CC 授權實拍，未複製原站影像）
+              </p>
             </section>
           )}
 

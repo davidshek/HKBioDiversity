@@ -24,12 +24,15 @@ import {
   type SpeciesFilterCriteria,
 } from '../../data/searchAndFilter';
 import {
+  findDragonflyProfile,
   loadChordataChecklist,
+  loadDragonflyGuide,
   loadInsectsChecklist,
   loadTaxonomyIndex,
 } from '../../services/officialChecklist';
 import type {
   ActivityPeriod,
+  DragonflyGuideBundle,
   EcoSpot,
   HabitatType,
   IUCNStatus,
@@ -94,6 +97,9 @@ export function SpeciesGuideView({
   const [officialQuery, setOfficialQuery] = useState('');
   const [onlyWithZh, setOnlyWithZh] = useState(false);
   const [onlyCuratedLinked, setOnlyCuratedLinked] = useState(false);
+  const [onlyWithDragonflyGuide, setOnlyWithDragonflyGuide] = useState(false);
+  const [dragonflyGuide, setDragonflyGuide] =
+    useState<DragonflyGuideBundle | null>(null);
   const [page, setPage] = useState(1);
 
   // Apply incoming taxonomic jump from SpeciesDetailModal taxonomic tree
@@ -126,12 +132,14 @@ export function SpeciesGuideView({
       loadTaxonomyIndex(),
       loadChordataChecklist(),
       loadInsectsChecklist(),
+      loadDragonflyGuide().catch(() => null),
     ])
-      .then(([idx, chordates, insects]) => {
+      .then(([idx, chordates, insects, dfGuide]) => {
         if (cancelled) return;
         setTaxIndex(idx);
         setChordataList(chordates);
         setInsectsList(insects);
+        setDragonflyGuide(dfGuide);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -232,6 +240,12 @@ export function SpeciesGuideView({
       if (selectedGenus !== 'all' && item.genus !== selectedGenus) return false;
       if (onlyWithZh && !item.zhName) return false;
       if (onlyCuratedLinked && !item.curatedSpeciesId) return false;
+      if (onlyWithDragonflyGuide) {
+        if (item.order !== 'Odonata' || !dragonflyGuide) return false;
+        if (!findDragonflyProfile(dragonflyGuide, item.scientificName, item.zhName)) {
+          return false;
+        }
+      }
 
       if (q) {
         const hay = `${item.scientificName} ${item.zhName} ${item.enName} ${item.order} ${item.orderZh} ${item.suborder || ''} ${item.suborderZh || ''} ${item.superfamily || ''} ${item.superfamilyZh || ''} ${item.family} ${item.familyZh} ${item.subfamily || ''} ${item.subfamilyZh || ''} ${item.genus} ${item.genusZh} ${item.authority || ''}`.toLowerCase();
@@ -248,6 +262,8 @@ export function SpeciesGuideView({
     selectedGenus,
     onlyWithZh,
     onlyCuratedLinked,
+    onlyWithDragonflyGuide,
+    dragonflyGuide,
     officialQuery,
   ]);
 
@@ -262,6 +278,7 @@ export function SpeciesGuideView({
     selectedGenus,
     onlyWithZh,
     onlyCuratedLinked,
+    onlyWithDragonflyGuide,
     officialQuery,
   ]);
 
@@ -300,6 +317,7 @@ export function SpeciesGuideView({
     setOfficialQuery('');
     setOnlyWithZh(false);
     setOnlyCuratedLinked(false);
+    setOnlyWithDragonflyGuide(false);
     setPage(1);
   }
 
@@ -569,6 +587,17 @@ export function SpeciesGuideView({
                 />
                 僅顯示含「深度導賞檔案」物種
               </label>
+              {dragonflyGuide && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
+                  <input
+                    type="checkbox"
+                    checked={onlyWithDragonflyGuide}
+                    onChange={(e) => setOnlyWithDragonflyGuide(e.target.checked)}
+                    className="rounded accent-amber-600"
+                  />
+                  僅顯示含《香港蜻蜓》圖鑑詳情 ({dragonflyGuide.speciesCount})
+                </label>
+              )}
             </div>
           </section>
 
@@ -589,6 +618,14 @@ export function SpeciesGuideView({
                   const curated = item.curatedSpeciesId
                     ? curatedById.get(item.curatedSpeciesId)
                     : undefined;
+                  const dfProfile =
+                    item.order === 'Odonata' && dragonflyGuide
+                      ? findDragonflyProfile(
+                          dragonflyGuide,
+                          item.scientificName,
+                          item.zhName
+                        )
+                      : null;
                   return (
                     <button
                       key={item.id}
@@ -613,6 +650,11 @@ export function SpeciesGuideView({
                           {curated && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
                               <Sparkles className="h-2.5 w-2.5" /> 深度導賞
+                            </span>
+                          )}
+                          {dfProfile && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              蜻蜓圖鑑{dfProfile.bodyLength ? ` · ${dfProfile.bodyLength}` : ''}
                             </span>
                           )}
                           {item.pdfPage && (

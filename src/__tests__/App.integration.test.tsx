@@ -175,6 +175,12 @@ const MOCK_TAXONOMY_INDEX = {
               count: 2500,
               families: [{ name: 'Papilionidae', zh: '鳳蝶科', count: 22 }],
             },
+            {
+              name: 'Odonata',
+              zh: '蜻蛉目',
+              count: 149,
+              families: [{ name: 'Libellulidae', zh: '蜻科', count: 50 }],
+            },
           ],
         },
       ],
@@ -266,6 +272,30 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
             'Papilionoidea',
             '鳳蝶總科',
           ],
+          [
+            'in-3',
+            'Odonata examplei',
+            'Author, 1950',
+            'Insecta',
+            '昆蟲綱',
+            'Odonata',
+            '蜻蛉目',
+            'Libellulidae',
+            '蜻科',
+            '',
+            '示例紅蜻',
+            'Sample Skimmer',
+            200,
+            [],
+            'AFCD',
+            '',
+            'Odonata',
+            '示例蜻屬',
+            'Anisoptera',
+            '差翅亞目',
+            'Libelluloidea',
+            '蜻總科',
+          ],
         ],
         key,
         salt,
@@ -310,6 +340,61 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
         salt,
         5000
       ),
+      'vault-dragonflies.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-26T10:00:00.000Z',
+          sourceTitle: '香港蜻蜓（HK Dragonfly）',
+          sourceSiteUrl: 'https://www.hkdragonfly.com/',
+          copyright: '© 2019 by Ernest Chiu, Tom Li & Nelson Wan (hkdragonfly.com)',
+          speciesCount: 1,
+          afcdMatchedCount: 1,
+          comparisonsCount: 1,
+          species: [
+            {
+              id: 'hkdf-demo-1',
+              zhName: '示例紅蜻',
+              scientificName: 'Odonata examplei',
+              afcdSpeciesId: 'in-3',
+              family: 'Libellulidae',
+              familyZh: '蜻科',
+              genus: 'Odonata',
+              genusZh: '示例蜻屬',
+              habitat: '沼澤、池塘',
+              bodyLength: '35-40 mm',
+              hkDistribution: '全港廣泛分佈',
+              flightSeason: '三至十一月',
+              similarSpeciesNames: [],
+              traitsGeneral: [],
+              traitsMale: ['合胸和腹部紅色'],
+              traitsFemale: ['合胸和腹部黃褐色'],
+              extraNotes: [],
+              sourceUrl: 'https://www.hkdragonfly.com/demo-1',
+            },
+          ],
+          comparisons: [
+            {
+              id: 'hkdf-vs-demo',
+              title: '示例紅蜻 vs 示例黃蜻',
+              sourceUrl: 'https://www.hkdragonfly.com/demo-vs',
+              entries: [
+                {
+                  zhName: '示例紅蜻',
+                  scientificName: 'Odonata examplei',
+                  afcdSpeciesId: 'in-3',
+                  traits: ['翅基部具紅斑'],
+                },
+                {
+                  zhName: '示例黃蜻',
+                  traits: ['翅全透明無斑'],
+                },
+              ],
+            },
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -346,9 +431,9 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
     );
   });
 
-  it('starts in Simple Mode (v2.4.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.5.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.4.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.5.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -440,8 +525,22 @@ describe('HK BioAtlas v2.4.0 Stealth Mode, Encrypted Vault, Custom Spots & Take 
     fireEvent.click(screen.getByRole('button', { name: /查看 示例鳳蝶 物種詳情/ }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
 
-    // Close modal & lock via header lock button -> returns immediately to Simple Mode
+    // Close modal & verify HK Dragonfly VS section in Compare View
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '相似種對比' }));
+    await waitFor(() => {
+      expect(screen.getByText('示例紅蜻 vs 示例黃蜻')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '示例紅蜻' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('香港蜻蜓圖鑑檔案')).toBeInTheDocument();
+      expect(screen.getByText('35-40 mm')).toBeInTheDocument();
+      expect(screen.getByText('合胸和腹部紅色')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+
+    // Lock via header lock button -> returns immediately to Simple Mode
     fireEvent.click(screen.getByRole('button', { name: '鎖定並返回簡約模式' }));
 
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();

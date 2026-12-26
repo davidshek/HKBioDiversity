@@ -33,6 +33,7 @@ const VAULT_FILES = [
   { src: 'insect-hosts-plant.json', out: 'vault-hosts-plant.enc.json' },
   { src: 'insect-hosts-other.json', out: 'vault-hosts-other.enc.json' },
   { src: 'insect-references.json', out: 'vault-references.enc.json' },
+  { src: 'dragonflies-guide.json', out: 'vault-dragonflies.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [
@@ -42,6 +43,7 @@ const PLAINTEXT_TO_REMOVE = [
   'insect-hosts-plant.json',
   'insect-hosts-other.json',
   'insect-references.json',
+  'dragonflies-guide.json',
 ];
 
 function toBase64(bytes) {

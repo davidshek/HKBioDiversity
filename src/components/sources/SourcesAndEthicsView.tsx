@@ -68,7 +68,7 @@ export function SourcesAndEthicsView() {
                 官方原版 PDF <ExternalLink className="h-3 w-3" />
               </a>
               <span className="text-[11px] text-[var(--text-muted)]">
-                （完整保留三名亞種；所有昆蟲、各動物分類層級及 Part II 寄主植物「目／科／屬／種」中文名均按 漁護署 CSV → iNaturalist zh-HK/zh-TW → 中文維基 zh-hk → iNaturalist zh-CN 轉繁 嚴格查核補齊並標註出處）
+                （完整保留三名亞種；所有昆蟲、各動物分類層級及 Part II 寄主植物「目／科／屬／種」中文名均按 漁護署 CSV → iNaturalist zh-HK/zh-TW → 中文維基 zh-hk → iNaturalist zh-CN 轉繁 嚴格查核補齊並標註出處；香港蜻蛉目詳細辨識特徵與 vs 相似種對比另致謝參考 <a href="https://www.hkdragonfly.com/" target="_blank" rel="noreferrer" className="text-[var(--accent-primary)] hover:underline">香港蜻蜓 hkdragonfly.com</a> © Ernest Chiu, Tom Li &amp; Nelson Wan，未複製原站相片）
               </span>
             </div>
           </div>
