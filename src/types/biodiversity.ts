@@ -583,3 +583,21 @@ export interface LiteratureJumpRequest {
   speciesLabel?: string;
   openSupplement?: boolean;
 }
+
+export interface AnimalSoundRecording {
+  id: string;
+  source: 'xeno-canto' | 'inaturalist';
+  audioUrl: string;
+  sonogramUrl?: string;
+  pageUrl: string;
+  recordist: string;
+  license: string;
+  location: string;
+  country?: string;
+  isHongKong: boolean;
+  date: string;
+  callType?: string;
+  quality?: string;
+  length?: string;
+  remarks?: string;
+}

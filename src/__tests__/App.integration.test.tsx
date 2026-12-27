@@ -190,7 +190,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.8.0 Literature Archive (Issues 1-28), Bidirectional Species Links & Multi-Kingdom Integration', () => {
+describe('HK BioAtlas v2.9.0 Dual-Source Animal Sounds (Xeno-canto v3 + iNat), Literature Archive & Multi-Kingdom Integration', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -670,6 +670,55 @@ describe('HK BioAtlas v2.8.0 Literature Archive (Issues 1-28), Bidirectional Spe
             json: async () => ({ results: { month_of_year: { '01': 10 } } }),
           };
         }
+        if (u.includes('api.inaturalist.org/v1/observations') && u.includes('sounds=true')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 1,
+              results: [
+                {
+                  id: 8801,
+                  observed_on: '2026-02-15',
+                  place_guess: 'Mai Po, Hong Kong',
+                  uri: 'https://www.inaturalist.org/observations/8801',
+                  sounds: [
+                    {
+                      id: 7701,
+                      file_url: 'https://static.inaturalist.org/sounds/7701.mp3',
+                      attribution: '(c) Test HK Audio',
+                      license_code: 'cc-by',
+                      hidden: false,
+                    },
+                  ],
+                },
+              ],
+            }),
+          };
+        }
+        if (u.includes('xeno-canto.org/api/3/recordings')) {
+          return {
+            ok: true,
+            json: async () => ({
+              numRecordings: '1',
+              recordings: [
+                {
+                  id: '9911',
+                  cnt: 'Hong Kong',
+                  loc: 'Mai Po',
+                  rec: 'XC HK Recordist',
+                  type: 'call',
+                  q: 'A',
+                  length: '0:18',
+                  date: '2026-01-20',
+                  file: 'https://xeno-canto.org/9911/download',
+                  url: '//xeno-canto.org/9911',
+                  lic: '//creativecommons.org/licenses/by/4.0/',
+                  sono: { med: '//xeno-canto.org/sounds/uploaded/9911-med.png' },
+                },
+              ],
+            }),
+          };
+        }
         if (u.includes('api.inaturalist.org/v1/observations')) {
           return { ok: true, json: async () => ({ total_results: 5, results: [] }) };
         }
@@ -681,9 +730,9 @@ describe('HK BioAtlas v2.8.0 Literature Archive (Issues 1-28), Bidirectional Spe
     );
   });
 
-  it('starts in Simple Mode (v2.8.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.9.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.8.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.9.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -777,8 +826,9 @@ describe('HK BioAtlas v2.8.0 Literature Archive (Issues 1-28), Bidirectional Spe
       expect(within(dialog).getByText('4月、5月、6月')).toBeInTheDocument();
       expect(within(dialog).getByText('示例原生受保護植物描述。')).toBeInTheDocument();
       expect(within(dialog).getByText(/植物界 Plantae 專屬拍攝清單/)).toBeInTheDocument();
-      // Literature bidirectional ID excerpt is present
+      // Literature bidirectional ID excerpt is present; Plantae is non-vocal so NO sound player renders
       expect(within(dialog).getByLabelText('香港物種探索文獻與辨識摘錄')).toBeInTheDocument();
+      expect(within(dialog).queryByLabelText(/動物叫聲與聲譜/)).not.toBeInTheDocument();
       expect(within(dialog).getByText('辨識特徵')).toBeInTheDocument();
       expect(
         within(dialog).getByRole('button', { name: /前往文獻閱讀全文（P\.2）/ })
@@ -801,12 +851,39 @@ describe('HK BioAtlas v2.8.0 Literature Archive (Issues 1-28), Bidirectional Spe
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Return to Species Guide -> Animalia kingdom before taxonomy filter tests
+    // Return to Species Guide -> Animalia kingdom -> verify vocal bird loads iNat audio + Xeno-canto key setup!
     fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /動物界/ })).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: /動物界/ }));
+    const birdCard = await screen.findByText('示例琵鷺');
+    fireEvent.click(birdCard);
+    await waitFor(
+      () => {
+        const dialog = screen.getByRole('dialog');
+        const audioSection = within(dialog).getByLabelText('示例琵鷺 動物叫聲與聲譜');
+        expect(audioSection).toBeInTheDocument();
+        expect(within(audioSection).getByText(/野外觀察倫理守則/)).toBeInTheDocument();
+        expect(within(audioSection).getByText(/Test HK Audio/)).toBeInTheDocument();
+      },
+      { timeout: 3500 }
+    );
+    // Set personal localStorage Xeno-canto API key -> loads XC recording & sonogram!
+    fireEvent.click(screen.getByRole('button', { name: '設定 XC 免費 Key' }));
+    fireEvent.change(screen.getByLabelText('Xeno-canto API v3 Key'), {
+      target: { value: 'demo-local-xc-key' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '儲存並載入' }));
+    await waitFor(
+      () => {
+        const dialog = screen.getByRole('dialog');
+        expect(within(dialog).getByText(/XC HK Recordist/)).toBeInTheDocument();
+        expect(within(dialog).getByAltText(/聲譜圖 Sonogram/)).toBeInTheDocument();
+      },
+      { timeout: 3500 }
+    );
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
     // 3) Expand collapsible Advanced Filters -> test Suborder, Subfamily & Genus cascading filters
     fireEvent.click(screen.getByRole('button', { name: /進階篩選/ }));

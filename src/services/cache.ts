@@ -49,6 +49,10 @@ export function setCached<T>(
   }
 }
 
+export function clearApiCache(): void {
+  memoryCache.clear();
+}
+
 /**
  * Simple polite pacing queue per host to respect public API rate limits
  * (e.g., iNaturalist recommends <= 60 requests per minute).

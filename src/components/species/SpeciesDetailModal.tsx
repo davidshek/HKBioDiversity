@@ -86,6 +86,7 @@ import {
   TaxonBadge,
   VerifiedPhotoBox,
 } from '../common/Badges';
+import { SpeciesAudioSection } from '../common/SpeciesAudioSection';
 
 interface SpeciesDetailModalProps {
   species?: Species | null;
@@ -1471,6 +1472,20 @@ export function SpeciesDetailModal({
                 )}
             </section>
           )}
+
+          {/* Dual-Source Animal Vocalizations & Sonograms (Xeno-canto v3 + iNaturalist; vocal taxa only) */}
+          <SpeciesAudioSection
+            scientificName={scientificName}
+            zhName={primaryTitle}
+            inatTaxonId={effectiveINatId}
+            taxonomy={{
+              kingdom: activeOfficial?.kingdom,
+              className: activeOfficial?.className,
+              order: activeOfficial?.order,
+              family: activeOfficial?.family,
+              taxonGroup: species?.taxonGroup,
+            }}
+          />
 
           {/* Reference Photo + Curated Metadata (when curated or resolved via iNat) */}
           {(species || displayPhoto) && (

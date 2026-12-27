@@ -32,6 +32,8 @@ import {
   TaxonBadge,
   VerifiedPhotoBox,
 } from '../common/Badges';
+import { SpeciesAudioSection } from '../common/SpeciesAudioSection';
+import { isVocalSpeciesTaxon } from '../../services/soundRecordings';
 
 interface SpeciesCompareViewProps {
   speciesList: Species[];
@@ -506,6 +508,46 @@ export function SpeciesCompareView({
           </article>
         ))}
       </div>
+
+      {/* Side-by-side Vocalization Comparison (shown when either species is vocal) */}
+      {(isVocalSpeciesTaxon({ taxonGroup: left.taxonGroup }) ||
+        isVocalSpeciesTaxon({ taxonGroup: right.taxonGroup })) && (
+        <section
+          aria-label="並列叫聲對比試聽"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+        >
+          <div>
+            {isVocalSpeciesTaxon({ taxonGroup: left.taxonGroup }) ? (
+              <SpeciesAudioSection
+                scientificName={left.scientificName}
+                zhName={left.zhName}
+                inatTaxonId={left.inatTaxonId}
+                taxonomy={{ taxonGroup: left.taxonGroup }}
+                compact
+              />
+            ) : (
+              <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-center text-xs text-[var(--text-muted)]">
+                {left.zhName} 非發聲類群
+              </div>
+            )}
+          </div>
+          <div>
+            {isVocalSpeciesTaxon({ taxonGroup: right.taxonGroup }) ? (
+              <SpeciesAudioSection
+                scientificName={right.scientificName}
+                zhName={right.zhName}
+                inatTaxonId={right.inatTaxonId}
+                taxonomy={{ taxonGroup: right.taxonGroup }}
+                compact
+              />
+            ) : (
+              <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-center text-xs text-[var(--text-muted)]">
+                {right.zhName} 非發聲類群
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Curated Diagnostic Contrast Table (when available) */}
       {curatedComparison && (
