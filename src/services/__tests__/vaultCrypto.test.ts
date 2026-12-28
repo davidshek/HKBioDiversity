@@ -100,7 +100,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
     expect(decryptedV2).toEqual({ ver: '2.5.1', extra: 11 });
   });
 
-  it('verifies all 12 public/data/vault-*.enc.json files are valid encrypted envelopes sharing one salt with zero plaintext shards', () => {
+  it('verifies all 13 public/data/vault-*.enc.json files are valid encrypted envelopes sharing one salt with zero plaintext shards', () => {
     const expectedVaults = [
       'vault-curated.enc.json',
       'vault-taxonomy-index.enc.json',
@@ -114,6 +114,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       'vault-hkbih-profiles.enc.json',
       'vault-literature-index.enc.json',
       'vault-literature-full.enc.json',
+      'vault-ebird.enc.json',
     ];
 
     const filesInPublicData = fs.readdirSync(PUBLIC_DATA);
@@ -141,6 +142,7 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       expect(raw).not.toContain('Troides');
       expect(raw).not.toContain('Paramesotriton');
       expect(raw).not.toContain('Acanthus ilicifolius');
+      expect(raw).not.toContain('Mai Po Nature Reserve');
     }
     expect(observedSalts.size).toBe(1);
   });

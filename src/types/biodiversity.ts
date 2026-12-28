@@ -274,9 +274,10 @@ export interface OfficialChecklistSpecies {
   checklistZh?: string;
   pdfPage?: number;
   synonyms?: string[];
-  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed' | 'hkbih';
+  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed' | 'hkbih' | 'ebird';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
+  ebirdSpeciesCode?: string;
   hkbihSpeciesId?: number;
   hkbihGroupId?: number;
   hkbihGroupZh?: string;
@@ -600,4 +601,88 @@ export interface AnimalSoundRecording {
   quality?: string;
   length?: string;
   remarks?: string;
+}
+
+export interface EBirdTaxonMeta {
+  c: string;
+  zh?: string;
+  en?: string;
+  o?: string;
+  f?: string;
+  to: number;
+  hk: 0 | 1;
+  mf?: number[];
+}
+
+export interface EBirdHotspotRecord {
+  locId: string;
+  locName: string;
+  lat: number;
+  lng: number;
+  latestObsDt: string;
+  numSpeciesAllTime: number;
+  numChecklistsAllTime: number;
+}
+
+export interface EBirdSightingRecord {
+  speciesCode: string;
+  sciName: string;
+  comNameZh: string;
+  comNameEn: string;
+  locId: string;
+  locName: string;
+  obsDt: string;
+  howMany: number | null;
+  lat: number | null;
+  lng: number | null;
+  subId: string;
+  isNotable: boolean;
+  obsValid: boolean;
+  obsReviewed: boolean;
+  locationPrivate: boolean;
+  userDisplayName?: string;
+}
+
+export type EBirdAddedBirdTuple = [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number,
+];
+
+export interface EBirdHKBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  apiDocsUrl: string;
+  recentWindowDays: number;
+  stats: {
+    hkSpplistCount: number;
+    matchedExistingBirds: number;
+    addedBirdsCount: number;
+    hotspotsCount: number;
+    recentSightingsCount: number;
+    notableSightingsCount: number;
+    notableSpeciesCount: number;
+    hasApiKeyData: boolean;
+  };
+  ebdMeta: {
+    filename: string;
+    totalCompleteChecklists: number;
+    speciesWithFreqCount: number;
+  } | null;
+  bySci: Record<string, EBirdTaxonMeta>;
+  addedBirds: EBirdAddedBirdTuple[];
+  hotspots: EBirdHotspotRecord[];
+  recentSightings: EBirdSightingRecord[];
+  notableSightings: EBirdSightingRecord[];
 }

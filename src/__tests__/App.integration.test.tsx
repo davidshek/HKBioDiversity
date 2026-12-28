@@ -190,7 +190,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.9.0 Dual-Source Animal Sounds (Xeno-canto v3 + iNat), Literature Archive & Multi-Kingdom Integration', () => {
+describe('HK BioAtlas v2.10.0 eBird HK Integration, Dual-Source Animal Sounds, Literature Archive & Multi-Kingdom Integration', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -645,6 +645,139 @@ describe('HK BioAtlas v2.9.0 Dual-Source Animal Sounds (Xeno-canto v3 + iNat), L
         salt,
         5000
       ),
+      'vault-ebird.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-28T03:00:00.000Z',
+          sourceTitle: 'eBird (Cornell Lab of Ornithology) — Hong Kong (Region: HK)',
+          sourceUrl: 'https://ebird.org/region/HK',
+          apiDocsUrl: 'https://documenter.getpostman.com/view/664302/S1ENwy59',
+          recentWindowDays: 14,
+          stats: {
+            hkSpplistCount: 2,
+            matchedExistingBirds: 1,
+            addedBirdsCount: 1,
+            hotspotsCount: 1,
+            recentSightingsCount: 2,
+            notableSightingsCount: 1,
+            notableSpeciesCount: 1,
+            hasApiKeyData: true,
+          },
+          ebdMeta: {
+            filename: 'ebd_HK_sample.txt',
+            totalCompleteChecklists: 1200,
+            speciesWithFreqCount: 1,
+          },
+          bySci: {
+            'avis spoonbillia': {
+              c: 'demospo1',
+              zh: '示例琵鷺',
+              en: 'Sample Spoonbill',
+              o: 'Pelecaniformes',
+              f: 'Exampleidae',
+              to: 7588,
+              hk: 1,
+              mf: [12, 10, 5, 0, 0, 0, 0, 0, 0, 2, 8, 15],
+            },
+            'vagranta rarei': {
+              c: 'demovag1',
+              zh: '示例迷鳥',
+              en: 'Sample Vagrant',
+              o: 'Anseriformes',
+              f: 'Anatidae',
+              to: 123,
+              hk: 1,
+            },
+          },
+          addedBirds: [
+            [
+              'ebird-demovag1',
+              'Vagranta rarei',
+              'Sample Vagrant',
+              '示例迷鳥',
+              'eBird (zh_HK)',
+              'Anseriformes',
+              '雁形目',
+              'Anatidae',
+              '鴨科',
+              'Vagranta',
+              '',
+              'demovag1',
+              123,
+            ],
+          ],
+          hotspots: [
+            {
+              locId: 'L999999',
+              locName: 'Mai Po eBird Hotspot 米埔觀鳥熱點',
+              lat: 22.49,
+              lng: 114.04,
+              latestObsDt: '2026-12-27 09:00',
+              numSpeciesAllTime: 455,
+              numChecklistsAllTime: 5000,
+            },
+          ],
+          recentSightings: [
+            {
+              speciesCode: 'demospo1',
+              sciName: 'Avis spoonbillia',
+              comNameZh: '示例琵鷺',
+              comNameEn: 'Sample Spoonbill',
+              locId: 'L999999',
+              locName: 'Mai Po eBird Hotspot 米埔觀鳥熱點',
+              obsDt: '2026-12-27 09:00',
+              howMany: 3,
+              lat: 22.49,
+              lng: 114.04,
+              subId: 'S999001',
+              isNotable: false,
+              obsValid: true,
+              obsReviewed: false,
+              locationPrivate: false,
+            },
+            {
+              speciesCode: 'demovag1',
+              sciName: 'Vagranta rarei',
+              comNameZh: '示例迷鳥',
+              comNameEn: 'Sample Vagrant',
+              locId: 'L999999',
+              locName: 'Mai Po eBird Hotspot 米埔觀鳥熱點',
+              obsDt: '2026-12-27 08:30',
+              howMany: 1,
+              lat: 22.49,
+              lng: 114.04,
+              subId: 'S999002',
+              isNotable: true,
+              obsValid: true,
+              obsReviewed: false,
+              locationPrivate: false,
+              userDisplayName: 'Test HK Birder',
+            },
+          ],
+          notableSightings: [
+            {
+              speciesCode: 'demovag1',
+              sciName: 'Vagranta rarei',
+              comNameZh: '示例迷鳥',
+              comNameEn: 'Sample Vagrant',
+              locId: 'L999999',
+              locName: 'Mai Po eBird Hotspot 米埔觀鳥熱點',
+              obsDt: '2026-12-27 08:30',
+              howMany: 1,
+              lat: 22.49,
+              lng: 114.04,
+              subId: 'S999002',
+              isNotable: true,
+              obsValid: true,
+              obsReviewed: false,
+              locationPrivate: false,
+              userDisplayName: 'Test HK Birder',
+            },
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -730,17 +863,18 @@ describe('HK BioAtlas v2.9.0 Dual-Source Animal Sounds (Xeno-canto v3 + iNat), L
     );
   });
 
-  it('starts in Simple Mode (v2.9.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.10.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.9.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.10.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
-    // Only Eco Map + Take Notes tabs exist when locked
+    // Only Eco Map + Take Notes tabs exist when locked; eBird Hotspots layer stays hidden
     expect(screen.getByRole('button', { name: '生態地圖' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '隨手筆記' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '寄主生態與文獻' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /切換 eBird 香港觀鳥熱點圖層/ })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/快速搜尋精選物種/)).not.toBeInTheDocument();
 
     // Open spot list & select Mai Po -> shows basic permit info, NO featured species & NO iNat overlay
@@ -851,11 +985,29 @@ describe('HK BioAtlas v2.9.0 Dual-Source Animal Sounds (Xeno-canto v3 + iNat), L
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Return to Species Guide -> Animalia kingdom -> verify vocal bird loads iNat audio + Xeno-canto key setup!
+    // Return to Species Guide -> expand 14-day eBird sightings drawer & open rare notable bird!
     fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /動物界/ })).toBeInTheDocument();
+      expect(screen.getByLabelText('香港近 14 日 eBird 鳥訊與罕鳥')).toBeInTheDocument();
     });
+    const ebirdDrawer = screen.getByLabelText('香港近 14 日 eBird 鳥訊與罕鳥');
+    fireEvent.click(within(ebirdDrawer).getByRole('button', { name: /香港近 14 日 eBird 鳥訊與罕鳥/ }));
+    const notableBirdBtn = await within(ebirdDrawer).findByRole('button', {
+      name: /示例迷鳥/,
+    });
+    fireEvent.click(notableBirdBtn);
+    await waitFor(() => {
+      const dialog = screen.getByRole('dialog');
+      const ebCard = within(dialog).getByLabelText('eBird 香港官方檔案與近 14 日鳥訊');
+      expect(ebCard).toBeInTheDocument();
+      expect(within(ebCard).getByText('code: demovag1')).toBeInTheDocument();
+      expect(within(ebCard).getByRole('link', { name: /eBird 香港專頁/ })).toBeInTheDocument();
+      expect(within(ebCard).getByRole('link', { name: /香港全年 Bar Chart/ })).toBeInTheDocument();
+      expect(within(ebCard).getByRole('link', { name: /Macaulay Library/ })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+
+    // Animalia kingdom -> verify vocal bird loads BOTH eBird HK profile (with EBD monthly freq) AND iNat + Xeno-canto audio!
     fireEvent.click(screen.getByRole('button', { name: /動物界/ }));
     const birdCard = await screen.findByText('示例琵鷺');
     fireEvent.click(birdCard);
@@ -866,6 +1018,9 @@ describe('HK BioAtlas v2.9.0 Dual-Source Animal Sounds (Xeno-canto v3 + iNat), L
         expect(audioSection).toBeInTheDocument();
         expect(within(audioSection).getByText(/野外觀察倫理守則/)).toBeInTheDocument();
         expect(within(audioSection).getByText(/Test HK Audio/)).toBeInTheDocument();
+        const ebCard = within(dialog).getByLabelText('eBird 香港官方檔案與近 14 日鳥訊');
+        expect(within(ebCard).getByText('code: demospo1')).toBeInTheDocument();
+        expect(within(ebCard).getByText(/eBird 香港 1–12 月清單出現頻率/)).toBeInTheDocument();
       },
       { timeout: 3500 }
     );
@@ -1001,10 +1156,20 @@ describe('HK BioAtlas v2.9.0 Dual-Source Animal Sounds (Xeno-canto v3 + iNat), L
     });
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Lock via header lock button -> returns immediately to Simple Mode
+    // Verify unlocked Map tab exposes toggleable eBird HK Hotspots layer button
+    fireEvent.click(screen.getByRole('button', { name: '生態地圖' }));
+    const ebirdHotspotsBtn = await screen.findByRole('button', {
+      name: '切換 eBird 香港觀鳥熱點圖層',
+    });
+    expect(ebirdHotspotsBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(ebirdHotspotsBtn);
+    expect(ebirdHotspotsBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Lock via header lock button -> returns immediately to Simple Mode and hides eBird Hotspots!
     fireEvent.click(screen.getByRole('button', { name: '鎖定並返回簡約模式' }));
 
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '切換 eBird 香港觀鳥熱點圖層' })).not.toBeInTheDocument();
     expect(localStorage.getItem('hk_bioatlas_vault_key_v1')).toBeNull();
   });
 });

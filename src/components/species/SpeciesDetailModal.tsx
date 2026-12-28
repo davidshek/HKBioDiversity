@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
+  BarChart3,
+  Bird,
   BookOpen,
   Bug,
   Calendar,
@@ -42,12 +44,15 @@ import {
   buildOfficialRecordForDragonflyProfile,
   findDragonflyComparisonsForSpecies,
   findDragonflyProfile,
+  findEBirdSightingsForSpecies,
+  findEBirdTaxonForSpecies,
   findHkbihProfile,
   findLiteratureEntryForSpecies,
   findOfficialSpeciesForCurated,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
   loadDragonflyGuide,
+  loadEBirdHKBundle,
   loadHkbihProfiles,
   loadLiteratureIndex,
 } from '../../services/officialChecklist';
@@ -61,6 +66,9 @@ import type {
   DragonflyGuideBundle,
   DragonflyGuideProfile,
   DragonflyVsComparison,
+  EBirdHKBundle,
+  EBirdSightingRecord,
+  EBirdTaxonMeta,
   EcoSpot,
   EcologyJumpRequest,
   GbifHKStats,
@@ -200,6 +208,13 @@ export function SpeciesDetailModal({
   const [literatureEntry, setLiteratureEntry] =
     useState<SpeciesLiteratureEntry | null>(null);
 
+  // eBird Hong Kong official taxonomy, 14-day sightings & optional EBD monthly freq (for Aves)
+  const [ebirdBundle, setEBirdBundle] = useState<EBirdHKBundle | null>(null);
+  const [ebirdTaxon, setEBirdTaxon] = useState<EBirdTaxonMeta | null>(null);
+  const [ebirdSightings, setEBirdSightings] = useState<EBirdSightingRecord[]>(
+    []
+  );
+
   const activeOfficial = officialSpecies ?? autoOfficial;
 
   const primaryTitle =
@@ -213,6 +228,10 @@ export function SpeciesDetailModal({
   const isInsect =
     species?.taxonGroup === 'insects' ||
     activeOfficial?.sourceKind === 'afcd_insects_2nd_ed';
+  const isBird =
+    species?.taxonGroup === 'birds' ||
+    activeOfficial?.className === 'Aves' ||
+    activeOfficial?.sourceKind === 'ebird';
 
   const linkedSpots = species
     ? spots.filter((s) => species.hotspotIds.includes(s.id))
@@ -531,6 +550,21 @@ export function SpeciesDetailModal({
       publisher: '漁農自然護理署 (data.gov.hk)',
       url: 'https://data.gov.hk/tc-data/dataset/hk-afcd-afcdlist-checklist-of-biodiversity',
     });
+  } else if (activeOfficial?.sourceKind === 'ebird') {
+    officialCitations.push({
+      title: `eBird 香港鳥類名錄與 Clements 分類系統（${activeOfficial.ebirdSpeciesCode || scientificName}）`,
+      publisher: 'Cornell Lab of Ornithology (eBird)',
+      url: activeOfficial.ebirdSpeciesCode
+        ? `https://ebird.org/species/${activeOfficial.ebirdSpeciesCode}/HK`
+        : 'https://ebird.org/region/HK',
+    });
+  }
+  if (ebirdTaxon && activeOfficial?.sourceKind !== 'ebird') {
+    officialCitations.push({
+      title: `eBird 香港官方鳥種檔案與 Bar Chart（${ebirdTaxon.c}）`,
+      publisher: 'Cornell Lab of Ornithology (eBird)',
+      url: `https://ebird.org/species/${ebirdTaxon.c}/HK`,
+    });
   }
   if (species) {
     officialCitations.push(...species.sources);
@@ -625,6 +659,39 @@ export function SpeciesDetailModal({
     };
   }, [scientificName]);
 
+  // Resolve eBird Hong Kong taxonomy & recent 14-day sightings for birds
+  useEffect(() => {
+    if (!isBird || !scientificName) {
+      setEBirdTaxon(null);
+      setEBirdSightings([]);
+      return;
+    }
+    let cancelled = false;
+    loadEBirdHKBundle()
+      .then((bundle) => {
+        if (cancelled) return;
+        setEBirdBundle(bundle);
+        const meta = findEBirdTaxonForSpecies(
+          bundle,
+          scientificName,
+          activeOfficial?.ebirdSpeciesCode
+        );
+        setEBirdTaxon(meta);
+        setEBirdSightings(
+          meta ? findEBirdSightingsForSpecies(bundle, meta.c) : []
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEBirdTaxon(null);
+          setEBirdSightings([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isBird, scientificName, activeOfficial?.ebirdSpeciesCode]);
+
   function handleCustomTagSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = customTagInput.trim();
@@ -660,7 +727,9 @@ export function SpeciesDetailModal({
                       : `AFCD 昆蟲名錄第二版 P.${activeOfficial.pdfPage}`
                     : activeOfficial.sourceKind === 'hkbih'
                       ? `HKBIH 官方資料庫 · ${activeOfficial.hkbihGroupZh || activeOfficial.kingdomZh || ''}`
-                      : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
+                      : activeOfficial.sourceKind === 'ebird'
+                        ? `eBird 香港鳥類名錄${activeOfficial.ebirdSpeciesCode ? ` · ${activeOfficial.ebirdSpeciesCode}` : ''}`
+                        : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
                 </span>
               )}
               {activeOfficial?.zhNameSource && (
@@ -1486,6 +1555,166 @@ export function SpeciesDetailModal({
               taxonGroup: species?.taxonGroup,
             }}
           />
+
+          {/* eBird Hong Kong Official Profile, 14-Day Sightings & Macaulay Library Links (Birds only) */}
+          {isBird && ebirdTaxon && (
+            <section
+              aria-label="eBird 香港官方檔案與近 14 日鳥訊"
+              className="rounded-xl border border-sky-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                    <Bird className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                    eBird 香港官方檔案與近 {ebirdBundle?.recentWindowDays ?? 14} 日鳥訊
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Cornell Lab of Ornithology · Clements 分類序 #{ebirdTaxon.to}
+                    {ebirdTaxon.zh ? ` · eBird 港名：${ebirdTaxon.zh}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full border border-sky-500/35 bg-sky-500/12 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                    code: {ebirdTaxon.c}
+                  </span>
+                  {ebirdTaxon.hk === 1 && (
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      香港 eBird 名錄物種
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Three Official eBird Direct Links */}
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={`https://ebird.org/species/${ebirdTaxon.c}/HK`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                >
+                  eBird 香港專頁 <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <a
+                  href={`https://ebird.org/barchart?r=HK&spp=${ebirdTaxon.c}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                >
+                  <BarChart3 className="h-3.5 w-3.5" /> 香港全年 Bar Chart{' '}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href={`https://media.ebird.org/catalog?taxonCode=${ebirdTaxon.c}&regionCode=HK`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-sky-500 hover:text-sky-700 dark:hover:text-sky-300"
+                >
+                  Macaulay Library 相片／錄音庫{' '}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+
+              {/* Recent 14-day HK Sightings for this species */}
+              {ebirdSightings.length > 0 ? (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                    香港近 {ebirdBundle?.recentWindowDays ?? 14} 日目擊紀錄（共{' '}
+                    {ebirdSightings.length} 筆）
+                  </p>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {ebirdSightings.slice(0, 8).map((s) => (
+                      <div
+                        key={`${s.subId}-${s.locId}-${s.obsDt}`}
+                        className="flex items-start justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {s.locName}
+                            </span>
+                            {s.isNotable && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                                罕鳥 Notable
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 font-mono-sci text-[10px] text-[var(--text-muted)]">
+                            {s.obsDt}
+                            {s.howMany != null ? ` · 數量 ${s.howMany}` : ''}
+                            {s.userDisplayName ? ` · ${s.userDisplayName}` : ''}
+                          </p>
+                        </div>
+                        {s.subId && (
+                          <a
+                            href={`https://ebird.org/checklist/${s.subId}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
+                          >
+                            清單 <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--text-muted)]">
+                  最近 {ebirdBundle?.recentWindowDays ?? 14} 日快照中暫未見此鳥種於香港嘅最新回報，可點擊上方「香港全年 Bar Chart」檢視歷年香港各月出現頻率。
+                </p>
+              )}
+
+              {/* Optional 12-Month Local EBD Frequency Chart */}
+              {ebirdTaxon.mf && ebirdTaxon.mf.length === 12 && (
+                <div className="border-t border-[var(--border-subtle)] pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      eBird 香港 1–12 月清單出現頻率（本地 EBD 統計）
+                    </span>
+                    {ebirdBundle?.ebdMeta && (
+                      <span className="text-[10px] text-[var(--text-muted)]">
+                        共 {ebirdBundle.ebdMeta.totalCompleteChecklists.toLocaleString()} 份完整清單
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 grid grid-cols-12 items-end gap-1">
+                    {ebirdTaxon.mf.map((freq, idx) => {
+                      const maxFreq = Math.max(1, ...(ebirdTaxon.mf || [1]));
+                      const hPct =
+                        freq > 0
+                          ? Math.max(12, Math.round((freq / maxFreq) * 100))
+                          : 4;
+                      return (
+                        <div
+                          key={idx}
+                          className="flex flex-col items-center gap-1"
+                          title={`${idx + 1}月：${freq}%`}
+                        >
+                          <div className="flex h-14 w-full items-end rounded-t bg-[var(--bg-muted)]/60 p-0.5">
+                            <div
+                              className={`w-full rounded-t ${
+                                freq > 0 ? 'bg-sky-500' : 'bg-[var(--border-strong)] opacity-40'
+                              }`}
+                              style={{ height: `${hPct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono-sci text-[9px] text-[var(--text-muted)]">
+                            {idx + 1}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <p className="border-t border-[var(--border-subtle)] pt-2 text-[10px] text-[var(--text-muted)]">
+                資料出處：eBird API 2.0 (Cornell Lab of Ornithology) · 香港快照更新於{' '}
+                {ebirdBundle?.generatedAt.slice(0, 10) || '近期'}
+              </p>
+            </section>
+          )}
 
           {/* Reference Photo + Curated Metadata (when curated or resolved via iNat) */}
           {(species || displayPhoto) && (

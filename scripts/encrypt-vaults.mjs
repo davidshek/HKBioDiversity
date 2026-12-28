@@ -38,6 +38,7 @@ const VAULT_FILES = [
   { src: 'hkbih-profiles.json', out: 'vault-hkbih-profiles.enc.json' },
   { src: 'literature-index.json', out: 'vault-literature-index.enc.json' },
   { src: 'literature-full.json', out: 'vault-literature-full.enc.json' },
+  { src: 'ebird-hk.json', out: 'vault-ebird.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [
@@ -139,6 +140,23 @@ async function resolveVaultSalt(rotateSalt) {
 
 async function main() {
   const rotateSalt = process.argv.includes('--rotate-salt');
+  let onlyFilter = '';
+  const onlyIdx = process.argv.indexOf('--only');
+  if (onlyIdx >= 0 && process.argv[onlyIdx + 1]) {
+    onlyFilter = process.argv[onlyIdx + 1].trim().toLowerCase();
+  }
+  const targetVaults = onlyFilter
+    ? VAULT_FILES.filter(
+        (item) =>
+          item.out.toLowerCase().includes(onlyFilter) ||
+          item.src.toLowerCase().includes(onlyFilter)
+      )
+    : VAULT_FILES;
+
+  if (targetVaults.length === 0) {
+    throw new Error(`No vault entries matched --only "${onlyFilter}".`);
+  }
+
   const passphrase = await resolvePassphrase(process.argv);
   await fs.mkdir(OUT_DIR, { recursive: true });
 
@@ -148,8 +166,12 @@ async function main() {
   const { saltBytes, saltB64 } = await resolveVaultSalt(rotateSalt);
   const key = await deriveKey(passphrase, saltBytes);
 
-  console.log('Encrypting biological vault shards (AES-256-GCM / PBKDF2-SHA256)...');
-  for (const item of VAULT_FILES) {
+  console.log(
+    onlyFilter
+      ? `Encrypting selected biological vault shard(s) matching "${onlyFilter}" (AES-256-GCM / PBKDF2-SHA256)...`
+      : 'Encrypting biological vault shards (AES-256-GCM / PBKDF2-SHA256)...'
+  );
+  for (const item of targetVaults) {
     const srcPath = path.join(SOURCE_DIR, item.src);
     const raw = await fs.readFile(srcPath, 'utf8');
     // Validate JSON before encrypting
@@ -163,18 +185,22 @@ async function main() {
     );
   }
 
-  // Remove plaintext JSON files from public/data/
-  for (const plain of PLAINTEXT_TO_REMOVE) {
-    const p = path.join(OUT_DIR, plain);
-    try {
-      await fs.unlink(p);
-      console.log(`   [CLEANED] Removed plaintext public/data/${plain}`);
-    } catch {
-      // already absent
+  if (!onlyFilter) {
+    // Remove plaintext JSON files from public/data/
+    for (const plain of PLAINTEXT_TO_REMOVE) {
+      const p = path.join(OUT_DIR, plain);
+      try {
+        await fs.unlink(p);
+        console.log(`   [CLEANED] Removed plaintext public/data/${plain}`);
+      } catch {
+        // already absent
+      }
     }
   }
 
-  console.log(`\nDONE! All ${VAULT_FILES.length} biological vaults encrypted cleanly.`);
+  console.log(
+    `\nDONE! Encrypted ${targetVaults.length} biological vault shard(s) cleanly.`
+  );
 }
 
 main().catch((err) => {

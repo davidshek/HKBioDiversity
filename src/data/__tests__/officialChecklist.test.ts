@@ -34,10 +34,13 @@ function findFilesRecursive(dir: string): string[] {
 }
 
 describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
-  it('guarantees zero CSV files inside public/ so CSVs are never published to GitHub Pages', () => {
+  it('guarantees zero CSV or PDF files inside public/ so local exports and raw PDFs are never published to GitHub Pages', () => {
     const publicFiles = findFilesRecursive(PUBLIC_DIR);
-    const csvFiles = publicFiles.filter((f) => f.toLowerCase().endsWith('.csv'));
-    expect(csvFiles).toEqual([]);
+    const csvOrPdfFiles = publicFiles.filter((f) => {
+      const lower = f.toLowerCase();
+      return lower.endsWith('.csv') || lower.endsWith('.pdf');
+    });
+    expect(csvOrPdfFiles).toEqual([]);
   });
 
   it('ships bespoke Dragonfly Compass Badge SVG, iOS apple-touch-icon, and PWA manifest in public/', () => {
@@ -92,6 +95,8 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       'afcd_insects_2nd_ed_part2_vertebrate_parasites.csv',
       'afcd_insects_2nd_ed_references.csv',
       'hkdragonfly_species_guide.csv',
+      'ebird_hk_hotspots.csv',
+      'ebird_hk_species_codes.csv',
     ];
 
     for (const file of expectedFiles) {
@@ -170,7 +175,7 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(fb.genus).toBe('Otherus');
   });
 
-  it('enforces path portability: zero hardcoded local /Users/ absolute paths in scripts/', () => {
+  it('enforces path portability and secret hygiene: zero hardcoded /Users/ paths or API tokens in scripts/', () => {
     const scriptsDir = path.join(PROJECT_ROOT, 'scripts');
     const files = fs.readdirSync(scriptsDir);
     for (const file of files) {
@@ -178,6 +183,10 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       expect(content, `scripts/${file} must not hardcode /Users/ path`).not.toMatch(
         /\/Users\/[a-zA-Z0-9_-]+\//
       );
+      expect(
+        content,
+        `scripts/${file} must not hardcode UUID API keys`
+      ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
   });
 });

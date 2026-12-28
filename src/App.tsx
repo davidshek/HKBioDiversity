@@ -518,7 +518,7 @@ export default function App() {
               </div>
               <p className="hidden truncate text-[11px] text-[var(--text-muted)] sm:block">
                 {isUnlocked
-                  ? '香港多界生態多樣性探索 · AFCD 官方名錄 ＋ HKBIH（逾 15,700 種）'
+                  ? '香港多界生態多樣性探索 · AFCD 官方名錄 ＋ HKBIH ＋ eBird（逾 15,800 種）'
                   : '香港郊野生態地圖與個人隨手筆記'}
               </p>
             </div>
@@ -693,6 +693,7 @@ export default function App() {
             selectedSpotId={selectedSpotId}
             onSelectSpot={setSelectedSpotId}
             onSelectSpecies={handleOpenCuratedSpecies}
+            onSelectOfficialSpecies={handleOpenOfficialSpecies}
             onQuickLogSpot={handleLogSpot}
             onQuickNoteSpot={handleQuickNoteForSpot}
             onSaveCustomSpot={handleSaveCustomSpot}
@@ -784,7 +785,7 @@ export default function App() {
                 <strong className="font-mono-sci text-[var(--text-secondary)]">
                   v{__APP_VERSION__}
                 </strong>{' '}
-                · 建置日期 {__BUILD_DATE__} · 漁護署官方名錄 ＋ HKBIH 全 15 大多界資料庫（15,712 種）· 即時整合 iNaturalist 與 GBIF
+                · 建置日期 {__BUILD_DATE__} · 漁護署官方名錄 ＋ HKBIH 全 15 大多界資料庫 ＋ eBird 香港鳥類（15,815 種）· 即時整合 iNaturalist 與 GBIF
               </>
             ) : (
               <>

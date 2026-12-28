@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bird,
   BookOpen,
   Camera,
   ChevronDown,
@@ -7,10 +8,12 @@ import {
   ChevronRight,
   ChevronUp,
   Download,
+  ExternalLink,
   Filter,
   GitCompare,
   Layers,
   Loader2,
+  MapPin,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -31,14 +34,18 @@ import {
   type SpeciesFilterCriteria,
 } from '../../data/searchAndFilter';
 import {
+  buildOfficialRecordForEBirdSighting,
   findDragonflyProfile,
   findHkbihProfile,
   loadChordataChecklist,
   loadDragonflyGuide,
+  loadEBirdHKBundle,
   loadHkbihAddedSpecies,
   loadHkbihProfiles,
   loadInsectsChecklist,
   loadTaxonomyIndex,
+  mapEBirdAddedBirds,
+  normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import {
   getAllTagStats,
@@ -53,6 +60,8 @@ import type {
   ActivityPeriod,
   BioKingdom,
   DragonflyGuideBundle,
+  EBirdHKBundle,
+  EBirdSightingRecord,
   EcoSpot,
   HabitatType,
   HkbihProfilesBundle,
@@ -123,6 +132,14 @@ export function SpeciesGuideView({
   const [hkbihAddedList, setHkbihAddedList] = useState<
     OfficialChecklistSpecies[]
   >([]);
+  const [ebirdAddedList, setEBirdAddedList] = useState<
+    OfficialChecklistSpecies[]
+  >([]);
+  const [ebirdBundle, setEBirdBundle] = useState<EBirdHKBundle | null>(null);
+  const [showEBirdFeed, setShowEBirdFeed] = useState(false);
+  const [ebirdFeedTab, setEBirdFeedTab] = useState<'notable' | 'recent'>(
+    'notable'
+  );
   const [hkbihProfiles, setHkbihProfiles] =
     useState<HkbihProfilesBundle | null>(null);
   const [loadingOfficial, setLoadingOfficial] = useState(true);
@@ -195,14 +212,24 @@ export function SpeciesGuideView({
       loadInsectsChecklist(),
       loadHkbihAddedSpecies().catch(() => [] as OfficialChecklistSpecies[]),
       loadDragonflyGuide().catch(() => null),
+      loadEBirdHKBundle().catch(() => null),
     ])
-      .then(([idx, chordates, insects, hkbihAdded, dfGuide]) => {
+      .then(([idx, chordates, insects, hkbihAdded, dfGuide, ebBundle]) => {
         if (cancelled) return;
         setTaxIndex(idx);
         setChordataList(chordates);
         setInsectsList(insects);
         setHkbihAddedList(hkbihAdded);
         setDragonflyGuide(dfGuide);
+        setEBirdBundle(ebBundle);
+        setEBirdAddedList(ebBundle ? mapEBirdAddedBirds(ebBundle) : []);
+        if (
+          ebBundle &&
+          ebBundle.notableSightings.length === 0 &&
+          ebBundle.recentSightings.length > 0
+        ) {
+          setEBirdFeedTab('recent');
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -227,7 +254,7 @@ export function SpeciesGuideView({
     };
   }, []);
 
-  // Combined official multi-kingdom biodiversity list (AFCD Animalia + HKBIH multi-kingdom additions)
+  // Combined official multi-kingdom biodiversity list (AFCD Animalia + HKBIH + eBird HK diff additions)
   const allOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(
     () => [
       ...chordataList.map((c) => ({
@@ -241,9 +268,41 @@ export function SpeciesGuideView({
         kingdomZh: '動物界',
       })),
       ...hkbihAddedList,
+      ...ebirdAddedList,
     ],
-    [chordataList, insectsList, hkbihAddedList]
+    [chordataList, insectsList, hkbihAddedList, ebirdAddedList]
   );
+
+  const uniqueNotableSightings = useMemo<EBirdSightingRecord[]>(() => {
+    if (!ebirdBundle) return [];
+    const seen = new Set<string>();
+    const out: EBirdSightingRecord[] = [];
+    for (const s of ebirdBundle.notableSightings) {
+      const key = `${s.speciesCode}|${s.locId}|${s.obsDt.slice(0, 10)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(s);
+    }
+    return out;
+  }, [ebirdBundle]);
+
+  function handleOpenEBirdFeedSpecies(sighting: EBirdSightingRecord) {
+    const exact = sighting.sciName.trim().toLowerCase();
+    const bin = normalizeBinomialKey(sighting.sciName);
+    const hit = allOfficialSpecies.find(
+      (m) =>
+        m.ebirdSpeciesCode === sighting.speciesCode ||
+        m.scientificName.trim().toLowerCase() === exact ||
+        normalizeBinomialKey(m.scientificName) === bin
+    );
+    if (hit) {
+      onSelectOfficialSpecies(hit);
+      return;
+    }
+    onSelectOfficialSpecies(
+      buildOfficialRecordForEBirdSighting(sighting, ebirdBundle)
+    );
+  }
 
   const kingdomCounts = useMemo(() => {
     const counts: Record<'all' | BioKingdom, number> = {
@@ -767,7 +826,7 @@ export function SpeciesGuideView({
               香港官方物種名錄與圖鑑
             </h2>
             <p className="mt-0.5 hidden text-xs text-[var(--text-muted)] sm:block">
-              整合漁護署官方名錄、《香港昆蟲名錄 第二版》及香港生物多樣性資訊站（HKBIH）全 15 大多界物種資料庫
+              整合漁護署官方名錄、《香港昆蟲名錄 第二版》、HKBIH 全 15 大多界物種資料庫及 eBird 香港鳥類資料
             </p>
           </div>
 
@@ -812,6 +871,128 @@ export function SpeciesGuideView({
       {/* ==================== OFFICIAL TAXONOMIC BACKBONE MODE ==================== */}
       {mode === 'official' && (
         <div className="space-y-3">
+          {/* Collapsible Hong Kong 14-Day eBird Sightings & Notable Rare Birds Drawer */}
+          {ebirdBundle &&
+            (ebirdBundle.recentSightings.length > 0 ||
+              ebirdBundle.notableSightings.length > 0) && (
+              <section
+                aria-label="香港近 14 日 eBird 鳥訊與罕鳥"
+                className="rounded-xl border border-sky-500/30 bg-[var(--bg-surface)] shadow-xs overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowEBirdFeed((v) => !v)}
+                  aria-expanded={showEBirdFeed}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-sky-500/5 sm:px-4"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <Bird className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                    <span className="font-bold text-[var(--text-primary)]">
+                      香港近 {ebirdBundle.recentWindowDays} 日 eBird 鳥訊與罕鳥
+                    </span>
+                    <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                      近期 {ebirdBundle.recentSightings.length} 種
+                    </span>
+                    {ebirdBundle.stats.notableSpeciesCount > 0 && (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                        罕鳥 {ebirdBundle.stats.notableSpeciesCount} 種
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                    <span className="hidden font-mono-sci sm:inline">
+                      更新 {ebirdBundle.generatedAt.slice(0, 10)}
+                    </span>
+                    {showEBirdFeed ? (
+                      <ChevronUp className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    )}
+                  </div>
+                </button>
+
+                {showEBirdFeed && (
+                  <div className="border-t border-[var(--border-subtle)] px-3 py-3 space-y-2.5 sm:px-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setEBirdFeedTab('notable')}
+                          className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                            ebirdFeedTab === 'notable'
+                              ? 'bg-amber-600 text-white'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          罕鳥通報 Notable ({uniqueNotableSightings.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEBirdFeedTab('recent')}
+                          className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                            ebirdFeedTab === 'recent'
+                              ? 'bg-sky-600 text-white'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          全部近期目擊 Recent ({ebirdBundle.recentSightings.length})
+                        </button>
+                      </div>
+
+                      <a
+                        href={ebirdBundle.sourceUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline dark:text-sky-300"
+                      >
+                        eBird 香港主頁 <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+
+                    <div className="grid max-h-72 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                      {(ebirdFeedTab === 'notable'
+                        ? uniqueNotableSightings
+                        : ebirdBundle.recentSightings
+                      )
+                        .slice(0, 60)
+                        .map((s) => (
+                          <button
+                            key={`${ebirdFeedTab}-${s.speciesCode}-${s.subId}-${s.locId}`}
+                            type="button"
+                            onClick={() => handleOpenEBirdFeedSpecies(s)}
+                            className="flex items-start justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-left transition-colors hover:border-sky-500 hover:bg-sky-500/5"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="truncate text-xs font-bold text-[var(--text-primary)]">
+                                  {s.comNameZh || s.comNameEn || s.sciName}
+                                </span>
+                                {s.isNotable && (
+                                  <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                                    罕鳥
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate font-mono-sci text-[10px] italic text-[var(--text-muted)]">
+                                {s.sciName}
+                              </p>
+                              <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-[var(--text-secondary)]">
+                                <MapPin className="h-2.5 w-2.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                                <span className="truncate">{s.locName}</span>
+                              </p>
+                            </div>
+                            <div className="shrink-0 text-right font-mono-sci text-[10px] text-[var(--text-muted)]">
+                              <div>{s.obsDt.slice(5, 10)}</div>
+                              {s.howMany != null && <div>×{s.howMany}</div>}
+                            </div>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
           <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs sm:p-4">
             {/* Row 1: Search + Advanced Filter Toggle + Live Match & Photo Count */}
             <div className="flex flex-wrap items-center gap-2">
@@ -1396,6 +1577,11 @@ export function SpeciesGuideView({
                             <span className="inline-flex items-center gap-0.5 rounded bg-teal-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
                               HKBIH
                               {item.hkbihNative ? ` · ${item.hkbihNative}` : ''}
+                            </span>
+                          )}
+                          {item.sourceKind === 'ebird' && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                              eBird 香港
                             </span>
                           )}
                           {item.hkbihHasCap && (

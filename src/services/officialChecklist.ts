@@ -3,6 +3,9 @@ import type {
   DragonflyGuideBundle,
   DragonflyGuideProfile,
   DragonflyVsComparison,
+  EBirdHKBundle,
+  EBirdSightingRecord,
+  EBirdTaxonMeta,
   HkbihCompactProfile,
   HkbihProfilesBundle,
   HkbihSpeciesVaultPayload,
@@ -67,6 +70,7 @@ let hkbihAddedSpeciesPromise: Promise<OfficialChecklistSpecies[]> | null = null;
 let hkbihProfilesPromise: Promise<HkbihProfilesBundle> | null = null;
 let literatureIndexPromise: Promise<LiteratureIndexBundle> | null = null;
 let literatureFullPromise: Promise<LiteratureFullBundle> | null = null;
+let ebirdBundlePromise: Promise<EBirdHKBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -86,6 +90,7 @@ export function clearOfficialChecklistCache(): void {
   hkbihProfilesPromise = null;
   literatureIndexPromise = null;
   literatureFullPromise = null;
+  ebirdBundlePromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -637,8 +642,9 @@ export function loadAllOfficialBiodiversity(): Promise<
       loadChordataChecklist(),
       loadInsectsChecklist(),
       loadHkbihAddedSpecies().catch(() => [] as OfficialChecklistSpecies[]),
+      loadEBirdAddedSpecies().catch(() => [] as OfficialChecklistSpecies[]),
     ])
-      .then(([chordates, insects, hkbihAdded]) => [
+      .then(([chordates, insects, hkbihAdded, ebirdAdded]) => [
         ...chordates.map((c) => ({
           ...c,
           kingdom: 'Animalia' as BioKingdom,
@@ -650,6 +656,7 @@ export function loadAllOfficialBiodiversity(): Promise<
           kingdomZh: '動物界',
         })),
         ...hkbihAdded,
+        ...ebirdAdded,
       ])
       .catch((err) => {
         allBiodiversityPromise = null;
@@ -657,6 +664,120 @@ export function loadAllOfficialBiodiversity(): Promise<
       });
   }
   return allBiodiversityPromise;
+}
+
+export function loadEBirdHKBundle(): Promise<EBirdHKBundle> {
+  if (!ebirdBundlePromise) {
+    ebirdBundlePromise = fetchDecryptedVaultShard<EBirdHKBundle>(
+      'vault-ebird.enc.json'
+    ).catch((err) => {
+      ebirdBundlePromise = null;
+      throw err;
+    });
+  }
+  return ebirdBundlePromise;
+}
+
+export function mapEBirdAddedBirds(
+  bundle: EBirdHKBundle
+): OfficialChecklistSpecies[] {
+  return (bundle.addedBirds || []).map((t) => ({
+    id: t[0],
+    scientificName: t[1],
+    enName: t[2] || '',
+    zhName: t[3] || '',
+    zhNameSource: t[4] || undefined,
+    kingdom: 'Animalia' as BioKingdom,
+    kingdomZh: '動物界',
+    phylum: 'Chordata',
+    phylumZh: '脊索動物門',
+    className: 'Aves',
+    classZh: '鳥綱',
+    order: t[5] || '',
+    orderZh: t[6] || '',
+    family: t[7] || '',
+    familyZh: t[8] || '',
+    genus: t[9] || extractGenusName(t[1]),
+    genusZh: t[10] || '',
+    checklistEn: 'eBird Hong Kong Checklist',
+    checklistZh: 'eBird 香港鳥類名錄',
+    sourceKind: 'ebird' as const,
+    curatedSpeciesId: matchCuratedSpeciesId(t[1]),
+    ebirdSpeciesCode: t[11],
+  }));
+}
+
+export function loadEBirdAddedSpecies(): Promise<OfficialChecklistSpecies[]> {
+  return loadEBirdHKBundle().then(mapEBirdAddedBirds);
+}
+
+export function findEBirdTaxonForSpecies(
+  bundle: EBirdHKBundle,
+  scientificName: string,
+  ebirdSpeciesCode?: string
+): EBirdTaxonMeta | null {
+  const exact = scientificName.trim().toLowerCase();
+  if (bundle.bySci[exact]) return bundle.bySci[exact];
+  const bin = normalizeBinomialKey(scientificName);
+  if (bundle.bySci[bin]) return bundle.bySci[bin];
+  if (ebirdSpeciesCode) {
+    for (const meta of Object.values(bundle.bySci)) {
+      if (meta.c === ebirdSpeciesCode) return meta;
+    }
+  }
+  return null;
+}
+
+export function findEBirdSightingsForSpecies(
+  bundle: EBirdHKBundle,
+  speciesCode: string
+): EBirdSightingRecord[] {
+  if (!speciesCode) return [];
+  const seen = new Set<string>();
+  const combined: EBirdSightingRecord[] = [];
+  for (const s of [...(bundle.notableSightings || []), ...(bundle.recentSightings || [])]) {
+    if (s.speciesCode !== speciesCode) continue;
+    const key = `${s.subId || ''}|${s.locId || ''}|${s.obsDt || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push(s);
+  }
+  combined.sort((a, b) => b.obsDt.localeCompare(a.obsDt));
+  return combined;
+}
+
+export function buildOfficialRecordForEBirdSighting(
+  sighting: EBirdSightingRecord,
+  bundle?: EBirdHKBundle | null
+): OfficialChecklistSpecies {
+  const meta = bundle
+    ? findEBirdTaxonForSpecies(bundle, sighting.sciName, sighting.speciesCode)
+    : null;
+  const genus = extractGenusName(sighting.sciName);
+  return {
+    id: `ebird-${sighting.speciesCode}`,
+    scientificName: sighting.sciName,
+    enName: sighting.comNameEn || meta?.en || '',
+    zhName: sighting.comNameZh || meta?.zh || '',
+    zhNameSource: sighting.comNameZh ? 'eBird (zh_HK)' : undefined,
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Chordata',
+    phylumZh: '脊索動物門',
+    className: 'Aves',
+    classZh: '鳥綱',
+    order: meta?.o || '',
+    orderZh: '',
+    family: meta?.f || '',
+    familyZh: '',
+    genus,
+    genusZh: '',
+    checklistEn: 'eBird Hong Kong Sighting',
+    checklistZh: 'eBird 香港近期鳥訊',
+    sourceKind: 'ebird',
+    curatedSpeciesId: matchCuratedSpeciesId(sighting.sciName),
+    ebirdSpeciesCode: sighting.speciesCode,
+  };
 }
 
 export function loadLiteratureIndex(): Promise<LiteratureIndexBundle> {
