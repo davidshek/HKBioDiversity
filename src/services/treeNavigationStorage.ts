@@ -2,6 +2,8 @@ export const TREE_NAV_STORAGE_KEY = 'hk_bioatlas_tree_nav_v1';
 
 export type PersistedGalleryFilter =
   | 'all'
+  | 'official'
+  | 'inat'
   | 'matched_st'
   | 'with_photo'
   | 'no_photo';
@@ -32,6 +34,8 @@ const DEFAULT_TREE_NAV_STATE: TreeNavPersistedState = {
 
 const VALID_FILTERS = new Set<PersistedGalleryFilter>([
   'all',
+  'official',
+  'inat',
   'matched_st',
   'with_photo',
   'no_photo',

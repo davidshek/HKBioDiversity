@@ -704,6 +704,7 @@ export function mapEBirdAddedBirds(
     sourceKind: 'ebird' as const,
     curatedSpeciesId: matchCuratedSpeciesId(t[1]),
     ebirdSpeciesCode: t[11],
+    ebirdTaxonOrder: typeof t[12] === 'number' ? t[12] : undefined,
   }));
 }
 

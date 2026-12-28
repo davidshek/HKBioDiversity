@@ -3,9 +3,10 @@ import type {
   OfficialChecklistSpecies,
   TreeTaxonRank,
 } from '../types/biodiversity';
+import { normalizeBinomialKey } from './officialChecklist';
 
 export interface TreeTaxonNode {
-  /** Canonical stable key: `${rank}:${scientificName}` */
+  /** Canonical stable key: `${rank}:${scientificName}` (parent-disambiguated on homonym collision) */
   key: string;
   rank: TreeTaxonRank;
   scientificName: string;
@@ -16,6 +17,11 @@ export interface TreeTaxonNode {
   childrenKeys: string[];
   speciesCount: number;
   genusCount: number;
+  /** Phylogenetic / systematic sequence rank (lower = more basal / earlier in systematic order) */
+  phyloRankOrder: number;
+  /** Optional phylogenetic subclade label (e.g. Subfamily under Family, Suborder/Superfamily under Order) */
+  subcladeName?: string;
+  subcladeZh?: string;
   /** Populated only for rank === 'genus' */
   species: OfficialChecklistSpecies[];
 }
@@ -27,6 +33,13 @@ export interface TreeOfLifeIndex {
   totalGenera: number;
   totalNodes: number;
 }
+
+export interface BuildTreeOfLifeOptions {
+  /** Optional map of normalized scientific name (lowercase exact or binomial) -> Clements/eBird taxonOrder */
+  ebirdOrderBySci?: Record<string, number>;
+}
+
+export type TreeChildSortMode = 'phylo' | 'alpha' | 'count';
 
 export const TREE_RANK_META: Record<
   TreeTaxonRank,
@@ -47,11 +60,117 @@ const KINGDOM_ZH_FALLBACK: Record<BioKingdom, string> = {
   Fungi: '真菌界',
 };
 
+/**
+ * Phylogenetic kingdom ordering:
+ * Opisthokonta (Animalia, Fungi) -> Archaeplastida (Plantae, Algae)
+ */
 const KINGDOM_SORT_ORDER: Record<BioKingdom, number> = {
   Animalia: 0,
-  Plantae: 1,
-  Algae: 2,
-  Fungi: 3,
+  Fungi: 1,
+  Plantae: 2,
+  Algae: 3,
+};
+
+/**
+ * Authoritative basal-to-derived phylogenetic sequences for major HK clades:
+ * - Animalia phyla (Radiata -> Lophotrochozoa -> Ecdysozoa -> Deuterostomia)
+ * - Chordata & Arthropoda classes
+ * - Hexapoda / Insecta orders (Misof et al. 2014, Science 346:763–767)
+ * - Vertebrate non-avian orders (Amphibia, Reptilia, Mammalia)
+ * - Vascular Plant classes (Polypodiopsida -> Pinopsida -> Liliopsida -> Magnoliopsida)
+ */
+const PHYLUM_PHYLO_ORDER: Record<string, number> = {
+  Porifera: 5,
+  Cnidaria: 10,
+  Platyhelminthes: 15,
+  Sipuncula: 20,
+  Annelida: 25,
+  Mollusca: 30,
+  Arthropoda: 40,
+  Echinodermata: 50,
+  Chordata: 60,
+  'Marine Invertebrates': 90,
+  Tracheophyta: 10,
+  Basidiomycota: 10,
+  'Marine Algae': 10,
+};
+
+const CLASS_PHYLO_ORDER: Record<string, number> = {
+  // Chordata
+  Elasmobranchii: 10,
+  Chondrichthyes: 11,
+  Actinopterygii: 20,
+  Actinopteri: 21,
+  Amphibia: 30,
+  Reptilia: 40,
+  Aves: 50,
+  Mammalia: 60,
+  // Arthropoda (Chelicerata -> Crustacea -> Hexapoda)
+  Arachnida: 10,
+  Thecostraca: 20,
+  Malacostraca: 30,
+  Entognatha: 40,
+  Insecta: 50,
+  // Plantae (Tracheophyta)
+  Polypodiopsida: 10,
+  Pinopsida: 20,
+  Liliopsida: 30,
+  Magnoliopsida: 40,
+};
+
+const ORDER_PHYLO_ORDER: Record<string, number> = {
+  // Hexapoda / Insecta (Misof et al. 2014 phylogenomics)
+  Protura: 10,
+  Collembola: 11,
+  Diplura: 12,
+  Archaeognatha: 20,
+  Zygentoma: 21,
+  Ephemeroptera: 30,
+  Odonata: 31,
+  Plecoptera: 40,
+  Dermaptera: 41,
+  Zoraptera: 42,
+  Orthoptera: 43,
+  Phasmida: 44,
+  Embioptera: 45,
+  Mantodea: 46,
+  Blattodea: 47,
+  Blattaria: 48,
+  Isoptera: 49,
+  Psocoptera: 50,
+  Phthiraptera: 51,
+  Thysanoptera: 52,
+  Hemiptera: 53,
+  Hymenoptera: 60,
+  Strepsiptera: 61,
+  Coleoptera: 62,
+  Raphidioptera: 63,
+  Megaloptera: 64,
+  Neuroptera: 65,
+  Trichoptera: 66,
+  Lepidoptera: 67,
+  Mecoptera: 68,
+  Siphonaptera: 69,
+  Diptera: 70,
+  // Amphibia
+  Caudata: 10,
+  Anura: 20,
+  // Reptilia
+  Testudines: 10,
+  Crocodilia: 20,
+  Squamata: 30,
+  // Mammalia
+  Eulipotyphla: 10,
+  Soricomorpha: 11,
+  Chiroptera: 20,
+  Pholidota: 30,
+  Carnivora: 40,
+  Artiodactyla: 50,
+  Cetartiodactyla: 51,
+  Cetacea: 52,
+  Lagomorpha: 60,
+  Rodentia: 70,
+  Primates: 80,
 };
 
 function cleanRankName(raw: string | undefined, fallback: string): string {
@@ -59,7 +178,7 @@ function cleanRankName(raw: string | undefined, fallback: string): string {
   return trimmed || fallback;
 }
 
-function makeScopedKey(
+function makeBaseKey(
   rank: TreeTaxonRank,
   sciName: string,
   kingdom: BioKingdom
@@ -72,19 +191,93 @@ function makeScopedKey(
   return `${rank}:${sciName}`;
 }
 
+function resolveEBirdOrder(
+  sp: OfficialChecklistSpecies,
+  ebirdOrderBySci?: Record<string, number>
+): number | null {
+  if (typeof sp.ebirdTaxonOrder === 'number' && Number.isFinite(sp.ebirdTaxonOrder)) {
+    return sp.ebirdTaxonOrder;
+  }
+  if (!ebirdOrderBySci) return null;
+  const exact = sp.scientificName.trim().toLowerCase();
+  if (typeof ebirdOrderBySci[exact] === 'number') {
+    return ebirdOrderBySci[exact];
+  }
+  const bin = normalizeBinomialKey(sp.scientificName);
+  if (bin && typeof ebirdOrderBySci[bin] === 'number') {
+    return ebirdOrderBySci[bin];
+  }
+  return null;
+}
+
+export function sortTreeChildNodes(
+  nodes: TreeTaxonNode[],
+  mode: TreeChildSortMode
+): TreeTaxonNode[] {
+  const copy = [...nodes];
+  if (mode === 'alpha') {
+    return copy.sort((a, b) => a.scientificName.localeCompare(b.scientificName));
+  }
+  if (mode === 'count') {
+    return copy.sort((a, b) => {
+      if (b.speciesCount !== a.speciesCount) {
+        return b.speciesCount - a.speciesCount;
+      }
+      return a.scientificName.localeCompare(b.scientificName);
+    });
+  }
+  // Default: 'phylo' (Phylogenetic / Systematic sequence)
+  return copy.sort((a, b) => {
+    if (a.phyloRankOrder !== b.phyloRankOrder) {
+      return a.phyloRankOrder - b.phyloRankOrder;
+    }
+    return a.scientificName.localeCompare(b.scientificName);
+  });
+}
+
 /**
  * Builds an in-memory multi-kingdom Tree of Life across all official HK species
  * (Kingdom -> Phylum -> Class -> Order -> Family -> Genus -> Species).
- * Guarantees 100% completeness: every species and every genus is preserved even
- * when intermediate ranks are blank or when no reference photos exist.
+ *
+ * Guarantees:
+ * 1. 100% completeness with ZERO homonym/cross-family node drops: first-seen nodes
+ *    retain backward-compatible canonical keys (`rank:sciName`), while cross-family or
+ *    cross-kingdom homonyms under a different parent receive a parent-scoped key
+ *    (`${rank}:${sciName}@@${parentKey}`).
+ * 2. Phylogenetic / systematic default ordering across all ranks (Kingdom -> Genus),
+ *    preserving Clements/eBird taxonOrder for birds, Misof (2014) order phylogeny +
+ *    suborder/superfamily/subfamily grouping for insects, and systematic checklist
+ *    order for all other clades.
  */
 export function buildTreeOfLife(
-  speciesList: OfficialChecklistSpecies[]
+  speciesList: OfficialChecklistSpecies[],
+  options?: BuildTreeOfLifeOptions
 ): TreeOfLifeIndex {
+  const ebirdOrderBySci = options?.ebirdOrderBySci;
   const byKey: Record<string, TreeTaxonNode> = {};
   const childSets = new Map<string, Set<string>>();
   const genusSets = new Map<string, Set<string>>();
   const rootSet = new Set<string>();
+  const firstParentByBaseKey = new Map<string, string | null>();
+  const minSpeciesSeqByNode = new Map<string, number>();
+  const minSubcladeSeq = new Map<string, number>();
+
+  function resolveScopedNodeKey(
+    rank: TreeTaxonRank,
+    sciName: string,
+    kingdom: BioKingdom,
+    parentKey: string | null
+  ): string {
+    const baseKey = makeBaseKey(rank, sciName, kingdom);
+    if (!firstParentByBaseKey.has(baseKey)) {
+      firstParentByBaseKey.set(baseKey, parentKey);
+      return baseKey;
+    }
+    if (firstParentByBaseKey.get(baseKey) === parentKey) {
+      return baseKey;
+    }
+    return `${baseKey}@@${parentKey ?? 'root'}`;
+  }
 
   function ensureNode(params: {
     key: string;
@@ -94,11 +287,19 @@ export function buildTreeOfLife(
     kingdom: BioKingdom;
     parentKey: string | null;
     ancestorKeys: string[];
+    subcladeName?: string;
+    subcladeZh?: string;
   }): TreeTaxonNode {
     const existing = byKey[params.key];
     if (existing) {
       if (!existing.zhName && params.zhName) {
         existing.zhName = params.zhName;
+      }
+      if (!existing.subcladeName && params.subcladeName) {
+        existing.subcladeName = params.subcladeName;
+      }
+      if (!existing.subcladeZh && params.subcladeZh) {
+        existing.subcladeZh = params.subcladeZh;
       }
       return existing;
     }
@@ -113,6 +314,9 @@ export function buildTreeOfLife(
       childrenKeys: [],
       speciesCount: 0,
       genusCount: 0,
+      phyloRankOrder: Number.MAX_SAFE_INTEGER,
+      subcladeName: params.subcladeName || undefined,
+      subcladeZh: params.subcladeZh || undefined,
       species: [],
     };
     byKey[params.key] = created;
@@ -126,11 +330,13 @@ export function buildTreeOfLife(
     return created;
   }
 
-  for (const sp of speciesList) {
+  for (let idx = 0; idx < speciesList.length; idx++) {
+    const sp = speciesList[idx];
     const kingdom = (sp.kingdom || 'Animalia') as BioKingdom;
     const kingdomZh = sp.kingdomZh || KINGDOM_ZH_FALLBACK[kingdom] || kingdom;
     const phylum = cleanRankName(sp.phylum, `Unplaced Phylum (${kingdom})`);
-    const phylumZh = sp.phylumZh?.trim() || (phylum.startsWith('Unplaced') ? '未歸類門' : '');
+    const phylumZh =
+      sp.phylumZh?.trim() || (phylum.startsWith('Unplaced') ? '未歸類門' : '');
     const className = cleanRankName(
       sp.className,
       sp.hkbihGroupZh ? `Group ${sp.hkbihGroupZh}` : `Unplaced Class (${phylum})`
@@ -146,12 +352,19 @@ export function buildTreeOfLife(
     );
     const genusZh = sp.genusZh?.trim() || '';
 
-    const kKey = makeScopedKey('kingdom', kingdom, kingdom);
-    const pKey = makeScopedKey('phylum', phylum, kingdom);
-    const cKey = makeScopedKey('class', className, kingdom);
-    const oKey = makeScopedKey('order', order, kingdom);
-    const fKey = makeScopedKey('family', family, kingdom);
-    const gKey = makeScopedKey('genus', genus, kingdom);
+    const familySubcladeName =
+      sp.superfamily?.trim() || sp.suborder?.trim() || '';
+    const familySubcladeZh =
+      sp.superfamilyZh?.trim() || sp.suborderZh?.trim() || '';
+    const genusSubcladeName = sp.subfamily?.trim() || '';
+    const genusSubcladeZh = sp.subfamilyZh?.trim() || '';
+
+    const kKey = resolveScopedNodeKey('kingdom', kingdom, kingdom, null);
+    const pKey = resolveScopedNodeKey('phylum', phylum, kingdom, kKey);
+    const cKey = resolveScopedNodeKey('class', className, kingdom, pKey);
+    const oKey = resolveScopedNodeKey('order', order, kingdom, cKey);
+    const fKey = resolveScopedNodeKey('family', family, kingdom, oKey);
+    const gKey = resolveScopedNodeKey('genus', genus, kingdom, fKey);
 
     const kNode = ensureNode({
       key: kKey,
@@ -197,6 +410,8 @@ export function buildTreeOfLife(
       kingdom,
       parentKey: oKey,
       ancestorKeys: [kKey, pKey, cKey, oKey],
+      subcladeName: familySubcladeName,
+      subcladeZh: familySubcladeZh,
     });
     const gNode = ensureNode({
       key: gKey,
@@ -206,28 +421,93 @@ export function buildTreeOfLife(
       kingdom,
       parentKey: fKey,
       ancestorKeys: [kKey, pKey, cKey, oKey, fKey],
+      subcladeName: genusSubcladeName,
+      subcladeZh: genusSubcladeZh,
     });
+
+    // Systematic sequence priority for this species:
+    // 1. Exact Clements/eBird taxonOrder for birds (scaled under 1_000_000)
+    // 2. AFCD checklist page & original systematic index otherwise
+    const ebirdOrd = resolveEBirdOrder(sp, ebirdOrderBySci);
+    const speciesSeq =
+      ebirdOrd !== null
+        ? ebirdOrd
+        : typeof sp.pdfPage === 'number' && sp.pdfPage > 0
+          ? 1_000_000 + sp.pdfPage * 100_000 + idx
+          : 500_000_000 + idx;
 
     const chain = [kNode, pNode, cNode, oNode, fNode, gNode];
     for (const n of chain) {
       n.speciesCount++;
       genusSets.get(n.key)?.add(gKey);
+      const prevSeq = minSpeciesSeqByNode.get(n.key);
+      if (prevSeq === undefined || speciesSeq < prevSeq) {
+        minSpeciesSeqByNode.set(n.key, speciesSeq);
+      }
     }
+
+    // Track earliest systematic sequence for each (parentKey, subcladeName) group
+    // so sister families/genera in the same suborder/superfamily/subfamily cluster together
+    if (familySubcladeName) {
+      const scKey = `${oKey}::${familySubcladeName.toLowerCase()}`;
+      const prevSc = minSubcladeSeq.get(scKey);
+      if (prevSc === undefined || speciesSeq < prevSc) {
+        minSubcladeSeq.set(scKey, speciesSeq);
+      }
+    }
+    if (genusSubcladeName) {
+      const scKey = `${fKey}::${genusSubcladeName.toLowerCase()}`;
+      const prevSc = minSubcladeSeq.get(scKey);
+      if (prevSc === undefined || speciesSeq < prevSc) {
+        minSubcladeSeq.set(scKey, speciesSeq);
+      }
+    }
+
     gNode.species.push(sp);
+  }
+
+  // Assign authoritative phylogenetic rank order to every node
+  for (const node of Object.values(byKey)) {
+    const isUnplaced = node.scientificName.startsWith('Unplaced');
+    const minSeq = minSpeciesSeqByNode.get(node.key) ?? 900_000_000;
+
+    if (isUnplaced) {
+      node.phyloRankOrder = 999_000_000_000 + minSeq;
+      continue;
+    }
+
+    if (node.rank === 'kingdom') {
+      node.phyloRankOrder = KINGDOM_SORT_ORDER[node.kingdom] ?? 99;
+    } else if (node.rank === 'phylum') {
+      node.phyloRankOrder =
+        PHYLUM_PHYLO_ORDER[node.scientificName] ?? 1000 + minSeq;
+    } else if (node.rank === 'class') {
+      node.phyloRankOrder =
+        CLASS_PHYLO_ORDER[node.scientificName] ?? 1000 + minSeq;
+    } else if (node.rank === 'order') {
+      const explicit = ORDER_PHYLO_ORDER[node.scientificName];
+      node.phyloRankOrder =
+        explicit !== undefined ? explicit : 1000 + minSeq;
+    } else if (
+      (node.rank === 'family' || node.rank === 'genus') &&
+      node.subcladeName &&
+      node.parentKey
+    ) {
+      const scKey = `${node.parentKey}::${node.subcladeName.toLowerCase()}`;
+      const cladeBase = minSubcladeSeq.get(scKey) ?? minSeq;
+      // Group strictly by subclade first, then by systematic order inside the subclade
+      node.phyloRankOrder = cladeBase * 100 + (minSeq % 100);
+    } else {
+      node.phyloRankOrder = minSeq;
+    }
   }
 
   let totalGenera = 0;
   for (const node of Object.values(byKey)) {
-    const kids = [...(childSets.get(node.key) || [])];
-    kids.sort((a, b) => {
-      const na = byKey[a];
-      const nb = byKey[b];
-      if (nb.speciesCount !== na.speciesCount) {
-        return nb.speciesCount - na.speciesCount;
-      }
-      return na.scientificName.localeCompare(nb.scientificName);
-    });
-    node.childrenKeys = kids;
+    const kidNodes = [...(childSets.get(node.key) || [])]
+      .map((k) => byKey[k])
+      .filter(Boolean);
+    node.childrenKeys = sortTreeChildNodes(kidNodes, 'phylo').map((n) => n.key);
     node.genusCount = genusSets.get(node.key)?.size ?? 0;
     if (node.rank === 'genus') {
       totalGenera++;

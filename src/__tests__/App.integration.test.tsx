@@ -1066,9 +1066,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.13.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.14.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.13.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.14.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1401,16 +1401,15 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         expect(within(gallery).getByText('示例鳳蝶')).toBeInTheDocument();
         expect(within(gallery).getByText('示例無圖鳳蝶')).toBeInTheDocument();
         expect(within(gallery).getByText('暫無 iNaturalist 實拍圖片')).toBeInTheDocument();
-        // Out-of-checklist iNat observation is cleanly separated into the auxiliary section!
-        const auxSection = within(gallery).getByLabelText('iNaturalist 香港輔助補償紀錄');
-        expect(auxSection).toBeInTheDocument();
+        // Out-of-checklist iNat observation is unified in the same grid with a crisp "iNat" Tag!
+        expect(within(gallery).getByText('香港額外鳳蝶')).toBeInTheDocument();
+        expect(within(gallery).getAllByText('iNat').length).toBeGreaterThanOrEqual(1);
+        expect(
+          within(gallery).queryByLabelText('iNaturalist 香港輔助補償紀錄')
+        ).not.toBeInTheDocument();
       },
       { timeout: 6000 }
     );
-    // Expand the separate auxiliary iNat compensation section -> verifies 香港額外鳳蝶 is listed there
-    const auxBlock = screen.getByLabelText('iNaturalist 香港輔助補償紀錄');
-    fireEvent.click(within(auxBlock).getByRole('button', { name: /iNaturalist 香港輔助補償紀錄/ }));
-    expect(within(auxBlock).getByText('香港額外鳳蝶')).toBeInTheDocument();
 
     // Save personal taxon note on this Genus
     fireEvent.click(screen.getByRole('button', { name: '新增分類筆記' }));

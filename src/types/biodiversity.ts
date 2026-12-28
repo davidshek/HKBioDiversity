@@ -278,6 +278,7 @@ export interface OfficialChecklistSpecies {
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
   ebirdSpeciesCode?: string;
+  ebirdTaxonOrder?: number;
   hkbihSpeciesId?: number;
   hkbihGroupId?: number;
   hkbihGroupZh?: string;
@@ -777,6 +778,7 @@ export interface SpeciesMapFocusRequest {
   inatTaxonId?: number | null;
   isBird?: boolean;
   ebirdSpeciesCode?: string;
+  ebirdTaxonOrder?: number;
   locationSensitivity?: 'standard' | 'high';
   initialMonth?: number | 'all';
 }

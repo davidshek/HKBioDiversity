@@ -700,7 +700,7 @@ export default function App() {
         className={
           isFullMap
             ? 'relative min-h-0 flex-1 w-full overflow-hidden'
-            : 'mx-auto min-w-0 w-full max-w-7xl flex-1 overflow-x-clip px-3 py-3 sm:px-4 sm:py-5'
+            : 'mx-auto min-w-0 w-full max-w-7xl flex-1 px-3 py-3 sm:px-4 sm:py-5'
         }
       >
         {activeTab === 'map' && (
@@ -806,7 +806,7 @@ export default function App() {
 
       {/* Footer (hidden on Full-Viewport Map tab) */}
       {!isFullMap && (
-        <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] py-4 text-center text-[11px] text-[var(--text-muted)]">
+        <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-center text-[11px] text-[var(--text-muted)]">
           <div className="mx-auto max-w-7xl px-4">
             {isUnlocked ? (
               <>

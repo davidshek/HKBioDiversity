@@ -714,37 +714,42 @@ export function SpeciesDetailModal({
       }}
     >
       <div className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-page)] shadow-2xl">
-        {/* Sticky Modal Header */}
-        <header className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+        {/* Sticky Modal Header (stacked on narrow iPhone to prevent badge/title vertical squeeze) */}
+        <header className="relative flex flex-col gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3 sm:px-5 sm:py-4">
+          <div className="min-w-0 pr-10 sm:flex-1 sm:pr-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               {species && <TaxonBadge taxon={species.taxonGroup} />}
               {species && <IucnBadge status={species.iucnStatus} />}
               {species && <LegalBadge labels={species.hkProtection} />}
               {activeOfficial && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                  <Layers className="h-3 w-3 text-[var(--accent-primary)]" />
-                  {activeOfficial.sourceKind === 'afcd_insects_2nd_ed'
-                    ? activeOfficial.isPart2Fallback
-                      ? `AFCD 昆蟲名錄第二版 Part II P.${activeOfficial.pdfPage}`
-                      : `AFCD 昆蟲名錄第二版 P.${activeOfficial.pdfPage}`
-                    : activeOfficial.sourceKind === 'hkbih'
-                      ? `HKBIH 官方資料庫 · ${activeOfficial.hkbihGroupZh || activeOfficial.kingdomZh || ''}`
-                      : activeOfficial.sourceKind === 'ebird'
-                        ? `eBird 香港鳥類名錄${activeOfficial.ebirdSpeciesCode ? ` · ${activeOfficial.ebirdSpeciesCode}` : ''}`
-                        : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
+                <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <Layers className="h-3 w-3 shrink-0 text-[var(--accent-primary)]" />
+                  <span className="truncate">
+                    {activeOfficial.sourceKind === 'afcd_insects_2nd_ed'
+                      ? activeOfficial.isPart2Fallback
+                        ? `AFCD 昆蟲名錄第二版 Part II P.${activeOfficial.pdfPage}`
+                        : `AFCD 昆蟲名錄第二版 P.${activeOfficial.pdfPage}`
+                      : activeOfficial.sourceKind === 'hkbih'
+                        ? `HKBIH 官方資料庫 · ${activeOfficial.hkbihGroupZh || activeOfficial.kingdomZh || ''}`
+                        : activeOfficial.sourceKind === 'ebird'
+                          ? `eBird 香港鳥類名錄${activeOfficial.ebirdSpeciesCode ? ` · ${activeOfficial.ebirdSpeciesCode}` : ''}`
+                          : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
+                  </span>
                 </span>
               )}
               {activeOfficial?.zhNameSource && (
-                <span className="inline-flex items-center rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
-                  中文名出處：{activeOfficial.zhNameSource}
+                <span className="inline-flex max-w-full items-center rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
+                  <span className="truncate">
+                    中文名出處：{activeOfficial.zhNameSource}
+                  </span>
                 </span>
               )}
             </div>
-            <h2 className="mt-1.5 font-serif-editorial text-2xl font-bold text-[var(--text-primary)]">
+
+            <h2 className="mt-1.5 break-words font-serif-editorial text-xl font-bold leading-snug text-[var(--text-primary)] sm:text-2xl">
               {primaryTitle}
             </h2>
-            <p className="text-sm text-[var(--text-secondary)]">
+            <p className="mt-0.5 break-words text-sm text-[var(--text-secondary)]">
               {secondaryEn ? `${secondaryEn} · ` : ''}
               <span className="font-mono-sci italic">{scientificName}</span>
               {activeOfficial?.authority ? (
@@ -755,7 +760,7 @@ export function SpeciesDetailModal({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
             {onShowOnMap && scientificName && (
               <button
                 type="button"
@@ -776,7 +781,7 @@ export function SpeciesDetailModal({
                 title="一鍵跳轉至生態地圖顯示此物種香港觀察記錄點位"
                 className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
               >
-                <MapPin className="h-3.5 w-3.5" /> 地圖分佈
+                <MapPin className="h-3.5 w-3.5 shrink-0" /> 地圖分佈
               </button>
             )}
             {onTakeNote && (
@@ -792,7 +797,7 @@ export function SpeciesDetailModal({
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
               >
-                <NotebookPen className="h-3.5 w-3.5" /> 筆記
+                <NotebookPen className="h-3.5 w-3.5 shrink-0" /> 筆記
               </button>
             )}
             <button
@@ -807,12 +812,12 @@ export function SpeciesDetailModal({
               }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-primary-hover)] dark:text-[#0c1210]"
             >
-              <PlusCircle className="h-3.5 w-3.5" /> 記錄觀察
+              <PlusCircle className="h-3.5 w-3.5 shrink-0" /> 記錄觀察
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              className="absolute right-3.5 top-3.5 inline-flex shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)] sm:static"
               aria-label="關閉視窗"
             >
               <X className="h-5 w-5" />

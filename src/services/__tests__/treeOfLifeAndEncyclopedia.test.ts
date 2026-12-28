@@ -506,4 +506,194 @@ describe('Tree of Life Builder, Personal Taxon Notes & Authoritative Lookup', ()
       )
     ).toBe(true);
   });
+
+  it('prevents homonym genus/family key collisions across kingdoms and families while ordering children phylogenetically', () => {
+    const species: OfficialChecklistSpecies[] = [
+      // Homonym genus Pieris in Animalia (Pieridae) AND Plantae (Ericaceae)
+      {
+        id: 'col-1',
+        scientificName: 'Pieris canidia',
+        enName: 'Indian Cabbage White',
+        zhName: '東方菜粉蝶',
+        kingdom: 'Animalia',
+        kingdomZh: '動物界',
+        phylum: 'Arthropoda',
+        phylumZh: '節肢動物門',
+        className: 'Insecta',
+        classZh: '昆蟲綱',
+        order: 'Lepidoptera',
+        orderZh: '鱗翅目',
+        family: 'Pieridae',
+        familyZh: '粉蝶科',
+        subfamily: 'Pierinae',
+        subfamilyZh: '粉蝶亞科',
+        genus: 'Pieris',
+        genusZh: '粉蝶屬',
+        pdfPage: 620,
+        sourceKind: 'afcd_insects_2nd_ed',
+      },
+      {
+        id: 'col-2',
+        scientificName: 'Pieris swinhoei',
+        enName: 'Swinhoe Pieris',
+        zhName: '馬醉木',
+        kingdom: 'Plantae',
+        kingdomZh: '植物界',
+        phylum: 'Tracheophyta',
+        phylumZh: '維管植物門',
+        className: 'Magnoliopsida',
+        classZh: '雙子葉植物',
+        order: 'Ericales',
+        orderZh: '杜鵑花目',
+        family: 'Ericaceae',
+        familyZh: '杜鵑花科',
+        genus: 'Pieris',
+        genusZh: '馬醉木屬',
+        sourceKind: 'hkbih',
+      },
+      // Basal insect order Odonata must sort before derived Lepidoptera in phylogenetic order
+      {
+        id: 'col-3',
+        scientificName: 'Orthetrum sabina sabina',
+        enName: 'Green Skimmer',
+        zhName: '狹腹灰蜻',
+        kingdom: 'Animalia',
+        kingdomZh: '動物界',
+        phylum: 'Arthropoda',
+        phylumZh: '節肢動物門',
+        className: 'Insecta',
+        classZh: '昆蟲綱',
+        order: 'Odonata',
+        orderZh: '蜻蛉目',
+        family: 'Libellulidae',
+        familyZh: '蜻科',
+        subfamily: 'Libellulinae',
+        subfamilyZh: '蜻亞科',
+        genus: 'Orthetrum',
+        genusZh: '灰蜻屬',
+        pdfPage: 756,
+        sourceKind: 'afcd_insects_2nd_ed',
+      },
+      {
+        id: 'col-4',
+        scientificName: 'Zyxomma petiolatum',
+        enName: 'Dingy Dusk-hawker',
+        zhName: '細腹綠眼蜻',
+        kingdom: 'Animalia',
+        kingdomZh: '動物界',
+        phylum: 'Arthropoda',
+        phylumZh: '節肢動物門',
+        className: 'Insecta',
+        classZh: '昆蟲綱',
+        order: 'Odonata',
+        orderZh: '蜻蛉目',
+        family: 'Libellulidae',
+        familyZh: '蜻科',
+        subfamily: 'Zyxommatinae',
+        subfamilyZh: '黃尾蜻亞科',
+        genus: 'Zyxomma',
+        genusZh: '黃尾蜻屬',
+        pdfPage: 760,
+        sourceKind: 'afcd_insects_2nd_ed',
+      },
+      {
+        id: 'col-5',
+        scientificName: 'Lyriothemis elegantissima',
+        enName: 'Forest Chaser',
+        zhName: '華麗寬腹蜻',
+        kingdom: 'Animalia',
+        kingdomZh: '動物界',
+        phylum: 'Arthropoda',
+        phylumZh: '節肢動物門',
+        className: 'Insecta',
+        classZh: '昆蟲綱',
+        order: 'Odonata',
+        orderZh: '蜻蛉目',
+        family: 'Libellulidae',
+        familyZh: '蜻科',
+        subfamily: 'Libellulinae',
+        subfamilyZh: '蜻亞科',
+        genus: 'Lyriothemis',
+        genusZh: '寬腹蜻屬',
+        pdfPage: 757,
+        sourceKind: 'afcd_insects_2nd_ed',
+      },
+      // Birds ordered by Clements/eBird taxonOrder
+      {
+        id: 'col-6',
+        scientificName: 'Passer montanus',
+        enName: 'Eurasian Tree Sparrow',
+        zhName: '樹麻雀',
+        kingdom: 'Animalia',
+        kingdomZh: '動物界',
+        phylum: 'Chordata',
+        phylumZh: '脊索動物門',
+        className: 'Aves',
+        classZh: '鳥綱',
+        order: 'Passeriformes',
+        orderZh: '雀形目',
+        family: 'Passeridae',
+        familyZh: '雀科',
+        genus: 'Passer',
+        genusZh: '麻雀屬',
+        sourceKind: 'afcd_csv',
+      },
+      {
+        id: 'col-7',
+        scientificName: 'Anas zonorhyncha',
+        enName: 'Eastern Spot-billed Duck',
+        zhName: '斑嘴鴨',
+        kingdom: 'Animalia',
+        kingdomZh: '動物界',
+        phylum: 'Chordata',
+        phylumZh: '脊索動物門',
+        className: 'Aves',
+        classZh: '鳥綱',
+        order: 'Anseriformes',
+        orderZh: '雁形目',
+        family: 'Anatidae',
+        familyZh: '鴨科',
+        genus: 'Anas',
+        genusZh: '鴨屬',
+        sourceKind: 'afcd_csv',
+      },
+    ];
+
+    const idx = buildTreeOfLife(species, {
+      ebirdOrderBySci: {
+        'anas zonorhyncha': 500,
+        'passer montanus': 30000,
+      },
+    });
+
+    // Both Pieridae AND Ericaceae MUST contain their own distinct Pieris genus node!
+    const pieridaeKids = idx.byKey['family:Pieridae'].childrenKeys;
+    const ericaceaeKids = idx.byKey['family:Ericaceae'].childrenKeys;
+    expect(pieridaeKids).toHaveLength(1);
+    expect(ericaceaeKids).toHaveLength(1);
+    expect(pieridaeKids[0]).not.toBe(ericaceaeKids[0]);
+    expect(idx.byKey[pieridaeKids[0]].speciesCount).toBe(1);
+    expect(idx.byKey[ericaceaeKids[0]].speciesCount).toBe(1);
+    expect(idx.totalGenera).toBe(7);
+
+    // Phylogenetic order: Odonata (basal Palaeoptera) comes before Lepidoptera (Holometabola)
+    expect(idx.byKey['class:Insecta'].childrenKeys).toEqual([
+      'order:Odonata',
+      'order:Lepidoptera',
+    ]);
+
+    // Subfamily phylogenetic clustering inside Libellulidae: both Libellulinae genera precede Zyxommatinae
+    expect(idx.byKey['family:Libellulidae'].childrenKeys).toEqual([
+      'genus:Orthetrum',
+      'genus:Lyriothemis',
+      'genus:Zyxomma',
+    ]);
+    expect(idx.byKey['genus:Orthetrum'].subcladeZh).toBe('蜻亞科');
+
+    // Birds ordered by Clements/eBird taxonOrder: Anseriformes before Passeriformes
+    expect(idx.byKey['class:Aves'].childrenKeys).toEqual([
+      'order:Anseriformes',
+      'order:Passeriformes',
+    ]);
+  });
 });
