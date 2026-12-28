@@ -4,6 +4,7 @@ import type {
   GenusHKPhotoSpecies,
   INatObservationRecord,
   TaxonHKGalleryResult,
+  TreeTaxonRank,
 } from '../types/biodiversity';
 import { enqueuePoliteRequest, getCached, setCached } from './cache';
 
@@ -236,6 +237,61 @@ const KINGDOM_TO_INAT_ICONIC: Record<BioKingdom, Set<string>> = {
 };
 
 /**
+ * Resolves any Tree of Life rank (kingdom -> genus) to its iNaturalist taxon_id,
+ * disambiguated by kingdom when homonyms exist and cached for 30 minutes.
+ */
+export async function resolveINatRankTaxonId(
+  taxonName: string,
+  rank: TreeTaxonRank,
+  kingdom?: BioKingdom
+): Promise<number | null> {
+  const cleanName = taxonName.trim();
+  if (
+    !cleanName ||
+    cleanName.startsWith('Unplaced') ||
+    cleanName.startsWith('Group ')
+  ) {
+    return null;
+  }
+
+  const resolveKey = `inat:resolve-rank:${rank}:${cleanName.toLowerCase()}:${kingdom || 'any'}`;
+  const cached = getCached<number | { none: true }>(resolveKey);
+  if (cached !== null) {
+    return typeof cached === 'number' ? cached : null;
+  }
+
+  const queryName =
+    rank === 'kingdom' && cleanName === 'Algae' ? 'Chromista' : cleanName;
+  const taxonUrl = `${INAT_BASE_URL}/taxa?q=${encodeURIComponent(queryName)}&rank=${rank}&per_page=10`;
+  const taxonData = await fetchINatJson<{
+    results?: Array<{
+      id: number;
+      name: string;
+      rank?: string;
+      iconic_taxon_name?: string;
+    }>;
+  }>(taxonUrl);
+
+  const exactMatches = (taxonData.results ?? []).filter(
+    (t) =>
+      t.rank === rank && t.name.toLowerCase() === queryName.toLowerCase()
+  );
+
+  let chosen = exactMatches[0];
+  if (exactMatches.length > 1 && kingdom) {
+    const allowed = KINGDOM_TO_INAT_ICONIC[kingdom];
+    chosen =
+      exactMatches.find(
+        (t) => t.iconic_taxon_name && allowed.has(t.iconic_taxon_name)
+      ) ?? exactMatches[0];
+  }
+
+  const resultVal: number | { none: true } = chosen ? chosen.id : { none: true };
+  setCached(resolveKey, resultVal);
+  return typeof resultVal === 'number' ? resultVal : null;
+}
+
+/**
  * Resolves an Order, Family, or Genus on iNaturalist (disambiguated by kingdom when homonyms exist)
  * and fetches Hong Kong (place_id=7613) species photos & observation counts,
  * optionally filtered by month (1-12) and/or geographic spot radius (lat/lng/radiusKm).
@@ -286,39 +342,13 @@ export async function fetchTaxonHKSpeciesGallery(params: {
   if (cached) return cached;
 
   // 1. Resolve taxon_id for this rank (separately cached so changing month/place doesn't re-resolve)
-  const resolveKey = `inat:resolve-rank:${params.rank}:${cleanName.toLowerCase()}:${params.kingdom || 'any'}`;
-  let matchedTaxonId = getCached<number | { none: true }>(resolveKey);
+  const matchedTaxonId = await resolveINatRankTaxonId(
+    cleanName,
+    params.rank,
+    params.kingdom
+  );
+
   if (matchedTaxonId === null) {
-    const taxonUrl = `${INAT_BASE_URL}/taxa?q=${encodeURIComponent(cleanName)}&rank=${params.rank}&per_page=10`;
-    const taxonData = await fetchINatJson<{
-      results?: Array<{
-        id: number;
-        name: string;
-        rank?: string;
-        iconic_taxon_name?: string;
-      }>;
-    }>(taxonUrl);
-
-    const exactMatches = (taxonData.results ?? []).filter(
-      (t) =>
-        t.rank === params.rank &&
-        t.name.toLowerCase() === cleanName.toLowerCase()
-    );
-
-    let chosen = exactMatches[0];
-    if (exactMatches.length > 1 && params.kingdom) {
-      const allowed = KINGDOM_TO_INAT_ICONIC[params.kingdom];
-      chosen =
-        exactMatches.find(
-          (t) => t.iconic_taxon_name && allowed.has(t.iconic_taxon_name)
-        ) ?? exactMatches[0];
-    }
-
-    matchedTaxonId = chosen ? chosen.id : { none: true };
-    setCached(resolveKey, matchedTaxonId);
-  }
-
-  if (typeof matchedTaxonId !== 'number') {
     const empty: TaxonHKGalleryResult = {
       taxonName: cleanName,
       rank: params.rank,
@@ -480,6 +510,137 @@ export async function fetchSpeciesHKMapPoints(params: {
     totalResults: data.total_results ?? observations.length,
     resolvedTaxonId: taxonId,
     observations,
+  };
+  setCached(cacheKey, result);
+  return result;
+}
+
+export interface INatAreaExploreResult {
+  resolvedTaxonId: number | null;
+  totalObservations: number;
+  observations: INatObservationRecord[];
+  totalSpecies: number;
+  species: GenusHKPhotoSpecies[];
+  inatExploreUrl: string;
+}
+
+/**
+ * Queries iNaturalist Hong Kong by map viewport bounds OR spot/GPS radius,
+ * combined with optional Month (1-12) and any Tree of Life taxon filter,
+ * returning BOTH map observation points (preserving obscured flags) and species counts.
+ */
+export async function exploreINatAreaObservations(params: {
+  bounds?: { nelat: number; nelng: number; swlat: number; swlng: number };
+  center?: { lat: number; lng: number; radiusKm: number };
+  month?: number | 'all';
+  taxon?: {
+    scientificName: string;
+    rank: TreeTaxonRank;
+    kingdom?: BioKingdom;
+  } | null;
+  obsPerPage?: number;
+  speciesPerPage?: number;
+}): Promise<INatAreaExploreResult> {
+  const monthVal =
+    typeof params.month === 'number' && params.month >= 1 && params.month <= 12
+      ? params.month
+      : 'all';
+  const obsPerPage = params.obsPerPage ?? 80;
+  const speciesPerPage = params.speciesPerPage ?? 60;
+
+  let resolvedTaxonId: number | null = null;
+  if (params.taxon && params.taxon.scientificName.trim()) {
+    resolvedTaxonId = await resolveINatRankTaxonId(
+      params.taxon.scientificName,
+      params.taxon.rank,
+      params.taxon.kingdom
+    );
+  }
+
+  let geoParam = '';
+  let geoCacheKey = 'hk';
+  if (params.center) {
+    const { lat, lng, radiusKm } = params.center;
+    geoParam = `&lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}&radius=${radiusKm}`;
+    geoCacheKey = `c:${lat.toFixed(3)},${lng.toFixed(3)},${radiusKm}`;
+  } else if (params.bounds) {
+    const { nelat, nelng, swlat, swlng } = params.bounds;
+    geoParam = `&nelat=${nelat.toFixed(4)}&nelng=${nelng.toFixed(4)}&swlat=${swlat.toFixed(4)}&swlng=${swlng.toFixed(4)}`;
+    geoCacheKey = `b:${nelat.toFixed(2)},${nelng.toFixed(2)},${swlat.toFixed(2)},${swlng.toFixed(2)}`;
+  }
+
+  const taxonParam = resolvedTaxonId ? `&taxon_id=${resolvedTaxonId}` : '';
+  const monthParam = monthVal !== 'all' ? `&month=${monthVal}` : '';
+  const cacheKey = `inat:area-explore:${geoCacheKey}:m=${monthVal}:t=${resolvedTaxonId ?? 'all'}:o=${obsPerPage}:s=${speciesPerPage}`;
+  const cached = getCached<INatAreaExploreResult>(cacheKey);
+  if (cached) return cached;
+
+  const obsUrl =
+    `${INAT_BASE_URL}/observations` +
+    `?place_id=${INAT_HONG_KONG_PLACE_ID}&verifiable=true` +
+    `${geoParam}${taxonParam}${monthParam}` +
+    `&order=desc&order_by=observed_on&per_page=${obsPerPage}`;
+
+  const countsUrl =
+    `${INAT_BASE_URL}/observations/species_counts` +
+    `?place_id=${INAT_HONG_KONG_PLACE_ID}&verifiable=true` +
+    `${geoParam}${taxonParam}${monthParam}` +
+    `&locale=zh-HK&preferred_place_id=${INAT_HONG_KONG_PLACE_ID}&per_page=${speciesPerPage}`;
+
+  const [obsData, countsData] = await Promise.all([
+    fetchINatJson<{
+      total_results?: number;
+      results?: RawINatObservation[];
+    }>(obsUrl),
+    fetchINatJson<{
+      total_results?: number;
+      results?: Array<{
+        count?: number;
+        taxon?: {
+          id: number;
+          name: string;
+          preferred_common_name?: string;
+          default_photo?: {
+            medium_url?: string;
+            url?: string;
+            attribution?: string;
+            license_code?: string | null;
+          };
+        };
+      }>;
+    }>(countsUrl),
+  ]);
+
+  const observations = (obsData.results ?? [])
+    .map(mapRawINatObservation)
+    .filter((o) => o.coordinates !== null);
+
+  const species: GenusHKPhotoSpecies[] = (countsData.results ?? [])
+    .filter((r) => r.taxon && r.taxon.name)
+    .map((r) => {
+      const tx = r.taxon!;
+      const photoUrl =
+        tx.default_photo?.medium_url || tx.default_photo?.url || null;
+      return {
+        inatTaxonId: tx.id,
+        scientificName: tx.name,
+        commonName: tx.preferred_common_name || '',
+        hkObsCount: r.count ?? 0,
+        photoUrl,
+        photoAttribution:
+          tx.default_photo?.attribution || 'iNaturalist contributor',
+        photoLicense: tx.default_photo?.license_code || 'All Rights Reserved',
+        inatUrl: `https://www.inaturalist.org/taxa/${tx.id}`,
+      };
+    });
+
+  const result: INatAreaExploreResult = {
+    resolvedTaxonId,
+    totalObservations: obsData.total_results ?? observations.length,
+    observations,
+    totalSpecies: countsData.total_results ?? species.length,
+    species,
+    inatExploreUrl: `https://www.inaturalist.org/observations?place_id=${INAT_HONG_KONG_PLACE_ID}${geoParam}${taxonParam}${monthParam}&view=species`,
   };
   setCached(cacheKey, result);
   return result;

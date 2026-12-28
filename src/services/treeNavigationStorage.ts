@@ -1,0 +1,111 @@
+export const TREE_NAV_STORAGE_KEY = 'hk_bioatlas_tree_nav_v1';
+
+export type PersistedGalleryFilter =
+  | 'all'
+  | 'matched_st'
+  | 'with_photo'
+  | 'no_photo';
+
+export type PersistedGallerySort = 'photo_first' | 'obs_desc' | 'alpha';
+
+export interface TreeNavPersistedState {
+  selectedKey: string | null;
+  expandedSidebarKeys: string[];
+  taxonVisualMode: boolean;
+  galleryMonth: number | 'all';
+  galleryPlaceId: string;
+  galleryRadiusKm: number;
+  galleryFilter: PersistedGalleryFilter;
+  gallerySort: PersistedGallerySort;
+}
+
+const DEFAULT_TREE_NAV_STATE: TreeNavPersistedState = {
+  selectedKey: null,
+  expandedSidebarKeys: ['kingdom:Animalia'],
+  taxonVisualMode: false,
+  galleryMonth: 'all',
+  galleryPlaceId: 'all',
+  galleryRadiusKm: 3,
+  galleryFilter: 'all',
+  gallerySort: 'photo_first',
+};
+
+const VALID_FILTERS = new Set<PersistedGalleryFilter>([
+  'all',
+  'matched_st',
+  'with_photo',
+  'no_photo',
+]);
+
+const VALID_SORTS = new Set<PersistedGallerySort>([
+  'photo_first',
+  'obs_desc',
+  'alpha',
+]);
+
+export function loadTreeNavState(): TreeNavPersistedState {
+  try {
+    const raw = localStorage.getItem(TREE_NAV_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_TREE_NAV_STATE };
+    const parsed = JSON.parse(raw) as Partial<TreeNavPersistedState>;
+    if (!parsed || typeof parsed !== 'object') {
+      return { ...DEFAULT_TREE_NAV_STATE };
+    }
+    const monthVal =
+      typeof parsed.galleryMonth === 'number' &&
+      parsed.galleryMonth >= 1 &&
+      parsed.galleryMonth <= 12
+        ? parsed.galleryMonth
+        : 'all';
+
+    return {
+      selectedKey:
+        typeof parsed.selectedKey === 'string' && parsed.selectedKey.trim()
+          ? parsed.selectedKey
+          : null,
+      expandedSidebarKeys: Array.isArray(parsed.expandedSidebarKeys)
+        ? parsed.expandedSidebarKeys.filter(
+            (k): k is string => typeof k === 'string' && k.length > 0
+          )
+        : ['kingdom:Animalia'],
+      taxonVisualMode: Boolean(parsed.taxonVisualMode),
+      galleryMonth: monthVal,
+      galleryPlaceId:
+        typeof parsed.galleryPlaceId === 'string' && parsed.galleryPlaceId
+          ? parsed.galleryPlaceId
+          : 'all',
+      galleryRadiusKm:
+        typeof parsed.galleryRadiusKm === 'number' &&
+        parsed.galleryRadiusKm >= 1 &&
+        parsed.galleryRadiusKm <= 20
+          ? parsed.galleryRadiusKm
+          : 3,
+      galleryFilter:
+        parsed.galleryFilter && VALID_FILTERS.has(parsed.galleryFilter)
+          ? parsed.galleryFilter
+          : 'all',
+      gallerySort:
+        parsed.gallerySort && VALID_SORTS.has(parsed.gallerySort)
+          ? parsed.gallerySort
+          : 'photo_first',
+    };
+  } catch {
+    return { ...DEFAULT_TREE_NAV_STATE };
+  }
+}
+
+export function saveTreeNavState(state: TreeNavPersistedState): void {
+  try {
+    localStorage.setItem(TREE_NAV_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota / disabled storage cleanly
+  }
+}
+
+export function clearTreeNavState(): void {
+  try {
+    localStorage.removeItem(TREE_NAV_STORAGE_KEY);
+  } catch {
+    // Ignore cleanly
+  }
+}

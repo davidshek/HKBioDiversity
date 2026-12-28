@@ -1,10 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearApiCache } from '../cache';
 import {
+  exploreINatAreaObservations,
   fetchGenusHKSpeciesGallery,
   fetchSpeciesHKMapPoints,
   fetchTaxonHKSpeciesGallery,
 } from '../inaturalist';
+import {
+  clearTreeNavState,
+  loadTreeNavState,
+  saveTreeNavState,
+} from '../treeNavigationStorage';
 import { fetchTaxonAuthoritativeSummary } from '../taxonEncyclopedia';
 import {
   deletePersonalTaxonNote,
@@ -397,5 +403,107 @@ describe('Tree of Life Builder, Personal Taxon Notes & Authoritative Lookup', ()
     expect(mapPts.observations).toHaveLength(2);
     expect(mapPts.observations[0].coordinates).toEqual([22.43, 114.18]);
     expect(mapPts.observations[1].obscured).toBe(true);
+  });
+
+  it('persists Tree of Life browsing state cleanly and supports iNat map area + month + taxon exploration', async () => {
+    saveTreeNavState({
+      selectedKey: 'family:Papilionidae',
+      expandedSidebarKeys: ['kingdom:Animalia', 'phylum:Arthropoda'],
+      taxonVisualMode: true,
+      galleryMonth: 5,
+      galleryPlaceId: 'tai-po-kau',
+      galleryRadiusKm: 5,
+      galleryFilter: 'matched_st',
+      gallerySort: 'obs_desc',
+    });
+    const restored = loadTreeNavState();
+    expect(restored.selectedKey).toBe('family:Papilionidae');
+    expect(restored.taxonVisualMode).toBe(true);
+    expect(restored.galleryMonth).toBe(5);
+    expect(restored.galleryPlaceId).toBe('tai-po-kau');
+
+    clearTreeNavState();
+    expect(loadTreeNavState().selectedKey).toBeNull();
+
+    const called: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        called.push(u);
+        if (u.includes('/v1/taxa?q=Odonata&rank=order')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                { id: 47792, name: 'Odonata', rank: 'order', iconic_taxon_name: 'Insecta' },
+              ],
+            }),
+          };
+        }
+        if (u.includes('/v1/observations/species_counts')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 1,
+              results: [
+                {
+                  count: 14,
+                  taxon: {
+                    id: 60001,
+                    name: 'Trithemis aurora',
+                    preferred_common_name: '曉褐蜻',
+                    default_photo: {
+                      medium_url: 'https://example.org/aurora.jpg',
+                      attribution: '(c) HK',
+                      license_code: 'cc-by',
+                    },
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        if (u.includes('/v1/observations?')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 1,
+              results: [
+                {
+                  id: 80001,
+                  observed_on: '2026-05-15',
+                  place_guess: 'Tai Po Kau',
+                  obscured: false,
+                  geojson: { type: 'Point', coordinates: [114.18, 22.43] },
+                  uri: 'https://www.inaturalist.org/observations/80001',
+                  user: { name: 'HK Odonata' },
+                  taxon: { name: 'Trithemis aurora', preferred_common_name: '曉褐蜻' },
+                },
+              ],
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      })
+    );
+
+    const explore = await exploreINatAreaObservations({
+      center: { lat: 22.4333, lng: 114.1783, radiusKm: 3 },
+      month: 5,
+      taxon: { scientificName: 'Odonata', rank: 'order', kingdom: 'Animalia' },
+    });
+    expect(explore.resolvedTaxonId).toBe(47792);
+    expect(explore.observations).toHaveLength(1);
+    expect(explore.species).toHaveLength(1);
+    expect(explore.species[0].commonName).toBe('曉褐蜻');
+    expect(
+      called.some(
+        (u) =>
+          u.includes('taxon_id=47792') &&
+          u.includes('month=5') &&
+          u.includes('radius=3')
+      )
+    ).toBe(true);
   });
 });

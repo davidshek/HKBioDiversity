@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  GitFork,
   Info,
   Layers,
   List,
@@ -16,6 +17,7 @@ import {
   Navigation,
   NotebookPen,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   X,
@@ -31,8 +33,10 @@ import {
 import { filterEcoSpots } from '../../data/searchAndFilter';
 import { createCustomSpotPayload } from '../../services/customSpotsStorage';
 import {
+  exploreINatAreaObservations,
   fetchSpeciesHKMapPoints,
   fetchSpotNearbyObservations,
+  type INatAreaExploreResult,
 } from '../../services/inaturalist';
 import {
   buildOfficialRecordForEBirdSighting,
@@ -42,17 +46,26 @@ import {
   loadEBirdHKBundle,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
+import {
+  buildTreeOfLife,
+  searchTreeNodes,
+  TREE_RANK_META,
+  type TreeOfLifeIndex,
+} from '../../services/treeOfLifeBuilder';
 import type {
+  BioKingdom,
   EBirdHKBundle,
   EBirdHotspotRecord,
   EBirdSightingRecord,
   EcoSpot,
+  GenusHKPhotoSpecies,
   HKRegion,
   HabitatType,
   INatObservationRecord,
   OfficialChecklistSpecies,
   Species,
   SpeciesMapFocusRequest,
+  TreeTaxonRank,
 } from '../../types/biodiversity';
 import {
   formatCoordinates,
@@ -140,10 +153,29 @@ export function MapExplorerView({
   const [ebirdBundle, setEBirdBundle] = useState<EBirdHKBundle | null>(null);
   const [selectedEBirdHotspot, setSelectedEBirdHotspot] =
     useState<EBirdHotspotRecord | null>(null);
-  const [drawerTab, setDrawerTab] = useState<'eco' | 'ebird'>('eco');
+  const [drawerTab, setDrawerTab] = useState<'eco' | 'ebird' | 'inat'>('eco');
   const [ebirdSearchQuery, setEBirdSearchQuery] = useState('');
   const [ebirdSort, setEBirdSort] = useState<'species' | 'distance'>('species');
   const [showAllEBirdList, setShowAllEBirdList] = useState(false);
+
+  // iNaturalist Map Area Explorer (Month + Place/Viewport/GPS + Tree of Life Taxon Filter)
+  const [explorePlaceMode, setExplorePlaceMode] = useState<string>('viewport');
+  const [exploreRadiusKm, setExploreRadiusKm] = useState<number>(3);
+  const [exploreMonth, setExploreMonth] = useState<number | 'all'>('all');
+  const [exploreTaxon, setExploreTaxon] = useState<{
+    scientificName: string;
+    zhName: string;
+    rank: TreeTaxonRank;
+    kingdom?: BioKingdom;
+  } | null>(null);
+  const [exploreTaxonQuery, setExploreTaxonQuery] = useState('');
+  const [exploreTreeIndex, setExploreTreeIndex] =
+    useState<TreeOfLifeIndex | null>(null);
+  const [exploreResult, setExploreResult] =
+    useState<INatAreaExploreResult | null>(null);
+  const [exploreSummaryLabel, setExploreSummaryLabel] = useState('');
+  const [loadingExplore, setLoadingExplore] = useState(false);
+  const [exploreError, setExploreError] = useState<string | null>(null);
 
   // 1-Click Species Hong Kong Recorded Locations Overlay (Unlocked Mode only)
   const [distMonth, setDistMonth] = useState<number | 'all'>('all');
@@ -164,6 +196,7 @@ export function MapExplorerView({
   const liveLayerRef = useRef<L.LayerGroup | null>(null);
   const ebirdLayerRef = useRef<L.LayerGroup | null>(null);
   const speciesDistLayerRef = useRef<L.LayerGroup | null>(null);
+  const areaExploreLayerRef = useRef<L.LayerGroup | null>(null);
   const userMarkerRef = useRef<L.CircleMarker | null>(null);
 
   const speciesById = useMemo(
@@ -211,6 +244,7 @@ export function MapExplorerView({
     liveLayerRef.current = L.layerGroup().addTo(map);
     ebirdLayerRef.current = L.layerGroup().addTo(map);
     speciesDistLayerRef.current = L.layerGroup().addTo(map);
+    areaExploreLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     const resizeObserver = new ResizeObserver(() => {
@@ -249,8 +283,13 @@ export function MapExplorerView({
       setEBirdSearchQuery('');
       setEBirdBundle(null);
       setSelectedEBirdHotspot(null);
+      setExploreResult(null);
+      setExploreError(null);
+      setExploreTaxon(null);
+      setExploreTaxonQuery('');
       ebirdLayerRef.current?.clearLayers();
       speciesDistLayerRef.current?.clearLayers();
+      areaExploreLayerRef.current?.clearLayers();
       return;
     }
     let cancelled = false;
@@ -785,6 +824,198 @@ export function MapExplorerView({
     };
   }, [isUnlocked, speciesMapFocus, distMonth, ebirdBundle]);
 
+  // Lazy-build Tree of Life index when unlocked user opens the 'iNat 探索' tab
+  useEffect(() => {
+    if (!isUnlocked || drawerTab !== 'inat' || exploreTreeIndex) return;
+    let cancelled = false;
+    loadAllOfficialBiodiversity()
+      .then((all) => {
+        if (!cancelled) setExploreTreeIndex(buildTreeOfLife(all));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isUnlocked, drawerTab, exploreTreeIndex]);
+
+  const exploreTreeSearchHits = useMemo(() => {
+    if (!exploreTreeIndex || !exploreTaxonQuery.trim()) return [];
+    return searchTreeNodes(exploreTreeIndex, exploreTaxonQuery, 12);
+  }, [exploreTreeIndex, exploreTaxonQuery]);
+
+  const currentMonthNum = useMemo(() => new Date().getMonth() + 1, []);
+
+  function handleClearAreaExplore() {
+    setExploreResult(null);
+    setExploreError(null);
+    setExploreSummaryLabel('');
+    areaExploreLayerRef.current?.clearLayers();
+  }
+
+  async function handleRunAreaExplore() {
+    if (!isUnlocked) return;
+    setLoadingExplore(true);
+    setExploreError(null);
+
+    try {
+      let center: { lat: number; lng: number; radiusKm: number } | undefined;
+      let bounds:
+        | { nelat: number; nelng: number; swlat: number; swlng: number }
+        | undefined;
+      let placeText = '目前地圖範圍';
+
+      if (explorePlaceMode === 'gps') {
+        if (!userCoords) {
+          setExploreError('請先點擊地圖右上角定位按鈕取得 GPS 座標，或改選指定景點／目前視野。');
+          setLoadingExplore(false);
+          return;
+        }
+        center = {
+          lat: userCoords[0],
+          lng: userCoords[1],
+          radiusKm: exploreRadiusKm,
+        };
+        placeText = `我的附近 (${exploreRadiusKm} km)`;
+      } else if (explorePlaceMode === 'viewport') {
+        const map = mapRef.current;
+        if (map && typeof map.getBounds === 'function') {
+          const b = map.getBounds();
+          bounds = {
+            nelat: b.getNorthEast().lat,
+            nelng: b.getNorthEast().lng,
+            swlat: b.getSouthWest().lat,
+            swlng: b.getSouthWest().lng,
+          };
+        } else {
+          center = {
+            lat: HK_CENTER_COORDS[0],
+            lng: HK_CENTER_COORDS[1],
+            radiusKm: 15,
+          };
+        }
+      } else {
+        const chosenSpot = spots.find((s) => s.id === explorePlaceMode);
+        if (chosenSpot) {
+          center = {
+            lat: chosenSpot.coordinates[0],
+            lng: chosenSpot.coordinates[1],
+            radiusKm: exploreRadiusKm,
+          };
+          placeText = `${chosenSpot.zhName} (${exploreRadiusKm} km)`;
+        }
+      }
+
+      const res = await exploreINatAreaObservations({
+        bounds,
+        center,
+        month: exploreMonth,
+        taxon: exploreTaxon
+          ? {
+              scientificName: exploreTaxon.scientificName,
+              rank: exploreTaxon.rank,
+              kingdom: exploreTaxon.kingdom,
+            }
+          : null,
+        obsPerPage: 80,
+        speciesPerPage: 60,
+      });
+
+      setExploreResult(res);
+      const monthLabel =
+        exploreMonth === 'all' ? '全年' : `${exploreMonth}月`;
+      const taxonLabel = exploreTaxon
+        ? exploreTaxon.zhName || exploreTaxon.scientificName
+        : '全部生物';
+      setExploreSummaryLabel(`${placeText} · ${monthLabel} · ${taxonLabel}`);
+
+      // Clear single-species focus so area explore bar & layer are clearly visible
+      onClearSpeciesMapFocus?.();
+
+      const layer = areaExploreLayerRef.current;
+      if (layer) {
+        layer.clearLayers();
+        const coordsList: [number, number][] = [];
+        res.observations.forEach((obs) => {
+          if (!obs.coordinates) return;
+          coordsList.push(obs.coordinates);
+          const marker = L.circleMarker(obs.coordinates, {
+            radius: obs.obscured ? 8.5 : 5.5,
+            color: obs.obscured ? '#d97706' : '#059669',
+            weight: obs.obscured ? 2 : 1.5,
+            dashArray: obs.obscured ? '3 3' : undefined,
+            fillColor: obs.obscured ? '#fbbf24' : '#34d399',
+            fillOpacity: obs.obscured ? 0.35 : 0.8,
+          });
+          const popupHtml = `
+            <div style="min-width:190px;max-width:230px;font-size:12px;line-height:1.45;">
+              ${
+                obs.photoUrl
+                  ? `<img src="${obs.photoUrl}" alt="${obs.taxonName}" style="width:100%;height:110px;object-fit:cover;border-radius:6px;margin-bottom:6px;" />`
+                  : ''
+              }
+              <div style="font-weight:700;">${obs.taxonPreferredCommonName}</div>
+              <div style="font-style:italic;opacity:0.75;font-size:11px;">${obs.taxonName}</div>
+              <div style="margin-top:4px;font-size:11px;">觀察日期：${obs.observedOn}</div>
+              <div style="font-size:11px;">觀察者：${obs.userName}</div>
+              ${
+                obs.obscured
+                  ? `<div style="margin-top:4px;padding:3px 6px;border-radius:4px;background:rgba(217,119,6,0.15);color:#b45309;font-size:10px;">⚠️ 座標已為保育目的模糊化</div>`
+                  : ''
+              }
+              <a href="${obs.uri}" target="_blank" rel="noreferrer" style="display:inline-block;margin-top:6px;color:#1f5c43;font-weight:600;text-decoration:underline;font-size:11px;">
+                於 iNaturalist 查閱原記錄 ↗
+              </a>
+            </div>
+          `;
+          marker.bindPopup(popupHtml);
+          marker.addTo(layer);
+        });
+
+        const map = mapRef.current;
+        if (
+          map &&
+          center &&
+          coordsList.length > 0 &&
+          typeof map.fitBounds === 'function'
+        ) {
+          map.fitBounds(coordsList as L.LatLngBoundsExpression, {
+            padding: [48, 48],
+            maxZoom: 14,
+          });
+        } else if (map && center) {
+          map.flyTo([center.lat, center.lng], 13, { duration: 0.6 });
+        }
+      }
+    } catch (err) {
+      setExploreError(
+        err instanceof Error ? err.message : '未能查詢 iNaturalist 香港記錄'
+      );
+    } finally {
+      setLoadingExplore(false);
+    }
+  }
+
+  async function handleOpenExploredSpecies(sp: GenusHKPhotoSpecies) {
+    if (!onSelectOfficialSpecies) return;
+    try {
+      const all = await loadAllOfficialBiodiversity();
+      const exact = sp.scientificName.trim().toLowerCase();
+      const bin = normalizeBinomialKey(sp.scientificName);
+      const hit = all.find(
+        (m) =>
+          m.scientificName.trim().toLowerCase() === exact ||
+          normalizeBinomialKey(m.scientificName) === bin
+      );
+      if (hit) {
+        onSelectOfficialSpecies(hit);
+        return;
+      }
+    } catch {
+      // Fallback to external link
+    }
+    window.open(sp.inatUrl, '_blank', 'noopener,noreferrer');
+  }
+
   // Render user GPS location marker
   useEffect(() => {
     const map = mapRef.current;
@@ -903,8 +1134,8 @@ export function MapExplorerView({
         </button>
       </div>
 
-      {/* Top-Right Compact Floating Control Pill: Layers + GPS + Reset */}
-      <div className="pointer-events-none absolute right-3 top-3 z-[400] flex flex-col items-end gap-1.5">
+      {/* Top-Right Compact Floating Control Pill: Layers + GPS + Reset (z-[430] stays ABOVE top-16 distribution/explore bars!) */}
+      <div className="pointer-events-none absolute right-3 top-3 z-[430] flex flex-col items-end gap-1.5">
         <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-1 shadow-md backdrop-blur-sm">
           <button
             type="button"
@@ -1078,8 +1309,49 @@ export function MapExplorerView({
         </div>
       )}
 
+      {/* iNaturalist Area Explore Floating Summary Bar (non-overlapping top-16 slot) */}
+      {isUnlocked && exploreResult && !speciesMapFocus && !isPickingCoords && (
+        <div className="pointer-events-none absolute inset-x-3 top-16 z-[415] flex justify-center">
+          <div
+            role="region"
+            aria-label="iNaturalist 地圖探索結果控制條"
+            className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-600/40 bg-[var(--bg-surface)]/95 px-3 py-2 text-xs shadow-lg backdrop-blur-md"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold text-[var(--text-primary)]">
+                iNat 探索：{exploreSummaryLabel}
+              </p>
+              <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
+                已標繪 <strong className="font-mono-sci">{exploreResult.observations.length}</strong> 筆點位 · 涵蓋{' '}
+                <strong className="font-mono-sci">{exploreResult.totalSpecies.toLocaleString()}</strong> 種
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('inat');
+                  setIsListOpen(true);
+                }}
+                className="rounded-lg border border-teal-500/40 bg-teal-500/10 px-2 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-500/20 dark:text-teal-300"
+              >
+                物種清單
+              </button>
+              <button
+                type="button"
+                onClick={handleClearAreaExplore}
+                aria-label="清除地圖探索圖層"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+              >
+                <X className="h-3.5 w-3.5" /> 清除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Single Non-Overlapping Floating Status Toast (iPhone Narrow-Screen Safe) */}
-      {!isPickingCoords && !speciesMapFocus && activeToast && (
+      {!isPickingCoords && !speciesMapFocus && !exploreResult && activeToast && (
         <div className="pointer-events-none absolute inset-x-3 top-16 z-[410] flex justify-center">
           <div
             role="status"
@@ -1134,7 +1406,7 @@ export function MapExplorerView({
                 </span>
               ))}
             </div>
-            {(showLiveOverlay || showEBirdHotspots || speciesMapFocus) && (
+            {(showLiveOverlay || showEBirdHotspots || speciesMapFocus || exploreResult) && (
               <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
                 {showEBirdHotspots && (
                   <div className="flex items-center gap-1.5 text-sky-700 dark:text-sky-300">
@@ -1142,7 +1414,7 @@ export function MapExplorerView({
                     <span>eBird 香港觀鳥熱點</span>
                   </div>
                 )}
-                {(showLiveOverlay || speciesMapFocus) && (
+                {(showLiveOverlay || speciesMapFocus || exploreResult) && (
                   <>
                     <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                       <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shrink-0" />
@@ -1187,12 +1459,16 @@ export function MapExplorerView({
                 <h2 className="font-serif-editorial text-base font-bold text-[var(--text-primary)]">
                   {drawerTab === 'ebird' && isUnlocked
                     ? 'eBird 香港觀鳥熱點'
-                    : '香港生態熱點'}
+                    : drawerTab === 'inat' && isUnlocked
+                      ? 'iNaturalist 地圖探索'
+                      : '香港生態熱點'}
                 </h2>
                 <p className="text-[11px] text-[var(--text-muted)]">
                   {drawerTab === 'ebird' && isUnlocked && ebirdBundle
                     ? `符合 ${filteredEBirdHotspots.length} / ${ebirdBundle.hotspots.length} 個官方觀鳥熱點`
-                    : `共 ${filteredSpots.length} / ${spots.length} 個經核實景點`}
+                    : drawerTab === 'inat' && isUnlocked
+                      ? '按地點、出現月份與生命樹分類標繪香港紀錄'
+                      : `共 ${filteredSpots.length} / ${spots.length} 個經核實景點`}
                 </p>
               </div>
               <button
@@ -1205,18 +1481,22 @@ export function MapExplorerView({
               </button>
             </div>
 
-            {isUnlocked && ebirdBundle && ebirdBundle.hotspots.length > 0 && (
+            {isUnlocked && (
               <div
                 role="tablist"
                 aria-label="景點清單分類切換"
-                className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1 text-xs"
+                className={`grid gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1 text-[11px] ${
+                  ebirdBundle && ebirdBundle.hotspots.length > 0
+                    ? 'grid-cols-3'
+                    : 'grid-cols-2'
+                }`}
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={drawerTab === 'eco'}
                   onClick={() => setDrawerTab('eco')}
-                  className={`rounded-lg px-2 py-1.5 font-semibold transition-colors ${
+                  className={`rounded-lg px-1.5 py-1.5 font-semibold transition-colors ${
                     drawerTab === 'eco'
                       ? 'bg-[var(--accent-primary)] text-white shadow-xs dark:text-[#0c1210]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -1224,24 +1504,393 @@ export function MapExplorerView({
                 >
                   精選景點 ({filteredSpots.length})
                 </button>
+                {ebirdBundle && ebirdBundle.hotspots.length > 0 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drawerTab === 'ebird'}
+                    onClick={() => setDrawerTab('ebird')}
+                    className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 font-semibold transition-colors ${
+                      drawerTab === 'ebird'
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
+                    }`}
+                  >
+                    <Bird className="h-3 w-3 shrink-0" />
+                    <span className="truncate">eBird 熱點</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={drawerTab === 'ebird'}
-                  onClick={() => setDrawerTab('ebird')}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 font-semibold transition-colors ${
-                    drawerTab === 'ebird'
-                      ? 'bg-sky-600 text-white shadow-xs'
-                      : 'text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
+                  aria-selected={drawerTab === 'inat'}
+                  onClick={() => setDrawerTab('inat')}
+                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 font-semibold transition-colors ${
+                    drawerTab === 'inat'
+                      ? 'bg-teal-600 text-white shadow-xs'
+                      : 'text-teal-700 hover:bg-teal-500/10 dark:text-teal-300'
                   }`}
                 >
-                  <Bird className="h-3.5 w-3.5 shrink-0" />
-                  <span>eBird 熱點 ({ebirdBundle.hotspots.length})</span>
+                  <Sparkles className="h-3 w-3 shrink-0" />
+                  <span className="truncate">iNat 探索</span>
                 </button>
               </div>
             )}
 
-            {drawerTab === 'ebird' && isUnlocked && ebirdBundle ? (
+            {drawerTab === 'inat' && isUnlocked ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1 text-xs">
+                {/* 1. Location / Viewport / GPS + Radius */}
+                <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                  <label
+                    htmlFor="map-explore-place"
+                    className="block text-[11px] font-bold text-[var(--text-secondary)]"
+                  >
+                    1. 探索地點範圍
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      id="map-explore-place"
+                      aria-label="地圖探索地點選擇"
+                      value={explorePlaceMode}
+                      onChange={(e) => setExplorePlaceMode(e.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                    >
+                      <option value="viewport">🗺️ 目前地圖視野範圍</option>
+                      <option value="gps">
+                        📍 我的 GPS 附近{userCoords ? '' : '（請先按定位）'}
+                      </option>
+                      {spots.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.isCustom ? `★ ${sp.zhName}` : sp.zhName} ({sp.districtZh})
+                        </option>
+                      ))}
+                    </select>
+                    {explorePlaceMode !== 'viewport' && (
+                      <select
+                        aria-label="地圖探索半徑"
+                        value={String(exploreRadiusKm)}
+                        onChange={(e) =>
+                          setExploreRadiusKm(Number(e.target.value))
+                        }
+                        className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 font-mono-sci text-xs"
+                      >
+                        <option value="1">1 km</option>
+                        <option value="3">3 km</option>
+                        <option value="5">5 km</option>
+                        <option value="10">10 km</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Month (1-12 / This Month) */}
+                <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                  <label
+                    htmlFor="map-explore-month"
+                    className="block text-[11px] font-bold text-[var(--text-secondary)]"
+                  >
+                    2. 出現月份
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      id="map-explore-month"
+                      aria-label="地圖探索出現月份"
+                      value={exploreMonth === 'all' ? 'all' : String(exploreMonth)}
+                      onChange={(e) =>
+                        setExploreMonth(
+                          e.target.value === 'all'
+                            ? 'all'
+                            : Number(e.target.value)
+                        )
+                      }
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                    >
+                      <option value="all">全年 (1–12月)</option>
+                      {MONTH_LABELS.map((label, idx) => (
+                        <option key={label} value={String(idx + 1)}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExploreMonth((m) =>
+                          m === currentMonthNum ? 'all' : currentMonthNum
+                        )
+                      }
+                      className={`shrink-0 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                        exploreMonth === currentMonthNum
+                          ? 'border-teal-600 bg-teal-600 text-white'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      本月
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3. Tree of Life Taxon Filter (Quick Pills + Full Tree Search) */}
+                <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--text-secondary)]">
+                      <GitFork className="h-3 w-3 text-teal-600 dark:text-teal-400" />
+                      3. 生命樹分類 Filter
+                    </span>
+                    {exploreTaxon && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExploreTaxon(null);
+                          setExploreTaxonQuery('');
+                        }}
+                        className="text-[10px] font-semibold text-teal-700 hover:underline dark:text-teal-300"
+                      >
+                        清除分類
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Quick Common Taxon Presets */}
+                  <div className="flex flex-wrap gap-1 text-[10px]">
+                    {(
+                      [
+                        { label: '全部', val: null },
+                        {
+                          label: '鳥類',
+                          val: {
+                            scientificName: 'Aves',
+                            zhName: '鳥綱',
+                            rank: 'class' as TreeTaxonRank,
+                            kingdom: 'Animalia' as BioKingdom,
+                          },
+                        },
+                        {
+                          label: '兩棲',
+                          val: {
+                            scientificName: 'Amphibia',
+                            zhName: '兩棲綱',
+                            rank: 'class' as TreeTaxonRank,
+                            kingdom: 'Animalia' as BioKingdom,
+                          },
+                        },
+                        {
+                          label: '爬行',
+                          val: {
+                            scientificName: 'Reptilia',
+                            zhName: '爬行綱',
+                            rank: 'class' as TreeTaxonRank,
+                            kingdom: 'Animalia' as BioKingdom,
+                          },
+                        },
+                        {
+                          label: '蝶／蛾',
+                          val: {
+                            scientificName: 'Lepidoptera',
+                            zhName: '鱗翅目',
+                            rank: 'order' as TreeTaxonRank,
+                            kingdom: 'Animalia' as BioKingdom,
+                          },
+                        },
+                        {
+                          label: '蜻蜓',
+                          val: {
+                            scientificName: 'Odonata',
+                            zhName: '蜻蛉目',
+                            rank: 'order' as TreeTaxonRank,
+                            kingdom: 'Animalia' as BioKingdom,
+                          },
+                        },
+                        {
+                          label: '蜘蛛',
+                          val: {
+                            scientificName: 'Araneae',
+                            zhName: '蜘蛛目',
+                            rank: 'order' as TreeTaxonRank,
+                            kingdom: 'Animalia' as BioKingdom,
+                          },
+                        },
+                        {
+                          label: '植物',
+                          val: {
+                            scientificName: 'Plantae',
+                            zhName: '植物界',
+                            rank: 'kingdom' as TreeTaxonRank,
+                            kingdom: 'Plantae' as BioKingdom,
+                          },
+                        },
+                      ] as const
+                    ).map((preset) => {
+                      const active =
+                        preset.val === null
+                          ? exploreTaxon === null
+                          : exploreTaxon?.scientificName ===
+                            preset.val.scientificName;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setExploreTaxon(preset.val);
+                            setExploreTaxonQuery('');
+                          }}
+                          className={`rounded-full px-2 py-0.5 font-medium transition-colors ${
+                            active
+                              ? 'bg-teal-600 text-white'
+                              : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Full Tree of Life Node Search */}
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2 top-2 h-3 w-3 text-[var(--text-muted)]" />
+                    <input
+                      type="search"
+                      value={exploreTaxonQuery}
+                      onChange={(e) => setExploreTaxonQuery(e.target.value)}
+                      placeholder="或搜尋任意生命樹分類（如鳳蝶科、Papilio）…"
+                      aria-label="地圖探索搜尋生命樹分類"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 pl-6 pr-2 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                    />
+                    {exploreTreeSearchHits.length > 0 && (
+                      <div className="mt-1 max-h-36 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-md">
+                        {exploreTreeSearchHits.map((n) => (
+                          <button
+                            key={n.key}
+                            type="button"
+                            onClick={() => {
+                              setExploreTaxon({
+                                scientificName: n.scientificName,
+                                zhName: n.zhName || n.scientificName,
+                                rank: n.rank,
+                                kingdom: n.kingdom,
+                              });
+                              setExploreTaxonQuery('');
+                            }}
+                            className="flex w-full items-center justify-between gap-1 rounded px-2 py-1 text-left text-[11px] hover:bg-teal-500/10"
+                          >
+                            <span className="truncate font-medium text-[var(--text-primary)]">
+                              [{TREE_RANK_META[n.rank].zh}]{' '}
+                              {n.zhName || n.scientificName}{' '}
+                              <span className="italic opacity-70">
+                                {n.scientificName}
+                              </span>
+                            </span>
+                            <span className="shrink-0 font-mono-sci text-[9px] text-[var(--text-muted)]">
+                              {n.speciesCount}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {exploreTaxon && (
+                    <p className="rounded-md bg-teal-500/12 px-2 py-1 text-[11px] font-semibold text-teal-800 dark:text-teal-300">
+                      已選分類：[{TREE_RANK_META[exploreTaxon.rank].zh}]{' '}
+                      {exploreTaxon.zhName} ({exploreTaxon.scientificName})
+                    </p>
+                  )}
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={loadingExplore}
+                    onClick={handleRunAreaExplore}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700 disabled:opacity-50"
+                  >
+                    {loadingExplore ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Search className="h-3.5 w-3.5" />
+                    )}
+                    搜尋並顯示於地圖
+                  </button>
+                  {exploreResult && (
+                    <button
+                      type="button"
+                      onClick={handleClearAreaExplore}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                    >
+                      清除
+                    </button>
+                  )}
+                </div>
+
+                {exploreError && (
+                  <p className="rounded-lg bg-[var(--danger-soft)] px-2.5 py-1.5 text-[11px] text-[var(--danger)]">
+                    {exploreError}
+                  </p>
+                )}
+
+                {/* Explored Species List */}
+                {exploreResult && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-[var(--text-secondary)]">
+                        此範圍物種紀錄（{exploreResult.totalSpecies.toLocaleString()} 種）
+                      </span>
+                      <a
+                        href={exploreResult.inatExploreUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-0.5 font-semibold text-teal-700 hover:underline dark:text-teal-300"
+                      >
+                        iNat 原頁 <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                    {exploreResult.species.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {exploreResult.species.map((sp) => (
+                          <button
+                            key={sp.inatTaxonId}
+                            type="button"
+                            onClick={() => handleOpenExploredSpecies(sp)}
+                            className="flex w-full items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 text-left transition-colors hover:border-teal-500"
+                          >
+                            {sp.photoUrl ? (
+                              <img
+                                src={sp.photoUrl}
+                                alt={sp.commonName || sp.scientificName}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="h-10 w-10 shrink-0 rounded-lg object-cover bg-[var(--bg-muted)]"
+                              />
+                            ) : (
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-muted)] text-[9px] text-[var(--text-muted)]">
+                                無圖
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                                {sp.commonName || sp.scientificName}
+                              </p>
+                              <p className="truncate font-mono-sci text-[10px] italic text-[var(--text-muted)]">
+                                {sp.scientificName}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-teal-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-bold text-teal-800 dark:text-teal-300">
+                              {sp.hkObsCount} 筆
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="rounded-lg border border-dashed border-[var(--border-subtle)] py-6 text-center text-[11px] text-[var(--text-muted)]">
+                        此地點／月份／分類條件下暫無 iNaturalist 香港紀錄，可嘗試放寬半徑或改選全年。
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : drawerTab === 'ebird' && isUnlocked && ebirdBundle ? (
               <>
                 {/* Toggle cyan eBird hotspot markers directly from inside Spot List */}
                 <button

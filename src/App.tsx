@@ -51,6 +51,7 @@ import {
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
 } from './services/officialChecklist';
+import { clearTreeNavState } from './services/treeNavigationStorage';
 import {
   lockVault,
   tryRestoreSavedVault,
@@ -258,6 +259,7 @@ export default function App() {
   function handleLockVault() {
     lockVault();
     clearOfficialChecklistCache();
+    clearTreeNavState();
     setVaultBundle(null);
     setSelectedModalState(null);
     setGlobalQuery('');

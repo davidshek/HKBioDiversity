@@ -1,7 +1,7 @@
 {
   "name": "hk-bioatlas",
   "private": true,
-  "version": "2.12.0",
+  "version": "2.13.0",
   "description": "香港生態誌（HK BioAtlas）— 香港生態多樣性探索、漁護署官方名錄骨架與進階自然觀察參考工具",
   "type": "module",
   "scripts": {
