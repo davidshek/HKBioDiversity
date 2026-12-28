@@ -1,4 +1,9 @@
-import type { INatObservationRecord } from '../types/biodiversity';
+import type {
+  BioKingdom,
+  GenusHKGalleryResult,
+  GenusHKPhotoSpecies,
+  INatObservationRecord,
+} from '../types/biodiversity';
 import { enqueuePoliteRequest, getCached, setCached } from './cache';
 
 // Verified via https://api.inaturalist.org/v1/places/autocomplete?q=Hong+Kong
@@ -210,4 +215,133 @@ export async function resolveINatTaxonByScientificName(
 
   setCached(cacheKey, resolved);
   return resolved;
+}
+
+const KINGDOM_TO_INAT_ICONIC: Record<BioKingdom, Set<string>> = {
+  Animalia: new Set([
+    'Animalia',
+    'Aves',
+    'Amphibia',
+    'Reptilia',
+    'Mammalia',
+    'Actinopterygii',
+    'Insecta',
+    'Arachnida',
+    'Mollusca',
+  ]),
+  Plantae: new Set(['Plantae']),
+  Fungi: new Set(['Fungi']),
+  Algae: new Set(['Chromista', 'Plantae', 'Protozoa']),
+};
+
+/**
+ * Resolves a Genus on iNaturalist (disambiguated by kingdom when homonyms exist)
+ * and fetches all species observed in Hong Kong (place_id=7613) with their
+ * default reference photos, HK observation counts, and CC attributions.
+ */
+export async function fetchGenusHKSpeciesGallery(
+  genusName: string,
+  kingdom?: BioKingdom
+): Promise<GenusHKGalleryResult> {
+  const cleanGenus = genusName.trim();
+  const fallbackUrl = `https://www.inaturalist.org/observations?place_id=${INAT_HONG_KONG_PLACE_ID}&q=${encodeURIComponent(cleanGenus)}`;
+  if (!cleanGenus || cleanGenus.startsWith('Unplaced')) {
+    return {
+      genusName: cleanGenus,
+      genusInatTaxonId: null,
+      genusInatUrl: fallbackUrl,
+      hkTotalSpeciesCount: 0,
+      species: [],
+    };
+  }
+
+  const cacheKey = `inat:genus-hk-gallery:${cleanGenus.toLowerCase()}:${kingdom || 'any'}`;
+  const cached = getCached<GenusHKGalleryResult>(cacheKey);
+  if (cached) return cached;
+
+  // 1. Resolve genus taxon_id
+  const taxonUrl = `${INAT_BASE_URL}/taxa?q=${encodeURIComponent(cleanGenus)}&rank=genus&per_page=10`;
+  const taxonData = await fetchINatJson<{
+    results?: Array<{
+      id: number;
+      name: string;
+      rank?: string;
+      iconic_taxon_name?: string;
+    }>;
+  }>(taxonUrl);
+
+  const exactGenera = (taxonData.results ?? []).filter(
+    (t) =>
+      t.rank === 'genus' && t.name.toLowerCase() === cleanGenus.toLowerCase()
+  );
+
+  let matchedGenus = exactGenera[0];
+  if (exactGenera.length > 1 && kingdom) {
+    const allowed = KINGDOM_TO_INAT_ICONIC[kingdom];
+    matchedGenus =
+      exactGenera.find(
+        (t) => t.iconic_taxon_name && allowed.has(t.iconic_taxon_name)
+      ) ?? exactGenera[0];
+  }
+
+  if (!matchedGenus) {
+    const empty: GenusHKGalleryResult = {
+      genusName: cleanGenus,
+      genusInatTaxonId: null,
+      genusInatUrl: fallbackUrl,
+      hkTotalSpeciesCount: 0,
+      species: [],
+    };
+    setCached(cacheKey, empty);
+    return empty;
+  }
+
+  // 2. Fetch all species observed in Hong Kong under this genus taxon_id
+  const countsUrl = `${INAT_BASE_URL}/observations/species_counts?place_id=${INAT_HONG_KONG_PLACE_ID}&taxon_id=${matchedGenus.id}&locale=zh-HK&preferred_place_id=${INAT_HONG_KONG_PLACE_ID}&per_page=100`;
+  const countsData = await fetchINatJson<{
+    total_results?: number;
+    results?: Array<{
+      count?: number;
+      taxon?: {
+        id: number;
+        name: string;
+        preferred_common_name?: string;
+        default_photo?: {
+          medium_url?: string;
+          url?: string;
+          attribution?: string;
+          license_code?: string | null;
+        };
+      };
+    }>;
+  }>(countsUrl);
+
+  const species: GenusHKPhotoSpecies[] = (countsData.results ?? [])
+    .filter((r) => r.taxon && r.taxon.name)
+    .map((r) => {
+      const tx = r.taxon!;
+      const photoUrl =
+        tx.default_photo?.medium_url || tx.default_photo?.url || null;
+      return {
+        inatTaxonId: tx.id,
+        scientificName: tx.name,
+        commonName: tx.preferred_common_name || '',
+        hkObsCount: r.count ?? 0,
+        photoUrl,
+        photoAttribution:
+          tx.default_photo?.attribution || 'iNaturalist contributor',
+        photoLicense: tx.default_photo?.license_code || 'All Rights Reserved',
+        inatUrl: `https://www.inaturalist.org/taxa/${tx.id}`,
+      };
+    });
+
+  const result: GenusHKGalleryResult = {
+    genusName: cleanGenus,
+    genusInatTaxonId: matchedGenus.id,
+    genusInatUrl: `https://www.inaturalist.org/observations?place_id=${INAT_HONG_KONG_PLACE_ID}&taxon_id=${matchedGenus.id}&view=species`,
+    hkTotalSpeciesCount: countsData.total_results ?? species.length,
+    species,
+  };
+  setCached(cacheKey, result);
+  return result;
 }

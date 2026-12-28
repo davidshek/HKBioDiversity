@@ -1,0 +1,280 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearApiCache } from '../cache';
+import { fetchGenusHKSpeciesGallery } from '../inaturalist';
+import { fetchTaxonAuthoritativeSummary } from '../taxonEncyclopedia';
+import {
+  deletePersonalTaxonNote,
+  loadPersonalTaxonNotes,
+  mergePersonalTaxonNotes,
+  parseImportedTaxonNotesJson,
+  savePersonalTaxonNotes,
+  serializeTaxonNotesToJson,
+  serializeTaxonNotesToMarkdown,
+  upsertPersonalTaxonNote,
+} from '../taxonNotesStorage';
+import { buildTreeOfLife, searchTreeNodes } from '../treeOfLifeBuilder';
+import type { OfficialChecklistSpecies } from '../../types/biodiversity';
+
+const SAMPLE_SPECIES: OfficialChecklistSpecies[] = [
+  {
+    id: 'sp-1',
+    scientificName: 'Papilio polytes',
+    enName: 'Common Mormon',
+    zhName: '玉帶鳳蝶',
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Arthropoda',
+    phylumZh: '節肢動物門',
+    className: 'Insecta',
+    classZh: '昆蟲綱',
+    order: 'Lepidoptera',
+    orderZh: '鱗翅目',
+    family: 'Papilionidae',
+    familyZh: '鳳蝶科',
+    genus: 'Papilio',
+    genusZh: '鳳蝶屬',
+    sourceKind: 'afcd_insects_2nd_ed',
+  },
+  {
+    id: 'sp-2',
+    scientificName: 'Papilio rarehk',
+    enName: 'Rare HK Swallowtail',
+    zhName: '罕見香港鳳蝶',
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Arthropoda',
+    phylumZh: '節肢動物門',
+    className: 'Insecta',
+    classZh: '昆蟲綱',
+    order: 'Lepidoptera',
+    orderZh: '鱗翅目',
+    family: 'Papilionidae',
+    familyZh: '鳳蝶科',
+    genus: 'Papilio',
+    genusZh: '鳳蝶屬',
+    sourceKind: 'afcd_insects_2nd_ed',
+  },
+  {
+    id: 'sp-3',
+    scientificName: 'Acanthus ilicifolius',
+    enName: 'Holly Mangrove',
+    zhName: '老鼠簕',
+    kingdom: 'Plantae',
+    kingdomZh: '植物界',
+    phylum: 'Tracheophyta',
+    phylumZh: '維管植物門',
+    className: 'Magnoliopsida',
+    classZh: '雙子葉植物',
+    order: 'Lamiales',
+    orderZh: '唇形目',
+    family: 'Acanthaceae',
+    familyZh: '爵床科',
+    genus: 'Acanthus',
+    genusZh: '老鼠簕屬',
+    sourceKind: 'hkbih',
+  },
+];
+
+describe('Tree of Life Builder, Personal Taxon Notes & Authoritative Lookup', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    clearApiCache();
+    vi.restoreAllMocks();
+  });
+
+  it('builds complete multi-kingdom Tree of Life preserving every genus & species and supports cross-rank search', () => {
+    const idx = buildTreeOfLife(SAMPLE_SPECIES);
+    expect(idx.totalSpecies).toBe(3);
+    expect(idx.totalGenera).toBe(2);
+    expect(idx.rootKeys).toEqual(['kingdom:Animalia', 'kingdom:Plantae']);
+
+    const papilio = idx.byKey['genus:Papilio'];
+    expect(papilio).toBeDefined();
+    expect(papilio.speciesCount).toBe(2);
+    expect(papilio.species.map((s) => s.scientificName)).toEqual([
+      'Papilio polytes',
+      'Papilio rarehk',
+    ]);
+    expect(papilio.ancestorKeys).toEqual([
+      'kingdom:Animalia',
+      'phylum:Arthropoda',
+      'class:Insecta',
+      'order:Lepidoptera',
+      'family:Papilionidae',
+    ]);
+
+    const hits = searchTreeNodes(idx, '節肢動物');
+    expect(hits[0]?.key).toBe('phylum:Arthropoda');
+    const genusHits = searchTreeNodes(idx, 'papilio');
+    expect(genusHits[0]?.key).toBe('genus:Papilio');
+  });
+
+  it('persists personal taxon notes & dichotomous keys with JSON and Markdown backup round-trip', () => {
+    let notes = loadPersonalTaxonNotes();
+    notes = upsertPersonalTaxonNote(notes, {
+      nodeKey: 'family:Papilionidae',
+      rank: 'family',
+      scientificName: 'Papilionidae',
+      zhName: '鳳蝶科',
+      summary: '大型色彩鮮艷日行性蝴蝶，多數具尾突。',
+      diagnosticTraits: ['前足發達', '幼蟲具臭角'],
+      references: 'AFCD《香港昆蟲名錄》',
+      keys: [
+        {
+          id: 'k-1',
+          title: '香港鳳蝶屬檢索示例',
+          source: '野外筆記',
+          couplets: [
+            {
+              number: 1,
+              leadA: {
+                label: '1a',
+                description: '後翅具白色橫帶',
+                resultTaxon: '玉帶鳳蝶 Papilio polytes',
+              },
+              leadB: {
+                label: '1b',
+                description: '後翅無白色橫帶',
+                resultTaxon: '其他鳳蝶',
+              },
+            },
+          ],
+          updatedAt: '2026-12-28T09:00:00.000Z',
+        },
+      ],
+    });
+    savePersonalTaxonNotes(notes);
+
+    const reloaded = loadPersonalTaxonNotes();
+    expect(reloaded['family:Papilionidae']?.diagnosticTraits).toEqual([
+      '前足發達',
+      '幼蟲具臭角',
+    ]);
+    expect(reloaded['family:Papilionidae']?.keys).toHaveLength(1);
+
+    const json = serializeTaxonNotesToJson(reloaded);
+    const parsed = parseImportedTaxonNotesJson(json);
+    const merged = mergePersonalTaxonNotes({}, parsed);
+    expect(merged['family:Papilionidae']?.zhName).toBe('鳳蝶科');
+
+    const md = serializeTaxonNotesToMarkdown(merged);
+    expect(md).toContain('# 香港生態誌 — 生命樹分類筆記與檢索表');
+    expect(md).toContain('鳳蝶科 Papilionidae');
+    expect(md).toContain('1a. 後翅具白色橫帶');
+
+    const deleted = deletePersonalTaxonNote(merged, 'family:Papilionidae');
+    expect(deleted['family:Papilionidae']).toBeUndefined();
+  });
+
+  it('fetches zh-HK Wikipedia authoritative taxon summary with en.wikipedia fallback and zero fabrication', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('zh.wikipedia.org') && u.includes('Arthropoda')) {
+          return {
+            ok: true,
+            json: async () => ({
+              query: {
+                pages: [
+                  {
+                    pageid: 101,
+                    title: '節肢動物',
+                    extract: '節肢動物是動物界最大嘅門。',
+                    fullurl: 'https://zh.wikipedia.org/wiki/%E7%AF%80%E8%82%A2%E5%8B%95%E7%89%A9',
+                  },
+                ],
+              },
+            }),
+          };
+        }
+        if (u.includes('zh.wikipedia.org') && u.includes('RareGenusX')) {
+          return {
+            ok: true,
+            json: async () => ({ query: { pages: [{ missing: true }] } }),
+          };
+        }
+        if (u.includes('en.wikipedia.org') && u.includes('RareGenusX')) {
+          return {
+            ok: true,
+            json: async () => ({
+              query: {
+                pages: [
+                  {
+                    pageid: 202,
+                    title: 'RareGenusX',
+                    extract: 'RareGenusX is a genus of Asian insects.',
+                    fullurl: 'https://en.wikipedia.org/wiki/RareGenusX',
+                  },
+                ],
+              },
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({ query: { pages: [{ missing: true }] } }) };
+      })
+    );
+
+    const zhRes = await fetchTaxonAuthoritativeSummary('Arthropoda', '節肢動物門');
+    expect(zhRes?.language).toBe('zh-HK');
+    expect(zhRes?.extract).toContain('節肢動物');
+    expect(zhRes?.url).toContain('zh.wikipedia.org/zh-hk/');
+
+    const enRes = await fetchTaxonAuthoritativeSummary('RareGenusX');
+    expect(enRes?.language).toBe('en');
+    expect(enRes?.extract).toContain('RareGenusX');
+
+    const missingRes = await fetchTaxonAuthoritativeSummary('NonexistentTaxonZzz');
+    expect(missingRes).toBeNull();
+  });
+
+  it('disambiguates homonym genera by kingdom and fetches iNaturalist HK species gallery cleanly', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('/v1/taxa?q=Homonymus')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                { id: 100, name: 'Homonymus', rank: 'genus', iconic_taxon_name: 'Plantae' },
+                { id: 200, name: 'Homonymus', rank: 'genus', iconic_taxon_name: 'Insecta' },
+              ],
+            }),
+          };
+        }
+        if (u.includes('species_counts') && u.includes('taxon_id=200')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 1,
+              results: [
+                {
+                  count: 15,
+                  taxon: {
+                    id: 201,
+                    name: 'Homonymus hongkongensis',
+                    preferred_common_name: '香港同屬示例種',
+                    default_photo: {
+                      medium_url: 'https://example.org/hk.jpg',
+                      attribution: '(c) Test',
+                      license_code: 'cc-by',
+                    },
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      })
+    );
+
+    const gallery = await fetchGenusHKSpeciesGallery('Homonymus', 'Animalia');
+    expect(gallery.genusInatTaxonId).toBe(200);
+    expect(gallery.species).toHaveLength(1);
+    expect(gallery.species[0].hkObsCount).toBe(15);
+    expect(gallery.species[0].photoUrl).toBe('https://example.org/hk.jpg');
+  });
+});

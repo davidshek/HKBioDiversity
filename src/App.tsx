@@ -5,6 +5,7 @@ import {
   Compass,
   FileText,
   GitCompare,
+  GitFork,
   Lock,
   MapPin,
   Moon,
@@ -19,6 +20,7 @@ import { BioAtlasLogo } from './components/common/BioAtlasLogo';
 import { MapExplorerView } from './components/map/MapExplorerView';
 import { NotesView, type NotePrefill } from './components/notes/NotesView';
 import { SpeciesGuideView } from './components/species/SpeciesGuideView';
+import { TreeOfLifeView } from './components/tree/TreeOfLifeView';
 import { SpeciesDetailModal } from './components/species/SpeciesDetailModal';
 import { SpeciesCompareView } from './components/compare/SpeciesCompareView';
 import { LiteratureView } from './components/literature/LiteratureView';
@@ -71,6 +73,7 @@ type ActiveTab =
   | 'map'
   | 'notes'
   | 'guide'
+  | 'tree'
   | 'literature'
   | 'ecology'
   | 'compare'
@@ -476,6 +479,7 @@ export default function App() {
     if (!isUnlocked) return basic;
     return [
       { id: 'guide', label: '物種名錄與圖鑑', icon: BookOpen },
+      { id: 'tree', label: '生命樹', icon: GitFork },
       { id: 'map', label: '生態地圖', icon: Compass },
       { id: 'notes', label: '隨手筆記', icon: NotebookPen },
       { id: 'compare', label: '相似種對比', icon: GitCompare },
@@ -726,6 +730,13 @@ export default function App() {
             onComparePair={handleComparePair}
             taxonomyJump={guideTaxonJump}
             onConsumeTaxonomyJump={() => setGuideTaxonJump(null)}
+          />
+        )}
+
+        {isUnlocked && activeTab === 'tree' && (
+          <TreeOfLifeView
+            onSelectOfficialSpecies={handleOpenOfficialSpecies}
+            onJumpToTaxonomy={handleJumpToTaxonomy}
           />
         )}
 

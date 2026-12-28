@@ -686,3 +686,75 @@ export interface EBirdHKBundle {
   recentSightings: EBirdSightingRecord[];
   notableSightings: EBirdSightingRecord[];
 }
+
+export type TreeTaxonRank =
+  | 'kingdom'
+  | 'phylum'
+  | 'class'
+  | 'order'
+  | 'family'
+  | 'genus';
+
+export interface TaxonAuthoritativeSummary {
+  title: string;
+  extract: string;
+  url: string;
+  thumbnailUrl?: string;
+  sourceLabel: string;
+  language: 'zh-HK' | 'en';
+}
+
+export interface DichotomousKeyBranch {
+  label: string;
+  description: string;
+  nextCouplet?: number;
+  resultTaxon?: string;
+  notes?: string;
+}
+
+export interface DichotomousKeyCouplet {
+  number: number;
+  leadA: DichotomousKeyBranch;
+  leadB: DichotomousKeyBranch;
+}
+
+export interface DichotomousKey {
+  id: string;
+  title: string;
+  source?: string;
+  couplets: DichotomousKeyCouplet[];
+  updatedAt: string;
+}
+
+export interface PersonalTaxonNote {
+  nodeKey: string;
+  rank: TreeTaxonRank;
+  scientificName: string;
+  zhName: string;
+  summary: string;
+  diagnosticTraits: string[];
+  references: string;
+  keys?: DichotomousKey[];
+  updatedAt: string;
+}
+
+export type PersonalTaxonNotesMap = Record<string, PersonalTaxonNote>;
+
+export interface GenusHKPhotoSpecies {
+  inatTaxonId: number;
+  scientificName: string;
+  commonName: string;
+  hkObsCount: number;
+  photoUrl: string | null;
+  photoAttribution: string;
+  photoLicense: string;
+  inatUrl: string;
+}
+
+export interface GenusHKGalleryResult {
+  genusName: string;
+  genusInatTaxonId: number | null;
+  genusInatUrl: string;
+  hkTotalSpeciesCount: number;
+  species: GenusHKPhotoSpecies[];
+}

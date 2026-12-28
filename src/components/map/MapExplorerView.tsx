@@ -130,6 +130,10 @@ export function MapExplorerView({
   const [ebirdBundle, setEBirdBundle] = useState<EBirdHKBundle | null>(null);
   const [selectedEBirdHotspot, setSelectedEBirdHotspot] =
     useState<EBirdHotspotRecord | null>(null);
+  const [drawerTab, setDrawerTab] = useState<'eco' | 'ebird'>('eco');
+  const [ebirdSearchQuery, setEBirdSearchQuery] = useState('');
+  const [ebirdSort, setEBirdSort] = useState<'species' | 'distance'>('species');
+  const [showAllEBirdList, setShowAllEBirdList] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -217,6 +221,8 @@ export function MapExplorerView({
     if (!isUnlocked) {
       if (showLiveOverlay) setShowLiveOverlay(false);
       if (showEBirdHotspots) setShowEBirdHotspots(false);
+      setDrawerTab('eco');
+      setEBirdSearchQuery('');
       setEBirdBundle(null);
       setSelectedEBirdHotspot(null);
       ebirdLayerRef.current?.clearLayers();
@@ -274,6 +280,42 @@ export function MapExplorerView({
       marker.addTo(layer);
     });
   }, [isUnlocked, showEBirdHotspots, ebirdBundle, selectedEBirdHotspot, onSelectSpot]);
+
+  const ebirdHotspotActivityMap = useMemo(() => {
+    const map = new Map<string, { recentCount: number; notableCount: number }>();
+    if (!ebirdBundle) return map;
+    for (const s of ebirdBundle.recentSightings) {
+      if (!s.locId) continue;
+      const cur = map.get(s.locId) ?? { recentCount: 0, notableCount: 0 };
+      cur.recentCount++;
+      map.set(s.locId, cur);
+    }
+    for (const s of ebirdBundle.notableSightings) {
+      if (!s.locId) continue;
+      const cur = map.get(s.locId) ?? { recentCount: 0, notableCount: 0 };
+      cur.notableCount++;
+      map.set(s.locId, cur);
+    }
+    return map;
+  }, [ebirdBundle]);
+
+  const filteredEBirdHotspots = useMemo<EBirdHotspotRecord[]>(() => {
+    if (!ebirdBundle) return [];
+    const q = ebirdSearchQuery.trim().toLowerCase();
+    const base = q
+      ? ebirdBundle.hotspots.filter((h) =>
+          `${h.locName} ${h.locId}`.toLowerCase().includes(q)
+        )
+      : ebirdBundle.hotspots;
+    if (ebirdSort === 'distance' && userCoords) {
+      return [...base].sort(
+        (a, b) =>
+          haversineDistanceKm(userCoords, [a.lat, a.lng]) -
+          haversineDistanceKm(userCoords, [b.lat, b.lng])
+      );
+    }
+    return base;
+  }, [ebirdBundle, ebirdSearchQuery, ebirdSort, userCoords]);
 
   const selectedEBirdHotspotSightings = useMemo<EBirdSightingRecord[]>(() => {
     if (!selectedEBirdHotspot || !ebirdBundle) return [];
@@ -666,6 +708,12 @@ export function MapExplorerView({
               title="已套用景點篩選"
             />
           )}
+          {isUnlocked && showEBirdHotspots && (
+            <span
+              className="h-2 w-2 rounded-full bg-sky-500"
+              title="地圖正顯示 eBird 熱點圖層"
+            />
+          )}
         </button>
 
         <button
@@ -678,36 +726,6 @@ export function MapExplorerView({
           <Plus className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden sm:inline">新增景點</span>
         </button>
-
-        {isUnlocked && ebirdBundle && ebirdBundle.hotspots.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setIsLayerMenuOpen(false);
-              setShowEBirdHotspots((v) => !v);
-            }}
-            aria-pressed={showEBirdHotspots}
-            aria-label="切換 eBird 香港觀鳥熱點圖層"
-            title={`切換全港 ${ebirdBundle.hotspots.length} 個 eBird 官方觀鳥熱點`}
-            className={`pointer-events-auto inline-flex items-center gap-1 rounded-full border px-2.5 py-2 text-xs font-semibold shadow-md backdrop-blur-sm transition-colors ${
-              showEBirdHotspots
-                ? 'border-sky-600 bg-sky-600 text-white'
-                : 'border-[var(--border-strong)] bg-[var(--bg-surface)]/95 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
-            }`}
-          >
-            <Bird className="h-3.5 w-3.5 shrink-0" />
-            <span>eBird 熱點</span>
-            <span
-              className={`hidden rounded-full px-1.5 py-0.2 font-mono-sci text-[10px] sm:inline ${
-                showEBirdHotspots
-                  ? 'bg-white/20 text-white'
-                  : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-              }`}
-            >
-              {ebirdBundle.hotspots.length}
-            </span>
-          </button>
-        )}
       </div>
 
       {/* Top-Right Compact Floating Control Pill: Layers + GPS + Reset */}
@@ -910,10 +928,14 @@ export function MapExplorerView({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                  香港生態熱點
+                  {drawerTab === 'ebird' && isUnlocked
+                    ? 'eBird 香港觀鳥熱點'
+                    : '香港生態熱點'}
                 </h2>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  共 {filteredSpots.length} / {spots.length} 個經核實景點
+                  {drawerTab === 'ebird' && isUnlocked && ebirdBundle
+                    ? `符合 ${filteredEBirdHotspots.length} / ${ebirdBundle.hotspots.length} 個官方觀鳥熱點`
+                    : `共 ${filteredSpots.length} / ${spots.length} 個經核實景點`}
                 </p>
               </div>
               <button
@@ -926,121 +948,329 @@ export function MapExplorerView({
               </button>
             </div>
 
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜尋景點中文／英文名或地區…"
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-            />
-
-            <div className="flex flex-wrap gap-1.5">
-              {(['all', 'NT', 'HKI', 'Islands'] as const).map((r) => (
+            {isUnlocked && ebirdBundle && ebirdBundle.hotspots.length > 0 && (
+              <div
+                role="tablist"
+                aria-label="景點清單分類切換"
+                className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1 text-xs"
+              >
                 <button
-                  key={r}
                   type="button"
-                  onClick={() => setRegionFilter(r)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    regionFilter === r
-                      ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
-                      : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                  role="tab"
+                  aria-selected={drawerTab === 'eco'}
+                  onClick={() => setDrawerTab('eco')}
+                  className={`rounded-lg px-2 py-1.5 font-semibold transition-colors ${
+                    drawerTab === 'eco'
+                      ? 'bg-[var(--accent-primary)] text-white shadow-xs dark:text-[#0c1210]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {r === 'all' ? '全港區域' : REGION_META[r].zh}
+                  精選景點 ({filteredSpots.length})
                 </button>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === 'ebird'}
+                  onClick={() => setDrawerTab('ebird')}
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 font-semibold transition-colors ${
+                    drawerTab === 'ebird'
+                      ? 'bg-sky-600 text-white shadow-xs'
+                      : 'text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
+                  }`}
+                >
+                  <Bird className="h-3.5 w-3.5 shrink-0" />
+                  <span>eBird 熱點 ({ebirdBundle.hotspots.length})</span>
+                </button>
+              </div>
+            )}
 
-            <select
-              aria-label="生境類型篩選"
-              value={habitatFilter}
-              onChange={(e) =>
-                setHabitatFilter(e.target.value as HabitatType | 'all')
-              }
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-            >
-              <option value="all">全部生境類型</option>
-              {(Object.keys(HABITAT_META) as HabitatType[]).map((h) => (
-                <option key={h} value={h}>
-                  {HABITAT_META[h].zh} ({HABITAT_META[h].en})
-                </option>
-              ))}
-            </select>
+            {drawerTab === 'ebird' && isUnlocked && ebirdBundle ? (
+              <>
+                {/* Toggle cyan eBird hotspot markers directly from inside Spot List */}
+                <button
+                  type="button"
+                  onClick={() => setShowEBirdHotspots((v) => !v)}
+                  aria-pressed={showEBirdHotspots}
+                  aria-label="喺地圖顯示 eBird 熱點藍點"
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                    showEBirdHotspots
+                      ? 'border-sky-600 bg-sky-600 text-white'
+                      : 'border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/15 dark:text-sky-300'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                        showEBirdHotspots
+                          ? 'border border-white bg-sky-300'
+                          : 'border border-sky-700 bg-sky-400'
+                      }`}
+                    />
+                    喺地圖顯示 eBird 熱點藍點
+                  </span>
+                  <span className="rounded-full bg-black/15 px-2 py-0.5 text-[10px]">
+                    {showEBirdHotspots ? '已開啟' : '已關閉'}
+                  </span>
+                </button>
 
-            <div className="flex-1 space-y-2 overflow-y-auto pr-1">
-              {filteredSpots.map((spot) => {
-                const active = spot.id === selectedSpotId;
-                const dist = userCoords
-                  ? haversineDistanceKm(userCoords, spot.coordinates)
-                  : null;
-                return (
-                  <button
-                    key={spot.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectSpot(spot.id);
-                      setIsListOpen(false);
-                    }}
-                    className={`w-full rounded-xl border p-3 text-left transition-all ${
-                      active
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/70'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
-                            style={{
-                              backgroundColor: spot.isCustom
-                                ? '#D97706'
-                                : HABITAT_META[spot.primaryHabitat].markerColor,
-                            }}
-                          />
-                          <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                            {spot.zhName}
-                          </span>
+                <input
+                  type="search"
+                  value={ebirdSearchQuery}
+                  onChange={(e) => {
+                    setEBirdSearchQuery(e.target.value);
+                    setShowAllEBirdList(false);
+                  }}
+                  placeholder="搜尋 eBird 熱點名稱（如米埔、蒲台、塱原）…"
+                  aria-label="搜尋 eBird 香港觀鳥熱點"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-sky-500 focus:outline-none"
+                />
+
+                <div className="flex items-center justify-between gap-1.5 text-[11px]">
+                  <span className="text-[var(--text-muted)]">排序：</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setEBirdSort('species')}
+                      className={`rounded-full px-2.5 py-0.5 font-medium transition-colors ${
+                        ebirdSort === 'species'
+                          ? 'bg-sky-600 text-white'
+                          : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      鳥種數多至少
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!userCoords}
+                      onClick={() => setEBirdSort('distance')}
+                      title={
+                        userCoords
+                          ? '依你目前 GPS 距離由近至遠排序'
+                          : '請先點擊地圖右上角定位按鈕啟用距離排序'
+                      }
+                      className={`rounded-full px-2.5 py-0.5 font-medium transition-colors disabled:opacity-45 ${
+                        ebirdSort === 'distance' && userCoords
+                          ? 'bg-sky-600 text-white'
+                          : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      距離最近
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+                  {(showAllEBirdList
+                    ? filteredEBirdHotspots
+                    : filteredEBirdHotspots.slice(0, 80)
+                  ).map((h) => {
+                    const active = selectedEBirdHotspot?.locId === h.locId;
+                    const dist = userCoords
+                      ? haversineDistanceKm(userCoords, [h.lat, h.lng])
+                      : null;
+                    const act = ebirdHotspotActivityMap.get(h.locId);
+                    return (
+                      <button
+                        key={h.locId}
+                        type="button"
+                        onClick={() => {
+                          setShowEBirdHotspots(true);
+                          onSelectSpot(null);
+                          setSelectedEBirdHotspot(h);
+                          setIsListOpen(false);
+                          mapRef.current?.flyTo(
+                            [h.lat, h.lng],
+                            Math.max(mapRef.current.getZoom(), 13),
+                            { duration: 0.65 }
+                          );
+                        }}
+                        className={`w-full rounded-xl border p-2.5 text-left transition-all ${
+                          active
+                            ? 'border-sky-500 bg-sky-500/10'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-sky-500/60'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-full bg-sky-500 shrink-0" />
+                              <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                                {h.locName}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono-sci text-[10px] text-[var(--text-muted)]">
+                              <span>{h.locId}</span>
+                              {h.latestObsDt && (
+                                <span>· 最新 {h.latestObsDt.slice(0, 10)}</span>
+                              )}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <span className="inline-block rounded bg-sky-500/15 px-1.5 py-0.5 font-mono-sci text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                              {h.numSpeciesAllTime} 種
+                            </span>
+                            {dist !== null && (
+                              <p className="mt-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
+                                約 {formatDistanceKm(dist)}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                        <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                          {spot.enName} · {spot.districtZh}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        {spot.isCustom ? (
-                          <span className="inline-block rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                            ★ 自訂
-                          </span>
-                        ) : isUnlocked && spot.featuredSpeciesIds.length > 0 ? (
-                          <span className="inline-block rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                            {spot.featuredSpeciesIds.length} 種
-                          </span>
-                        ) : (
-                          <span className="inline-block rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                            {HABITAT_META[spot.primaryHabitat].zh}
-                          </span>
+                        {act && (act.notableCount > 0 || act.recentCount > 0) && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {act.notableCount > 0 && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-800 dark:text-amber-300">
+                                近14日罕鳥 {act.notableCount}
+                              </span>
+                            )}
+                            {act.recentCount > 0 && (
+                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.2 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                近14日鳥訊 {act.recentCount}
+                              </span>
+                            )}
+                          </div>
                         )}
-                        {dist !== null && (
-                          <p className="mt-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
-                            約 {formatDistanceKm(dist)}
+                      </button>
+                    );
+                  })}
+
+                  {!showAllEBirdList && filteredEBirdHotspots.length > 80 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllEBirdList(true)}
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 text-center text-xs font-semibold text-sky-700 hover:bg-sky-500/10 dark:text-sky-300"
+                    >
+                      顯示全部 {filteredEBirdHotspots.length} 個 eBird 熱點
+                    </button>
+                  )}
+
+                  {filteredEBirdHotspots.length === 0 && (
+                    <p className="py-8 text-center text-xs text-[var(--text-muted)]">
+                      沒有符合「{ebirdSearchQuery}」嘅 eBird 熱點。
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="搜尋景點中文／英文名或地區…"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(['all', 'NT', 'HKI', 'Islands'] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRegionFilter(r)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        regionFilter === r
+                          ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                          : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                      }`}
+                    >
+                      {r === 'all' ? '全港區域' : REGION_META[r].zh}
+                    </button>
+                  ))}
+                </div>
+
+                <select
+                  aria-label="生境類型篩選"
+                  value={habitatFilter}
+                  onChange={(e) =>
+                    setHabitatFilter(e.target.value as HabitatType | 'all')
+                  }
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="all">全部生境類型</option>
+                  {(Object.keys(HABITAT_META) as HabitatType[]).map((h) => (
+                    <option key={h} value={h}>
+                      {HABITAT_META[h].zh} ({HABITAT_META[h].en})
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex-1 space-y-2 overflow-y-auto pr-1">
+                  {filteredSpots.map((spot) => {
+                    const active = spot.id === selectedSpotId;
+                    const dist = userCoords
+                      ? haversineDistanceKm(userCoords, spot.coordinates)
+                      : null;
+                    return (
+                      <button
+                        key={spot.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedEBirdHotspot(null);
+                          onSelectSpot(spot.id);
+                          setIsListOpen(false);
+                        }}
+                        className={`w-full rounded-xl border p-3 text-left transition-all ${
+                          active
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/70'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="h-2.5 w-2.5 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: spot.isCustom
+                                    ? '#D97706'
+                                    : HABITAT_META[spot.primaryHabitat].markerColor,
+                                }}
+                              />
+                              <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                                {spot.zhName}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                              {spot.enName} · {spot.districtZh}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            {spot.isCustom ? (
+                              <span className="inline-block rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                ★ 自訂
+                              </span>
+                            ) : isUnlocked && spot.featuredSpeciesIds.length > 0 ? (
+                              <span className="inline-block rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                                {spot.featuredSpeciesIds.length} 種
+                              </span>
+                            ) : (
+                              <span className="inline-block rounded bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                                {HABITAT_META[spot.primaryHabitat].zh}
+                              </span>
+                            )}
+                            {dist !== null && (
+                              <p className="mt-0.5 text-[10px] font-medium text-[var(--accent-primary)]">
+                                約 {formatDistanceKm(dist)}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {spot.permitRequired && (
+                          <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-amber)]">
+                            <AlertTriangle className="h-3 w-3" /> 須持許可證或參加導賞團
                           </p>
                         )}
-                      </div>
-                    </div>
-                    {spot.permitRequired && (
-                      <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-amber)]">
-                        <AlertTriangle className="h-3 w-3" /> 須持許可證或參加導賞團
-                      </p>
-                    )}
-                  </button>
-                );
-              })}
-              {filteredSpots.length === 0 && (
-                <p className="py-8 text-center text-xs text-[var(--text-muted)]">
-                  沒有符合條件嘅生態景點。
-                </p>
-              )}
-            </div>
+                      </button>
+                    );
+                  })}
+                  {filteredSpots.length === 0 && (
+                    <p className="py-8 text-center text-xs text-[var(--text-muted)]">
+                      沒有符合條件嘅生態景點。
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
           </aside>
         </>
       )}

@@ -190,7 +190,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.10.0 eBird HK Integration, Dual-Source Animal Sounds, Literature Archive & Multi-Kingdom Integration', () => {
+describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBird Hotspots & Multi-Kingdom Integration', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -238,6 +238,30 @@ describe('HK BioAtlas v2.10.0 eBird HK Integration, Dual-Source Animal Sounds, L
             '示例鳳蝶',
             'Sample Birdwing',
             650,
+            [],
+            'AFCD',
+            '鳳蝶亞科',
+            'Papiliona',
+            '示例鳳蝶屬',
+            'Glossata',
+            '有喙亞目',
+            'Papilionoidea',
+            '鳳蝶總科',
+          ],
+          [
+            'in-1b',
+            'Papiliona nophoto',
+            'Author, 1910',
+            'Insecta',
+            '昆蟲綱',
+            'Lepidoptera',
+            '鱗翅目',
+            'Papilionidae',
+            '鳳蝶科',
+            'Papilioninae',
+            '示例無圖鳳蝶',
+            'Unpictured Birdwing',
+            652,
             [],
             'AFCD',
             '鳳蝶亞科',
@@ -797,6 +821,74 @@ describe('HK BioAtlas v2.10.0 eBird HK Integration, Dual-Source Animal Sounds, L
             return { ok: true, json: async () => env };
           }
         }
+        if (u.includes('zh.wikipedia.org/w/api.php')) {
+          return {
+            ok: true,
+            json: async () => ({
+              query: {
+                pages: [
+                  {
+                    pageid: 501,
+                    title: '示例鳳蝶屬',
+                    extract: '示例鳳蝶屬是鳳蝶科下具代表性之分類群（維基百科測試摘錄）。',
+                    fullurl: 'https://zh.wikipedia.org/wiki/Papiliona',
+                  },
+                ],
+              },
+            }),
+          };
+        }
+        if (u.includes('api.inaturalist.org/v1/taxa') && u.includes('rank=genus')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                {
+                  id: 77701,
+                  name: 'Papiliona',
+                  rank: 'genus',
+                  iconic_taxon_name: 'Insecta',
+                },
+              ],
+            }),
+          };
+        }
+        if (u.includes('api.inaturalist.org/v1/observations/species_counts') && u.includes('taxon_id=77701')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 2,
+              results: [
+                {
+                  count: 42,
+                  taxon: {
+                    id: 77710,
+                    name: 'Papiliona alpha',
+                    preferred_common_name: '示例鳳蝶',
+                    default_photo: {
+                      medium_url: 'https://example.org/papiliona-alpha.jpg',
+                      attribution: '(c) Test HK Butterflies',
+                      license_code: 'cc-by',
+                    },
+                  },
+                },
+                {
+                  count: 3,
+                  taxon: {
+                    id: 77711,
+                    name: 'Papiliona extrahk',
+                    preferred_common_name: '香港額外鳳蝶',
+                    default_photo: {
+                      medium_url: 'https://example.org/papiliona-extra.jpg',
+                      attribution: '(c) Test Extra',
+                      license_code: 'cc-by-nc',
+                    },
+                  },
+                },
+              ],
+            }),
+          };
+        }
         if (u.includes('observations/histogram')) {
           return {
             ok: true,
@@ -863,16 +955,17 @@ describe('HK BioAtlas v2.10.0 eBird HK Integration, Dual-Source Animal Sounds, L
     );
   });
 
-  it('starts in Simple Mode (v2.10.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.11.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.10.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.11.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
-    // Only Eco Map + Take Notes tabs exist when locked; eBird Hotspots layer stays hidden
+    // Only Eco Map + Take Notes tabs exist when locked; Tree of Life & eBird Hotspots stay hidden
     expect(screen.getByRole('button', { name: '生態地圖' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '隨手筆記' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '生命樹' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '寄主生態與文獻' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /切換 eBird 香港觀鳥熱點圖層/ })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/快速搜尋精選物種/)).not.toBeInTheDocument();
@@ -937,6 +1030,7 @@ describe('HK BioAtlas v2.10.0 eBird HK Integration, Dual-Source Animal Sounds, L
       const nav = screen.getByRole('navigation', { name: '主導覽選單' });
       const navBtns = within(nav).getAllByRole('button');
       expect(navBtns[0]).toHaveTextContent('物種名錄與圖鑑');
+      expect(navBtns[1]).toHaveTextContent('生命樹');
       const litIdx = navBtns.findIndex((b) => b.textContent?.trim() === '文獻');
       const ecoIdx = navBtns.findIndex((b) => b.textContent?.trim() === '寄主生態與文獻');
       expect(litIdx).toBeGreaterThan(-1);
@@ -1156,20 +1250,67 @@ describe('HK BioAtlas v2.10.0 eBird HK Integration, Dual-Source Animal Sounds, L
     });
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Verify unlocked Map tab exposes toggleable eBird HK Hotspots layer button
-    fireEvent.click(screen.getByRole('button', { name: '生態地圖' }));
-    const ebirdHotspotsBtn = await screen.findByRole('button', {
-      name: '切換 eBird 香港觀鳥熱點圖層',
-    });
-    expect(ebirdHotspotsBtn).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(ebirdHotspotsBtn);
-    expect(ebirdHotspotsBtn).toHaveAttribute('aria-pressed', 'true');
+    // Verify new Tree of Life tab: jump to Genus Papiliona -> Wikipedia summary, personal note, dichotomous key,
+    // AND complete Genus HK Field-Guide (pictured + UN-pictured official species + iNat HK extra species)!
+    fireEvent.click(screen.getByRole('button', { name: '生命樹' }));
+    const treeSearch = await screen.findByLabelText('搜尋生命樹分類節點');
+    fireEvent.change(treeSearch, { target: { value: 'Papiliona' } });
+    fireEvent.click(await screen.findByRole('button', { name: /示例鳳蝶屬/ }));
 
-    // Lock via header lock button -> returns immediately to Simple Mode and hides eBird Hotspots!
+    await waitFor(
+      () => {
+        expect(
+          screen.getByText(/示例鳳蝶屬是鳳蝶科下具代表性之分類群/)
+        ).toBeInTheDocument();
+        const gallery = screen.getByLabelText('Papiliona 屬級香港實拍圖鑑');
+        expect(within(gallery).getByText('示例鳳蝶')).toBeInTheDocument();
+        expect(within(gallery).getByText('示例無圖鳳蝶')).toBeInTheDocument();
+        expect(within(gallery).getByText('暫無 iNaturalist 實拍圖片')).toBeInTheDocument();
+        expect(within(gallery).getByText('香港額外鳳蝶')).toBeInTheDocument();
+        expect(within(gallery).getByText('iNaturalist HK 紀錄')).toBeInTheDocument();
+      },
+      { timeout: 3500 }
+    );
+
+    // Save personal taxon note on this Genus
+    fireEvent.click(screen.getByRole('button', { name: '新增分類筆記' }));
+    fireEvent.change(screen.getByLabelText('分類總述／權威描述摘錄'), {
+      target: { value: '個人野外記錄：後翅常有尾突。' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '儲存分類筆記' }));
+    expect(screen.getByText('個人野外記錄：後翅常有尾突。')).toBeInTheDocument();
+
+    // Clicking the UN-pictured official species in Genus Gallery still opens SpeciesDetailModal!
+    const genusGallery = screen.getByLabelText('Papiliona 屬級香港實拍圖鑑');
+    fireEvent.click(within(genusGallery).getByText('示例無圖鳳蝶'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+
+    // Verify unlocked Map tab has ZERO overlapping top-bar eBird pill, and integrates eBird hotspots inside left Spot List drawer!
+    fireEvent.click(screen.getByRole('button', { name: '生態地圖' }));
+    expect(
+      screen.queryByRole('button', { name: '切換 eBird 香港觀鳥熱點圖層' })
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /開啟或收合香港生態景點清單/ }));
+    const ebirdTab = await screen.findByRole('tab', { name: /eBird 熱點/ });
+    fireEvent.click(ebirdTab);
+    const mapDotsToggle = screen.getByRole('button', {
+      name: '喺地圖顯示 eBird 熱點藍點',
+    });
+    expect(mapDotsToggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(mapDotsToggle);
+    expect(mapDotsToggle).toHaveAttribute('aria-pressed', 'true');
+    // Select eBird hotspot from left Spot List drawer -> opens floating eBird hotspot detail sheet
+    fireEvent.click(screen.getByRole('button', { name: /Mai Po eBird Hotspot/ }));
+    expect(
+      screen.getByLabelText('Mai Po eBird Hotspot 米埔觀鳥熱點 eBird 熱點詳情')
+    ).toBeInTheDocument();
+
+    // Lock via header lock button -> returns immediately to Simple Mode and hides Tree of Life & eBird Hotspots!
     fireEvent.click(screen.getByRole('button', { name: '鎖定並返回簡約模式' }));
 
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '切換 eBird 香港觀鳥熱點圖層' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '生命樹' })).not.toBeInTheDocument();
     expect(localStorage.getItem('hk_bioatlas_vault_key_v1')).toBeNull();
-  });
+  }, 15000);
 });
