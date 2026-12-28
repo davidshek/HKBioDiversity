@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearApiCache } from '../cache';
-import { fetchGenusHKSpeciesGallery } from '../inaturalist';
+import {
+  fetchGenusHKSpeciesGallery,
+  fetchSpeciesHKMapPoints,
+  fetchTaxonHKSpeciesGallery,
+} from '../inaturalist';
 import { fetchTaxonAuthoritativeSummary } from '../taxonEncyclopedia';
 import {
   deletePersonalTaxonNote,
@@ -12,7 +16,11 @@ import {
   serializeTaxonNotesToMarkdown,
   upsertPersonalTaxonNote,
 } from '../taxonNotesStorage';
-import { buildTreeOfLife, searchTreeNodes } from '../treeOfLifeBuilder';
+import {
+  buildTreeOfLife,
+  collectOfficialSpeciesForNode,
+  searchTreeNodes,
+} from '../treeOfLifeBuilder';
 import type { OfficialChecklistSpecies } from '../../types/biodiversity';
 
 const SAMPLE_SPECIES: OfficialChecklistSpecies[] = [
@@ -276,5 +284,118 @@ describe('Tree of Life Builder, Personal Taxon Notes & Authoritative Lookup', ()
     expect(gallery.species).toHaveLength(1);
     expect(gallery.species[0].hkObsCount).toBe(15);
     expect(gallery.species[0].photoUrl).toBe('https://example.org/hk.jpg');
+  });
+
+  it('collects all official species under Order/Family nodes and supports Month + Spot Radius iNat filtering & Species HK map points', async () => {
+    const idx = buildTreeOfLife(SAMPLE_SPECIES);
+    const familySpecies = collectOfficialSpeciesForNode(
+      idx,
+      'family:Papilionidae'
+    );
+    expect(familySpecies.map((s) => s.scientificName)).toEqual([
+      'Papilio polytes',
+      'Papilio rarehk',
+    ]);
+
+    const seenUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        seenUrls.push(u);
+        if (u.includes('/v1/taxa?q=Papilionidae&rank=family')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                { id: 47223, name: 'Papilionidae', rank: 'family', iconic_taxon_name: 'Insecta' },
+              ],
+            }),
+          };
+        }
+        if (u.includes('/v1/observations/species_counts') && u.includes('taxon_id=47223')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 1,
+              results: [
+                {
+                  count: 18,
+                  taxon: {
+                    id: 51588,
+                    name: 'Papilio polytes',
+                    preferred_common_name: '玉帶鳳蝶',
+                    default_photo: {
+                      medium_url: 'https://example.org/polytes.jpg',
+                      attribution: '(c) HK',
+                      license_code: 'cc-by',
+                    },
+                  },
+                },
+              ],
+            }),
+          };
+        }
+        if (u.includes('/v1/observations?') && u.includes('taxon_id=51588')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 2,
+              results: [
+                {
+                  id: 10001,
+                  observed_on: '2026-05-12',
+                  place_guess: 'Tai Po Kau, Hong Kong',
+                  obscured: false,
+                  geojson: { type: 'Point', coordinates: [114.18, 22.43] },
+                  uri: 'https://www.inaturalist.org/observations/10001',
+                  user: { name: 'HK Observer' },
+                  taxon: { name: 'Papilio polytes', preferred_common_name: '玉帶鳳蝶' },
+                },
+                {
+                  id: 10002,
+                  observed_on: '2026-05-10',
+                  place_guess: 'Hong Kong (Obscured)',
+                  obscured: true,
+                  geojson: { type: 'Point', coordinates: [114.15, 22.38] },
+                  uri: 'https://www.inaturalist.org/observations/10002',
+                  user: { name: 'HK Observer 2' },
+                  taxon: { name: 'Papilio polytes', preferred_common_name: '玉帶鳳蝶' },
+                },
+              ],
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      })
+    );
+
+    const famGallery = await fetchTaxonHKSpeciesGallery({
+      taxonName: 'Papilionidae',
+      rank: 'family',
+      kingdom: 'Animalia',
+      month: 5,
+      lat: 22.4333,
+      lng: 114.1783,
+      radiusKm: 3,
+      placeLabel: '大埔滘自然護理區 (3 km)',
+    });
+    expect(famGallery.inatTaxonId).toBe(47223);
+    expect(famGallery.species).toHaveLength(1);
+    expect(
+      seenUrls.some(
+        (u) => u.includes('month=5') && u.includes('lat=22.43330') && u.includes('radius=3')
+      )
+    ).toBe(true);
+
+    const mapPts = await fetchSpeciesHKMapPoints({
+      scientificName: 'Papilio polytes',
+      inatTaxonId: 51588,
+      month: 5,
+    });
+    expect(mapPts.totalResults).toBe(2);
+    expect(mapPts.observations).toHaveLength(2);
+    expect(mapPts.observations[0].coordinates).toEqual([22.43, 114.18]);
+    expect(mapPts.observations[1].obscured).toBe(true);
   });
 });

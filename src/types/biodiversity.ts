@@ -758,3 +758,25 @@ export interface GenusHKGalleryResult {
   hkTotalSpeciesCount: number;
   species: GenusHKPhotoSpecies[];
 }
+
+export interface TaxonHKGalleryResult {
+  taxonName: string;
+  rank: 'order' | 'family' | 'genus';
+  inatTaxonId: number | null;
+  inatUrl: string;
+  hkTotalSpeciesCount: number;
+  species: GenusHKPhotoSpecies[];
+  month?: number | 'all';
+  placeLabel?: string;
+}
+
+export interface SpeciesMapFocusRequest {
+  scientificName: string;
+  zhName: string;
+  enName?: string;
+  inatTaxonId?: number | null;
+  isBird?: boolean;
+  ebirdSpeciesCode?: string;
+  locationSensitivity?: 'standard' | 'high';
+  initialMonth?: number | 'all';
+}

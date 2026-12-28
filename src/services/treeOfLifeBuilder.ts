@@ -285,3 +285,32 @@ export function searchTreeNodes(
   );
   return matches.slice(0, limit).map((m) => m.node);
 }
+
+/**
+ * Recursively collects ALL official HK species beneath any node (Order, Family, Genus, etc.),
+ * sorted by scientificName, guaranteeing 100% completeness including unpictured species.
+ */
+export function collectOfficialSpeciesForNode(
+  index: TreeOfLifeIndex,
+  nodeKey: string
+): OfficialChecklistSpecies[] {
+  const start = index.byKey[nodeKey];
+  if (!start) return [];
+  if (start.rank === 'genus') return [...start.species];
+
+  const out: OfficialChecklistSpecies[] = [];
+  const stack: TreeTaxonNode[] = [start];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (cur.rank === 'genus') {
+      for (const sp of cur.species) out.push(sp);
+    } else {
+      for (const ck of cur.childrenKeys) {
+        const child = index.byKey[ck];
+        if (child) stack.push(child);
+      }
+    }
+  }
+  out.sort((a, b) => a.scientificName.localeCompare(b.scientificName));
+  return out;
+}

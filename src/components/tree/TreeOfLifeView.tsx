@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
+  Calendar,
   Camera,
   ChevronDown,
   ChevronRight,
@@ -12,16 +13,22 @@ import {
   ImageOff,
   KeyRound,
   Layers,
+  LayoutGrid,
+  List,
   Loader2,
+  MapPin,
+  Navigation,
   NotebookPen,
   Plus,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { fetchGenusHKSpeciesGallery } from '../../services/inaturalist';
+import { MONTH_LABELS } from '../../data/constants';
+import { fetchTaxonHKSpeciesGallery } from '../../services/inaturalist';
 import {
   loadAllOfficialBiodiversity,
   normalizeBinomialKey,
@@ -39,6 +46,7 @@ import {
 } from '../../services/taxonNotesStorage';
 import {
   buildTreeOfLife,
+  collectOfficialSpeciesForNode,
   searchTreeNodes,
   TREE_RANK_META,
   type TreeOfLifeIndex,
@@ -47,20 +55,24 @@ import {
 import type {
   DichotomousKey,
   DichotomousKeyCouplet,
-  GenusHKGalleryResult,
+  EcoSpot,
   GenusHKPhotoSpecies,
   OfficialChecklistSpecies,
   PersonalTaxonNotesMap,
+  SpeciesMapFocusRequest,
   TaxonAuthoritativeSummary,
+  TaxonHKGalleryResult,
   TaxonomyFilterJumpRequest,
 } from '../../types/biodiversity';
 
 interface TreeOfLifeViewProps {
+  spots: EcoSpot[];
   onSelectOfficialSpecies: (item: OfficialChecklistSpecies) => void;
   onJumpToTaxonomy?: (req: TaxonomyFilterJumpRequest) => void;
+  onShowSpeciesOnMap?: (req: SpeciesMapFocusRequest) => void;
 }
 
-interface MergedGenusSpeciesCard {
+interface MergedTaxonSpeciesCard {
   key: string;
   scientificName: string;
   zhName: string;
@@ -70,10 +82,19 @@ interface MergedGenusSpeciesCard {
   hasPhoto: boolean;
   hkObsCount: number;
   isInatOnly: boolean;
+  matchedSpatioTemporal: boolean;
 }
 
-type GenusGalleryFilter = 'all' | 'official' | 'with_photo' | 'no_photo' | 'inat_only';
-type GenusGallerySort = 'photo_first' | 'obs_desc' | 'alpha';
+type TaxonGalleryFilter =
+  | 'all'
+  | 'matched_st'
+  | 'official'
+  | 'with_photo'
+  | 'no_photo'
+  | 'inat_only';
+type TaxonGallerySort = 'photo_first' | 'obs_desc' | 'alpha';
+
+const GALLERY_PAGE_STEP = 60;
 
 function triggerFileDownload(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -86,8 +107,10 @@ function triggerFileDownload(filename: string, content: string, mime: string) {
 }
 
 export function TreeOfLifeView({
+  spots,
   onSelectOfficialSpecies,
   onJumpToTaxonomy,
+  onShowSpeciesOnMap,
 }: TreeOfLifeViewProps) {
   const [treeIndex, setTreeIndex] = useState<TreeOfLifeIndex | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
@@ -102,6 +125,17 @@ export function TreeOfLifeView({
   const [jumpQuery, setJumpQuery] = useState('');
   const [childFilter, setChildFilter] = useState('');
   const [childSort, setChildSort] = useState<'count' | 'alpha'>('count');
+
+  // Order / Family 1-click toggle into Visual Hong Kong Field-Guide mode
+  const [taxonVisualMode, setTaxonVisualMode] = useState(false);
+
+  // Spatio-temporal filters for Visual Field-Guide (Month 1-12 + Spot / GPS radius)
+  const [galleryMonth, setGalleryMonth] = useState<number | 'all'>('all');
+  const [galleryPlaceId, setGalleryPlaceId] = useState<string>('all');
+  const [galleryRadiusKm, setGalleryRadiusKm] = useState<number>(3);
+  const [gpsCoords, setGpsCoords] = useState<[number, number] | null>(null);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
   // Authoritative Wikipedia (zh-HK / EN) taxon summary
   const [wikiSummary, setWikiSummary] =
@@ -128,14 +162,18 @@ export function TreeOfLifeView({
   const [couplet1BInput, setCouplet1BInput] = useState('');
   const [couplet1BResult, setCouplet1BResult] = useState('');
 
-  // Genus Visual HK Field-Guide (iNaturalist HK place_id=7613)
-  const [genusGallery, setGenusGallery] = useState<GenusHKGalleryResult | null>(
+  // Visual HK Field-Guide (Order / Family / Genus via iNaturalist HK place_id=7613)
+  const [taxonGallery, setTaxonGallery] = useState<TaxonHKGalleryResult | null>(
     null
   );
-  const [loadingGenusGallery, setLoadingGenusGallery] = useState(false);
-  const [genusGalleryError, setGenusGalleryError] = useState<string | null>(null);
-  const [genusFilter, setGenusFilter] = useState<GenusGalleryFilter>('all');
-  const [genusSort, setGenusSort] = useState<GenusGallerySort>('photo_first');
+  const [loadingGallery, setLoadingGallery] = useState(false);
+  const [galleryError, setGalleryError] = useState<string | null>(null);
+  const [galleryFilter, setGalleryFilter] = useState<TaxonGalleryFilter>('all');
+  const [gallerySort, setGallerySort] =
+    useState<TaxonGallerySort>('photo_first');
+  const [visibleLimit, setVisibleLimit] = useState(GALLERY_PAGE_STEP);
+
+  const currentMonthNum = useMemo(() => new Date().getMonth() + 1, []);
 
   useEffect(() => {
     savePersonalTaxonNotes(taxonNotesMap);
@@ -170,6 +208,36 @@ export function TreeOfLifeView({
     return treeIndex.byKey[selectedKey] ?? null;
   }, [treeIndex, selectedKey]);
 
+  const supportsVisualGallery =
+    selectedNode?.rank === 'order' ||
+    selectedNode?.rank === 'family' ||
+    selectedNode?.rank === 'genus';
+
+  const isVisualGalleryActive =
+    selectedNode?.rank === 'genus' ||
+    (supportsVisualGallery && taxonVisualMode);
+
+  const selectedSpotForFilter = useMemo(() => {
+    if (galleryPlaceId === 'all' || galleryPlaceId === 'gps') return null;
+    return spots.find((s) => s.id === galleryPlaceId) ?? null;
+  }, [spots, galleryPlaceId]);
+
+  const activeGeoCoords = useMemo<[number, number] | null>(() => {
+    if (galleryPlaceId === 'gps') return gpsCoords;
+    if (selectedSpotForFilter) return selectedSpotForFilter.coordinates;
+    return null;
+  }, [galleryPlaceId, gpsCoords, selectedSpotForFilter]);
+
+  const activePlaceLabel = useMemo(() => {
+    if (galleryPlaceId === 'gps') return `我的附近 ${galleryRadiusKm} km`;
+    if (selectedSpotForFilter)
+      return `${selectedSpotForFilter.zhName} (${galleryRadiusKm} km)`;
+    return '全香港';
+  }, [galleryPlaceId, selectedSpotForFilter, galleryRadiusKm]);
+
+  const hasSpatioTemporalFilter =
+    galleryMonth !== 'all' || activeGeoCoords !== null;
+
   const breadcrumbNodes = useMemo<TreeTaxonNode[]>(() => {
     if (!treeIndex || !selectedNode) return [];
     const chain: TreeTaxonNode[] = [];
@@ -185,14 +253,16 @@ export function TreeOfLifeView({
     return searchTreeNodes(treeIndex, jumpQuery, 18);
   }, [treeIndex, jumpQuery]);
 
-  // Reset per-node UI controls & fetch authoritative Wikipedia summary when selectedNode changes
+  // Reset per-node controls & fetch Wikipedia authoritative summary when selectedNode changes
   useEffect(() => {
     setChildFilter('');
     setIsEditingNote(false);
     setIsAddingKey(false);
-    setGenusFilter('all');
-    setGenusGallery(null);
-    setGenusGalleryError(null);
+    setTaxonVisualMode(false);
+    setVisibleLimit(GALLERY_PAGE_STEP);
+    setTaxonGallery(null);
+    setGalleryError(null);
+    setGalleryFilter(hasSpatioTemporalFilter ? 'matched_st' : 'all');
 
     if (!selectedNode) {
       setWikiSummary(null);
@@ -200,7 +270,6 @@ export function TreeOfLifeView({
       return;
     }
 
-    // Auto-expand ancestors in desktop sidebar tree
     setExpandedSidebarKeys((prev) => {
       const next = new Set(prev);
       for (const ak of selectedNode.ancestorKeys) next.add(ak);
@@ -228,40 +297,105 @@ export function TreeOfLifeView({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedNode]);
 
-  // Fetch iNaturalist HK species photos whenever the user navigates to ANY Genus
+  // Switch filter pill automatically when user activates or clears Month/Location filter
   useEffect(() => {
-    if (!selectedNode || selectedNode.rank !== 'genus') {
-      setGenusGallery(null);
-      setLoadingGenusGallery(false);
+    setVisibleLimit(GALLERY_PAGE_STEP);
+    if (hasSpatioTemporalFilter) {
+      setGalleryFilter('matched_st');
+    } else if (galleryFilter === 'matched_st') {
+      setGalleryFilter('all');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasSpatioTemporalFilter, galleryMonth, galleryPlaceId, galleryRadiusKm]);
+
+  // Fetch iNaturalist HK species visual gallery whenever visual mode is active (Order / Family / Genus)
+  useEffect(() => {
+    if (
+      !selectedNode ||
+      !isVisualGalleryActive ||
+      (selectedNode.rank !== 'order' &&
+        selectedNode.rank !== 'family' &&
+        selectedNode.rank !== 'genus')
+    ) {
+      setTaxonGallery(null);
+      setLoadingGallery(false);
       return;
     }
 
     let cancelled = false;
-    setLoadingGenusGallery(true);
-    setGenusGalleryError(null);
-    fetchGenusHKSpeciesGallery(selectedNode.scientificName, selectedNode.kingdom)
+    setLoadingGallery(true);
+    setGalleryError(null);
+
+    fetchTaxonHKSpeciesGallery({
+      taxonName: selectedNode.scientificName,
+      rank: selectedNode.rank,
+      kingdom: selectedNode.kingdom,
+      month: galleryMonth,
+      lat: activeGeoCoords?.[0],
+      lng: activeGeoCoords?.[1],
+      radiusKm: galleryRadiusKm,
+      placeLabel: activePlaceLabel,
+      perPage: 100,
+    })
       .then((res) => {
-        if (!cancelled) setGenusGallery(res);
+        if (!cancelled) setTaxonGallery(res);
       })
       .catch((err) => {
         if (!cancelled) {
-          setGenusGalleryError(
+          setGalleryError(
             err instanceof Error
               ? err.message
-              : 'iNaturalist 香港屬圖鑑暫未能連線，以下仍完整列出本地官方名錄物種。'
+              : 'iNaturalist 香港圖鑑暫未能連線，以下仍完整列出本地官方名錄物種。'
           );
         }
       })
       .finally(() => {
-        if (!cancelled) setLoadingGenusGallery(false);
+        if (!cancelled) setLoadingGallery(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [selectedNode]);
+  }, [
+    selectedNode,
+    isVisualGalleryActive,
+    galleryMonth,
+    activeGeoCoords,
+    galleryRadiusKm,
+    activePlaceLabel,
+  ]);
+
+  function handleSelectPlaceFilter(val: string) {
+    setGpsError(null);
+    if (val !== 'gps') {
+      setGalleryPlaceId(val);
+      return;
+    }
+    if (gpsCoords) {
+      setGalleryPlaceId('gps');
+      return;
+    }
+    if (!navigator.geolocation) {
+      setGpsError('此瀏覽器唔支援地理定位，請改選上方香港生態景點。');
+      return;
+    }
+    setLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCoords([pos.coords.latitude, pos.coords.longitude]);
+        setGalleryPlaceId('gps');
+        setLocatingGps(false);
+      },
+      () => {
+        setGpsError('未能取得 GPS 定位，請改選香港生態景點。');
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  }
 
   const currentPersonalNote = selectedNode
     ? taxonNotesMap[selectedNode.key] ?? null
@@ -417,12 +551,18 @@ export function TreeOfLifeView({
     return filtered;
   }, [treeIndex, selectedNode, childFilter, childSort]);
 
-  // Complete merged Genus Visual Field-Guide (Official HK species + iNaturalist HK photos + iNat HK extra species)
-  const mergedGenusCards = useMemo<MergedGenusSpeciesCard[]>(() => {
-    if (!selectedNode || selectedNode.rank !== 'genus') return [];
+  // All official species beneath selected Order / Family / Genus node
+  const nodeOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(() => {
+    if (!treeIndex || !selectedNode || !isVisualGalleryActive) return [];
+    return collectOfficialSpeciesForNode(treeIndex, selectedNode.key);
+  }, [treeIndex, selectedNode, isVisualGalleryActive]);
+
+  // Complete merged Visual Field-Guide cards (Official HK species + iNaturalist HK photos + iNat HK extra species)
+  const mergedGalleryCards = useMemo<MergedTaxonSpeciesCard[]>(() => {
+    if (!selectedNode || !isVisualGalleryActive) return [];
 
     const inatByBinomial = new Map<string, GenusHKPhotoSpecies>();
-    for (const item of genusGallery?.species ?? []) {
+    for (const item of taxonGallery?.species ?? []) {
       const bin = normalizeBinomialKey(item.scientificName);
       if (bin && !inatByBinomial.has(bin)) {
         inatByBinomial.set(bin, item);
@@ -430,10 +570,9 @@ export function TreeOfLifeView({
     }
 
     const matchedInatBins = new Set<string>();
-    const cards: MergedGenusSpeciesCard[] = [];
+    const cards: MergedTaxonSpeciesCard[] = [];
 
-    // 1. ALL official HK catalog species in this genus (100% completeness: pictured OR unpictured!)
-    for (const sp of selectedNode.species) {
+    for (const sp of nodeOfficialSpecies) {
       const bin = normalizeBinomialKey(sp.scientificName);
       const inatMatch = inatByBinomial.get(bin);
       if (inatMatch) matchedInatBins.add(bin);
@@ -447,11 +586,11 @@ export function TreeOfLifeView({
         hasPhoto: Boolean(inatMatch?.photoUrl),
         hkObsCount: inatMatch?.hkObsCount ?? 0,
         isInatOnly: false,
+        matchedSpatioTemporal: Boolean(inatMatch),
       });
     }
 
-    // 2. Additional Hong Kong species recorded on iNaturalist HK not yet in local official catalog
-    for (const item of genusGallery?.species ?? []) {
+    for (const item of taxonGallery?.species ?? []) {
       const bin = normalizeBinomialKey(item.scientificName);
       if (matchedInatBins.has(bin)) continue;
       cards.push({
@@ -463,55 +602,60 @@ export function TreeOfLifeView({
         hasPhoto: Boolean(item.photoUrl),
         hkObsCount: item.hkObsCount,
         isInatOnly: true,
+        matchedSpatioTemporal: true,
       });
     }
 
     return cards;
-  }, [selectedNode, genusGallery]);
+  }, [selectedNode, isVisualGalleryActive, nodeOfficialSpecies, taxonGallery]);
 
-  const genusStats = useMemo(() => {
+  const galleryStats = useMemo(() => {
     let official = 0;
     let withPhoto = 0;
     let noPhoto = 0;
     let inatOnly = 0;
-    for (const c of mergedGenusCards) {
+    let matchedSt = 0;
+    for (const c of mergedGalleryCards) {
       if (c.isInatOnly) inatOnly++;
       else official++;
       if (c.hasPhoto) withPhoto++;
       else noPhoto++;
+      if (c.matchedSpatioTemporal) matchedSt++;
     }
     return {
-      total: mergedGenusCards.length,
+      total: mergedGalleryCards.length,
       official,
       withPhoto,
       noPhoto,
       inatOnly,
+      matchedSt,
     };
-  }, [mergedGenusCards]);
+  }, [mergedGalleryCards]);
 
-  const displayedGenusCards = useMemo(() => {
-    const filtered = mergedGenusCards.filter((c) => {
-      if (genusFilter === 'official') return !c.isInatOnly;
-      if (genusFilter === 'with_photo') return c.hasPhoto;
-      if (genusFilter === 'no_photo') return !c.hasPhoto;
-      if (genusFilter === 'inat_only') return c.isInatOnly;
+  const displayedGalleryCards = useMemo(() => {
+    const filtered = mergedGalleryCards.filter((c) => {
+      if (galleryFilter === 'matched_st') return c.matchedSpatioTemporal;
+      if (galleryFilter === 'official') return !c.isInatOnly;
+      if (galleryFilter === 'with_photo') return c.hasPhoto;
+      if (galleryFilter === 'no_photo') return !c.hasPhoto;
+      if (galleryFilter === 'inat_only') return c.isInatOnly;
       return true;
     });
 
     return [...filtered].sort((a, b) => {
-      if (genusSort === 'photo_first') {
+      if (gallerySort === 'photo_first') {
         if (a.hasPhoto !== b.hasPhoto) return a.hasPhoto ? -1 : 1;
         if (a.isInatOnly !== b.isInatOnly) return a.isInatOnly ? 1 : -1;
         if (b.hkObsCount !== a.hkObsCount) return b.hkObsCount - a.hkObsCount;
         return a.scientificName.localeCompare(b.scientificName);
       }
-      if (genusSort === 'obs_desc') {
+      if (gallerySort === 'obs_desc') {
         if (b.hkObsCount !== a.hkObsCount) return b.hkObsCount - a.hkObsCount;
         return a.scientificName.localeCompare(b.scientificName);
       }
       return a.scientificName.localeCompare(b.scientificName);
     });
-  }, [mergedGenusCards, genusFilter, genusSort]);
+  }, [mergedGalleryCards, galleryFilter, gallerySort]);
 
   function toggleSidebarExpand(key: string) {
     setExpandedSidebarKeys((prev) => {
@@ -602,21 +746,25 @@ export function TreeOfLifeView({
   }
 
   const totalPersonalNotes = Object.keys(taxonNotesMap).length;
+  const isOrderOrFamily =
+    selectedNode?.rank === 'order' || selectedNode?.rank === 'family';
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="min-w-0 max-w-full overflow-x-clip space-y-3 sm:space-y-4">
       {/* Header + Cross-Rank Taxon Jump Search + Backup Controls */}
-      <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs sm:p-4">
+      <section className="min-w-0 max-w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2 className="flex items-center gap-1.5 font-serif-editorial text-base font-bold text-[var(--text-primary)] sm:text-lg">
               <GitFork className="h-4 w-4 shrink-0 text-[var(--accent-primary)] sm:h-5 sm:w-5" />
-              香港生命樹（Tree of Life）與屬級香港圖鑑
+              <span className="min-w-0 break-words">
+                香港生命樹（Tree of Life）與香港圖鑑
+              </span>
             </h2>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              由界 → 門 → 綱 → 目 → 科 → 屬 → 種完整梳理全港{' '}
+            <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-muted)]">
+              界 → 門 → 綱 → 目 → 科 → 屬 → 種完整梳理全港{' '}
               {treeIndex ? treeIndex.totalSpecies.toLocaleString() : '…'} 種（
-              {treeIndex ? treeIndex.totalGenera.toLocaleString() : '…'} 個屬，無圖屬完整收錄）；支援權威簡介、個人分類筆記、二歧檢索表與點屬即查 iNaturalist 香港圖片
+              {treeIndex ? treeIndex.totalGenera.toLocaleString() : '…'} 屬全收錄）；目／科／屬均支援 iNaturalist 香港實拍圖鑑、月份與地點篩選及一鍵地圖分佈
             </p>
           </div>
 
@@ -678,15 +826,15 @@ export function TreeOfLifeView({
         )}
 
         {/* Cross-rank Search Bar */}
-        <div className="relative mt-3">
+        <div className="relative mt-3 min-w-0">
           <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
           <input
             type="search"
             value={jumpQuery}
             onChange={(e) => setJumpQuery(e.target.value)}
-            placeholder="快速跳轉任何界／門／綱／目／科／屬（例：節肢動物、哺乳綱、蜻科、Papilio）…"
+            placeholder="快速跳轉任何界／門／綱／目／科／屬（例：節肢動物、蜻科、Papilio）…"
             aria-label="搜尋生命樹分類節點"
-            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+            className="w-full min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
 
           {jumpSearchResults.length > 0 && (
@@ -723,10 +871,10 @@ export function TreeOfLifeView({
           )}
         </div>
 
-        {/* Interactive Breadcrumb Trail (mobile horizontal-scroll friendly) */}
+        {/* Interactive Breadcrumb Trail (strictly self-scrolling, never widens parent) */}
         <nav
           aria-label="生命樹分類路徑麵包屑"
-          className="mt-2.5 flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 text-xs"
+          className="mt-2.5 flex w-full max-w-full flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 text-xs"
         >
           <button
             type="button"
@@ -778,13 +926,13 @@ export function TreeOfLifeView({
         </div>
       )}
 
-      {/* Desktop Split Layout: Collapsible Outline Tree (Left) + Node Detail & Children/Genus Gallery (Right) */}
+      {/* Desktop Split Layout: Collapsible Outline Tree (Left) + Node Detail & Children/Visual Gallery (Right) */}
       {!loadingTree && treeIndex && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Left Desktop Collapsible Tree Outline */}
           <aside
             aria-label="生命樹階層大綱"
-            className="hidden lg:col-span-4 lg:flex lg:max-h-[75dvh] lg:flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs"
+            className="hidden min-w-0 lg:col-span-4 lg:flex lg:max-h-[75dvh] lg:flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs"
           >
             <div className="mb-2 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
               <span className="text-xs font-bold text-[var(--text-primary)]">
@@ -799,16 +947,16 @@ export function TreeOfLifeView({
             </div>
           </aside>
 
-          {/* Main Stage (Full width on iPhone, 8 cols on Desktop) */}
-          <div className="space-y-3 lg:col-span-8">
+          {/* Main Stage (strictly min-w-0 so CSS Grid NEVER overflows mobile viewport!) */}
+          <div className="min-w-0 space-y-3 lg:col-span-8">
             {/* Selected Node Header + Authoritative Summary + Personal Notes + Dichotomous Key */}
             {selectedNode && (
               <section
                 aria-label={`${selectedNode.zhName || selectedNode.scientificName} 分類詳情`}
-                className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4"
+                className="min-w-0 max-w-full overflow-hidden space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-primary)]">
                         {TREE_RANK_META[selectedNode.rank].zh} ·{' '}
@@ -821,15 +969,37 @@ export function TreeOfLifeView({
                           : ''}
                       </span>
                     </div>
-                    <h3 className="mt-1.5 font-serif-editorial text-xl font-bold text-[var(--text-primary)]">
+                    <h3 className="mt-1.5 break-words font-serif-editorial text-xl font-bold text-[var(--text-primary)]">
                       {selectedNode.zhName || selectedNode.scientificName}
                     </h3>
-                    <p className="font-mono-sci text-xs italic text-[var(--text-secondary)]">
+                    <p className="break-words font-mono-sci text-xs italic text-[var(--text-secondary)]">
                       {selectedNode.scientificName}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {isOrderOrFamily && (
+                      <button
+                        type="button"
+                        onClick={() => setTaxonVisualMode((v) => !v)}
+                        aria-pressed={taxonVisualMode}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                          taxonVisualMode
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300'
+                        }`}
+                      >
+                        {taxonVisualMode ? (
+                          <>
+                            <List className="h-3.5 w-3.5" /> 切回子類群清單
+                          </>
+                        ) : (
+                          <>
+                            <LayoutGrid className="h-3.5 w-3.5" /> 切換成香港圖鑑（圖示）
+                          </>
+                        )}
+                      </button>
+                    )}
                     {onJumpToTaxonomy && selectedNode.rank !== 'kingdom' && (
                       <button
                         type="button"
@@ -838,7 +1008,7 @@ export function TreeOfLifeView({
                         }
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-white dark:hover:text-[#0c1210]"
                       >
-                        喺名錄檢視全部 <ArrowUpRight className="h-3.5 w-3.5" />
+                        喺名錄檢視 <ArrowUpRight className="h-3.5 w-3.5" />
                       </button>
                     )}
                     <button
@@ -847,7 +1017,7 @@ export function TreeOfLifeView({
                       className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
-                      {currentPersonalNote ? '編輯分類筆記' : '新增分類筆記'}
+                      {currentPersonalNote ? '編輯筆記' : '新增分類筆記'}
                     </button>
                   </div>
                 </div>
@@ -855,14 +1025,14 @@ export function TreeOfLifeView({
                 {/* 1. Authoritative Wikipedia Summary Card */}
                 <div
                   aria-label="權威分類簡介"
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs"
+                  className="min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
                       <BookOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                       權威分類參考簡介
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {wikiSummary && (
                         <a
                           href={wikiSummary.url}
@@ -900,12 +1070,12 @@ export function TreeOfLifeView({
                           className="h-24 w-24 shrink-0 rounded-lg object-cover bg-[var(--bg-muted)]"
                         />
                       )}
-                      <p className="leading-relaxed text-[var(--text-secondary)]">
+                      <p className="min-w-0 break-words leading-relaxed text-[var(--text-secondary)]">
                         {wikiSummary.extract}
                       </p>
                     </div>
                   ) : (
-                    <p className="mt-1.5 text-[var(--text-muted)]">
+                    <p className="mt-1.5 break-words text-[var(--text-muted)]">
                       維基百科暫未收錄「{selectedNode.scientificName}」嘅獨立摘要條目；你可點擊右上角「新增分類筆記」自行記錄權威文獻特徵與分類重點。
                     </p>
                   )}
@@ -915,7 +1085,7 @@ export function TreeOfLifeView({
                 {(currentPersonalNote || isEditingNote) && (
                   <div
                     aria-label="我的分類筆記與形態描述"
-                    className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs space-y-2"
+                    className="min-w-0 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300">
@@ -1015,7 +1185,7 @@ export function TreeOfLifeView({
                       </form>
                     ) : (
                       currentPersonalNote && (
-                        <div className="space-y-2">
+                        <div className="space-y-2 break-words">
                           {currentPersonalNote.summary && (
                             <p className="whitespace-pre-wrap leading-relaxed text-[var(--text-primary)]">
                               {currentPersonalNote.summary}
@@ -1040,16 +1210,14 @@ export function TreeOfLifeView({
                 )}
 
                 {/* 3. Extensible Dichotomous Identification Keys (Order / Family / Genus) */}
-                {(selectedNode.rank === 'order' ||
-                  selectedNode.rank === 'family' ||
-                  selectedNode.rank === 'genus') && (
+                {supportsVisualGallery && (
                   <div
                     aria-label="科屬檢索表區"
-                    className="rounded-lg border border-indigo-500/25 bg-indigo-500/5 p-3 text-xs space-y-2"
+                    className="min-w-0 rounded-lg border border-indigo-500/25 bg-indigo-500/5 p-3 text-xs space-y-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-bold text-indigo-800 dark:text-indigo-300">
-                        <KeyRound className="h-3.5 w-3.5" />
+                        <KeyRound className="h-3.5 w-3.5 shrink-0" />
                         科／屬二歧檢索表（Identification Keys）
                       </span>
                       <button
@@ -1070,8 +1238,8 @@ export function TreeOfLifeView({
                             className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-1.5"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <div>
-                                <p className="font-bold text-[var(--text-primary)]">
+                              <div className="min-w-0">
+                                <p className="break-words font-bold text-[var(--text-primary)]">
                                   {k.title}
                                 </p>
                                 {k.source && (
@@ -1084,7 +1252,7 @@ export function TreeOfLifeView({
                                 type="button"
                                 onClick={() => handleDeleteKey(k.id)}
                                 aria-label={`刪除檢索表 ${k.title}`}
-                                className="rounded p-1 text-[var(--text-muted)] hover:bg-red-500/10 hover:text-[var(--danger)]"
+                                className="shrink-0 rounded p-1 text-[var(--text-muted)] hover:bg-red-500/10 hover:text-[var(--danger)]"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1094,8 +1262,8 @@ export function TreeOfLifeView({
                                 key={c.number}
                                 className="space-y-1 border-t border-[var(--border-subtle)] pt-1.5 text-[11px]"
                               >
-                                <div className="flex items-baseline justify-between gap-2">
-                                  <span>
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <span className="min-w-0 break-words">
                                     <strong className="font-mono-sci text-indigo-700 dark:text-indigo-300">
                                       {c.leadA.label}.
                                     </strong>{' '}
@@ -1107,8 +1275,8 @@ export function TreeOfLifeView({
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-baseline justify-between gap-2">
-                                  <span>
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <span className="min-w-0 break-words">
                                     <strong className="font-mono-sci text-indigo-700 dark:text-indigo-300">
                                       {c.leadB.label}.
                                     </strong>{' '}
@@ -1127,7 +1295,7 @@ export function TreeOfLifeView({
                       </div>
                     ) : (
                       !isAddingKey && (
-                        <p className="text-[11px] text-[var(--text-muted)]">
+                        <p className="break-words text-[11px] leading-relaxed text-[var(--text-muted)]">
                           此節點已預留結構化二歧檢索表接口（Couplet 1a / 1b），日後可直接導入香港各科屬專業檢索表，你而家亦可以先手動建立常用檢索條目。
                         </p>
                       )
@@ -1146,7 +1314,7 @@ export function TreeOfLifeView({
                             value={keyTitleInput}
                             onChange={(e) => setKeyTitleInput(e.target.value)}
                             placeholder="檢索表標題（例：香港本屬常見種檢索）"
-                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
+                            className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
                           />
                           <input
                             type="text"
@@ -1154,7 +1322,7 @@ export function TreeOfLifeView({
                             value={keySourceInput}
                             onChange={(e) => setKeySourceInput(e.target.value)}
                             placeholder="參考出處（選填）"
-                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
+                            className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
                           />
                         </div>
                         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
@@ -1165,7 +1333,7 @@ export function TreeOfLifeView({
                             value={couplet1AInput}
                             onChange={(e) => setCouplet1AInput(e.target.value)}
                             placeholder="1a 特徵描述…"
-                            className="sm:col-span-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
+                            className="min-w-0 sm:col-span-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
                           />
                           <input
                             type="text"
@@ -1173,7 +1341,7 @@ export function TreeOfLifeView({
                             value={couplet1AResult}
                             onChange={(e) => setCouplet1AResult(e.target.value)}
                             placeholder="→ 指向物種／類群"
-                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
+                            className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
                           />
                         </div>
                         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
@@ -1184,7 +1352,7 @@ export function TreeOfLifeView({
                             value={couplet1BInput}
                             onChange={(e) => setCouplet1BInput(e.target.value)}
                             placeholder="1b 對立特徵描述…"
-                            className="sm:col-span-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
+                            className="min-w-0 sm:col-span-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
                           />
                           <input
                             type="text"
@@ -1192,7 +1360,7 @@ export function TreeOfLifeView({
                             value={couplet1BResult}
                             onChange={(e) => setCouplet1BResult(e.target.value)}
                             placeholder="→ 指向物種／類群"
-                            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
+                            className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
                           />
                         </div>
                         <div className="flex justify-end gap-1.5">
@@ -1217,90 +1385,224 @@ export function TreeOfLifeView({
               </section>
             )}
 
-            {/* ==================== GENUS VISUAL HK FIELD-GUIDE (at Genus rank) ==================== */}
-            {selectedNode && selectedNode.rank === 'genus' ? (
+            {/* ==================== VISUAL HK FIELD-GUIDE (Genus default OR Order/Family toggled) ==================== */}
+            {selectedNode && isVisualGalleryActive ? (
               <section
-                aria-label={`${selectedNode.scientificName} 屬級香港實拍圖鑑`}
-                className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4"
+                aria-label={`${selectedNode.scientificName} 香港實拍圖鑑`}
+                className="min-w-0 max-w-full overflow-hidden space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs sm:p-4"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="flex items-center gap-1.5 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                      <Camera className="h-4 w-4 text-[var(--accent-primary)]" />
-                      {selectedNode.zhName ? `${selectedNode.zhName} ` : ''}
-                      <span className="font-mono-sci italic">
-                        {selectedNode.scientificName}
-                      </span>{' '}
-                      香港物種圖鑑
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="flex flex-wrap items-center gap-1.5 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                      <Camera className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+                      <span className="min-w-0 break-words">
+                        {selectedNode.zhName ? `${selectedNode.zhName} ` : ''}
+                        <span className="font-mono-sci italic">
+                          {selectedNode.scientificName}
+                        </span>{' '}
+                        香港物種圖鑑
+                      </span>
                     </h3>
-                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                      完整列出官方名錄全數 {genusStats.official} 種（含無圖物種）＋ iNaturalist 香港實拍照片配對
-                      {genusStats.inatOnly > 0
-                        ? ` ＋ ${genusStats.inatOnly} 種 iNaturalist HK 額外紀錄`
+                    <p className="mt-0.5 break-words text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      官方名錄全數 {galleryStats.official.toLocaleString()} 種（無圖完整列出）＋ iNaturalist 香港實拍配對
+                      {galleryStats.inatOnly > 0
+                        ? ` ＋ ${galleryStats.inatOnly} 種 iNaturalist HK 額外紀錄`
                         : ''}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {loadingGenusGallery && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {loadingGallery && (
                       <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-primary)]" />
-                        載入 iNat 香港圖片中…
+                        載入 iNat 香港圖片…
                       </span>
                     )}
-                    {genusGallery && (
+                    {taxonGallery && (
                       <a
-                        href={genusGallery.genusInatUrl}
+                        href={taxonGallery.inatUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)]"
                       >
-                        iNaturalist 香港全屬 <ExternalLink className="h-3 w-3" />
+                        iNaturalist 香港原頁 <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
                   </div>
                 </div>
 
-                {genusGalleryError && (
+                {/* Month (1-12) + Location (14 HK Spots + Custom Spots + GPS 1-10km) Spatio-Temporal Filter Bar */}
+                <div
+                  aria-label="出現月份與香港地點篩選"
+                  className="min-w-0 space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--text-primary)]">
+                      <Calendar className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                      按出現月份與香港地點即時篩選（iNaturalist HK）
+                    </span>
+                    {hasSpatioTemporalFilter && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGalleryMonth('all');
+                          setGalleryPlaceId('all');
+                          setGpsError(null);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                      >
+                        <RotateCcw className="h-3 w-3" /> 重設時空篩選
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-12">
+                    {/* Month Select + Quick "This Month" Button */}
+                    <div className="flex min-w-0 items-center gap-1.5 sm:col-span-5">
+                      <select
+                        aria-label="按出現月份篩選"
+                        value={galleryMonth === 'all' ? 'all' : String(galleryMonth)}
+                        onChange={(e) =>
+                          setGalleryMonth(
+                            e.target.value === 'all'
+                              ? 'all'
+                              : Number(e.target.value)
+                          )
+                        }
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      >
+                        <option value="all">全部月份（全年）</option>
+                        {MONTH_LABELS.map((label, idx) => (
+                          <option key={label} value={String(idx + 1)}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGalleryMonth((m) =>
+                            m === currentMonthNum ? 'all' : currentMonthNum
+                          )
+                        }
+                        aria-pressed={galleryMonth === currentMonthNum}
+                        className={`shrink-0 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                          galleryMonth === currentMonthNum
+                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                        }`}
+                      >
+                        本月({currentMonthNum}月)
+                      </button>
+                    </div>
+
+                    {/* Place / Spot / GPS Select + Radius */}
+                    <div className="flex min-w-0 items-center gap-1.5 sm:col-span-7">
+                      <select
+                        aria-label="按香港地點篩選"
+                        value={galleryPlaceId}
+                        onChange={(e) => handleSelectPlaceFilter(e.target.value)}
+                        className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      >
+                        <option value="all">全香港 (place_id=7613)</option>
+                        <option value="gps">
+                          {locatingGps ? '正在取得 GPS 定位…' : '📍 我的 GPS 附近'}
+                        </option>
+                        {spots.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.isCustom ? `★ ${sp.zhName}` : sp.zhName} ({sp.districtZh})
+                          </option>
+                        ))}
+                      </select>
+
+                      {activeGeoCoords && (
+                        <select
+                          aria-label="地點搜尋半徑"
+                          value={String(galleryRadiusKm)}
+                          onChange={(e) =>
+                            setGalleryRadiusKm(Number(e.target.value))
+                          }
+                          className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 font-mono-sci text-xs text-[var(--text-primary)]"
+                        >
+                          <option value="1">1 km</option>
+                          <option value="3">3 km</option>
+                          <option value="5">5 km</option>
+                          <option value="10">10 km</option>
+                        </select>
+                      )}
+                    </div>
+                  </div>
+
+                  {gpsError && (
+                    <p className="flex items-center gap-1 text-[11px] text-[var(--accent-amber)]">
+                      <Navigation className="h-3 w-3 shrink-0" /> {gpsError}
+                    </p>
+                  )}
+
+                  {hasSpatioTemporalFilter && (
+                    <p className="text-[11px] text-[var(--accent-primary)]">
+                      目前時空條件：
+                      <strong>
+                        {galleryMonth === 'all' ? '全年' : `${galleryMonth}月`} ·{' '}
+                        {activePlaceLabel}
+                      </strong>
+                      （iNaturalist 實測有紀錄{' '}
+                      <strong>{galleryStats.matchedSt}</strong> 種）
+                    </p>
+                  )}
+                </div>
+
+                {galleryError && (
                   <p className="rounded-lg border border-amber-500/35 bg-[var(--accent-amber-soft)] px-3 py-2 text-xs text-[var(--accent-amber)]">
-                    {genusGalleryError}
+                    {galleryError}
                   </p>
                 )}
 
-                {/* Filter Pills + Sort Controls */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1 text-[11px]">
+                {/* Filter Pills + Sort Controls (wraps cleanly on narrow iPhone) */}
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap gap-1 text-[11px]">
                     {(
                       [
-                        { id: 'all', label: `全部 (${genusStats.total})` },
-                        {
-                          id: 'official',
-                          label: `官方名錄 (${genusStats.official})`,
-                        },
-                        {
-                          id: 'with_photo',
-                          label: `有實拍圖 (${genusStats.withPhoto})`,
-                        },
-                        {
-                          id: 'no_photo',
-                          label: `暫無圖片 (${genusStats.noPhoto})`,
-                        },
-                        ...(genusStats.inatOnly > 0
+                        ...(hasSpatioTemporalFilter
                           ? [
                               {
-                                id: 'inat_only' as const,
-                                label: `iNat 額外紀錄 (${genusStats.inatOnly})`,
+                                id: 'matched_st' as const,
+                                label: `符合時空紀錄 (${galleryStats.matchedSt})`,
                               },
                             ]
                           : []),
-                      ] as Array<{ id: GenusGalleryFilter; label: string }>
+                        { id: 'all', label: `全部 (${galleryStats.total})` },
+                        {
+                          id: 'official',
+                          label: `官方名錄 (${galleryStats.official})`,
+                        },
+                        {
+                          id: 'with_photo',
+                          label: `有實拍圖 (${galleryStats.withPhoto})`,
+                        },
+                        {
+                          id: 'no_photo',
+                          label: `暫無圖片 (${galleryStats.noPhoto})`,
+                        },
+                        ...(galleryStats.inatOnly > 0
+                          ? [
+                              {
+                                id: 'inat_only' as const,
+                                label: `iNat 額外紀錄 (${galleryStats.inatOnly})`,
+                              },
+                            ]
+                          : []),
+                      ] as Array<{ id: TaxonGalleryFilter; label: string }>
                     ).map((f) => (
                       <button
                         key={f.id}
                         type="button"
-                        onClick={() => setGenusFilter(f.id)}
+                        onClick={() => {
+                          setGalleryFilter(f.id);
+                          setVisibleLimit(GALLERY_PAGE_STEP);
+                        }}
                         className={`rounded-full px-2.5 py-1 font-medium transition-colors ${
-                          genusFilter === f.id
+                          galleryFilter === f.id
                             ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
                             : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
                         }`}
@@ -1312,11 +1614,11 @@ export function TreeOfLifeView({
 
                   <select
                     aria-label="屬圖鑑排序方式"
-                    value={genusSort}
+                    value={gallerySort}
                     onChange={(e) =>
-                      setGenusSort(e.target.value as GenusGallerySort)
+                      setGallerySort(e.target.value as TaxonGallerySort)
                     }
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                    className="max-w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                   >
                     <option value="photo_first">排序：有圖優先</option>
                     <option value="obs_desc">排序：香港觀察次數多至少</option>
@@ -1324,16 +1626,16 @@ export function TreeOfLifeView({
                   </select>
                 </div>
 
-                {/* Visual Photo Grid (Complete: BOTH pictured & unpictured species rendered!) */}
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                  {displayedGenusCards.map((card) => {
-                    const cardInner = (
+                {/* Visual Photo Grid (Strictly min-w-0 & w-full -> ZERO horizontal overflow on iPhone!) */}
+                <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-2.5">
+                  {displayedGalleryCards.slice(0, visibleLimit).map((card) => {
+                    const cardVisualBody = (
                       <>
                         <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--bg-muted)]">
                           {card.inat?.photoUrl ? (
                             <img
                               src={card.inat.photoUrl}
-                              alt={`${card.zhName || card.scientificName}`}
+                              alt={card.zhName || card.scientificName}
                               loading="lazy"
                               referrerPolicy="no-referrer"
                               className="h-full w-full object-cover transition-transform group-hover:scale-105"
@@ -1341,14 +1643,14 @@ export function TreeOfLifeView({
                           ) : (
                             <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center text-[var(--text-muted)]">
                               <ImageOff className="h-5 w-5 opacity-55" />
-                              <span className="text-[10px] font-medium">
+                              <span className="text-[10px] font-medium leading-tight">
                                 暫無 iNaturalist 實拍圖片
                               </span>
                             </div>
                           )}
 
                           {card.hkObsCount > 0 && (
-                            <span className="absolute right-1.5 top-1.5 rounded-full bg-black/65 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-white">
+                            <span className="absolute right-1.5 top-1.5 rounded-full bg-black/65 px-1.5 py-0.5 font-mono-sci text-[9px] font-semibold text-white sm:px-2 sm:text-[10px]">
                               香港 {card.hkObsCount.toLocaleString()} 筆
                             </span>
                           )}
@@ -1359,69 +1661,108 @@ export function TreeOfLifeView({
                           )}
                         </div>
 
-                        <div className="flex flex-1 flex-col p-2.5 text-left">
-                          <h4 className="truncate font-serif-editorial text-xs font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] sm:text-sm">
+                        <div className="flex w-full min-w-0 flex-1 flex-col p-2 text-left sm:p-2.5">
+                          <h4 className="w-full truncate font-serif-editorial text-xs font-bold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] sm:text-sm">
                             {card.zhName || card.scientificName}
                           </h4>
-                          <p className="truncate font-mono-sci text-[11px] italic text-[var(--text-secondary)]">
+                          <p className="w-full truncate font-mono-sci text-[10px] italic text-[var(--text-secondary)] sm:text-[11px]">
                             {card.scientificName}
                           </p>
                           {card.enName && (
-                            <p className="truncate text-[10px] text-[var(--text-muted)]">
+                            <p className="w-full truncate text-[10px] text-[var(--text-muted)]">
                               {card.enName}
                             </p>
                           )}
-
-                          <div className="mt-auto pt-1.5 flex flex-wrap items-center justify-between gap-1 text-[9px] text-[var(--text-muted)]">
-                            <span className="rounded bg-[var(--bg-muted)] px-1.5 py-0.5 font-medium">
-                              {card.official
-                                ? card.official.sourceKind === 'hkbih'
-                                  ? 'HKBIH'
-                                  : card.official.sourceKind === 'ebird'
-                                    ? 'eBird HK'
-                                    : 'AFCD 名錄'
-                                : 'iNaturalist HK ↗'}
-                            </span>
-                            {card.inat?.photoLicense && card.hasPhoto && (
-                              <span className="truncate max-w-[110px]">
-                                {card.inat.photoLicense}
-                              </span>
-                            )}
-                          </div>
                         </div>
                       </>
                     );
 
-                    if (card.official) {
-                      return (
-                        <button
-                          key={card.key}
-                          type="button"
-                          onClick={() => onSelectOfficialSpecies(card.official!)}
-                          className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] transition-all hover:border-[var(--accent-primary)] hover:shadow-sm"
-                        >
-                          {cardInner}
-                        </button>
-                      );
-                    }
+                    const mapFocusPayload: SpeciesMapFocusRequest = {
+                      scientificName: card.scientificName,
+                      zhName: card.zhName || card.scientificName,
+                      enName: card.enName || undefined,
+                      inatTaxonId: card.inat?.inatTaxonId ?? null,
+                      isBird:
+                        card.official?.className === 'Aves' ||
+                        card.official?.sourceKind === 'ebird' ||
+                        selectedNode.ancestorKeys.includes('class:Aves'),
+                      ebirdSpeciesCode: card.official?.ebirdSpeciesCode,
+                      initialMonth: galleryMonth,
+                    };
 
                     return (
-                      <a
+                      <article
                         key={card.key}
-                        href={card.inat?.inatUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="group flex flex-col overflow-hidden rounded-xl border border-sky-500/35 bg-[var(--bg-elevated)] transition-all hover:border-sky-500 hover:shadow-sm"
+                        className={`group flex min-w-0 w-full flex-col overflow-hidden rounded-xl border bg-[var(--bg-elevated)] transition-all hover:shadow-sm ${
+                          card.isInatOnly
+                            ? 'border-sky-500/35 hover:border-sky-500'
+                            : 'border-[var(--border-subtle)] hover:border-[var(--accent-primary)]'
+                        }`}
                       >
-                        {cardInner}
-                      </a>
+                        {card.official ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectOfficialSpecies(card.official!)
+                            }
+                            className="flex w-full min-w-0 flex-1 flex-col text-left"
+                          >
+                            {cardVisualBody}
+                          </button>
+                        ) : (
+                          <a
+                            href={card.inat?.inatUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex w-full min-w-0 flex-1 flex-col text-left"
+                          >
+                            {cardVisualBody}
+                          </a>
+                        )}
+
+                        <div className="flex min-w-0 items-center justify-between gap-1 border-t border-[var(--border-subtle)] px-2 py-1.5 text-[9px] text-[var(--text-muted)]">
+                          <span className="truncate rounded bg-[var(--bg-muted)] px-1.5 py-0.5 font-medium">
+                            {card.official
+                              ? card.official.sourceKind === 'hkbih'
+                                ? 'HKBIH'
+                                : card.official.sourceKind === 'ebird'
+                                  ? 'eBird HK'
+                                  : 'AFCD 名錄'
+                              : 'iNaturalist HK ↗'}
+                          </span>
+                          {onShowSpeciesOnMap && (
+                            <button
+                              type="button"
+                              onClick={() => onShowSpeciesOnMap(mapFocusPayload)}
+                              aria-label={`於地圖顯示 ${card.zhName || card.scientificName} 香港記錄位置`}
+                              title="一鍵於生態地圖顯示此物種香港觀察記錄位置"
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
+                            >
+                              <MapPin className="h-2.5 w-2.5 shrink-0" /> 地圖
+                            </button>
+                          )}
+                        </div>
+                      </article>
                     );
                   })}
                 </div>
 
-                {displayedGenusCards.length === 0 && (
+                {displayedGalleryCards.length > visibleLimit && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVisibleLimit((n) => n + GALLERY_PAGE_STEP)
+                    }
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 text-center text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+                  >
+                    顯示更多物種（已顯示 {visibleLimit} /{' '}
+                    {displayedGalleryCards.length.toLocaleString()} 種）
+                  </button>
+                )}
+
+                {displayedGalleryCards.length === 0 && (
                   <p className="py-8 text-center text-xs text-[var(--text-muted)]">
-                    目前篩選條件下未有符合嘅物種。
+                    目前月份／地點或篩選條件下未見符合紀錄；可點上方「官方名錄」檢視該類群全部香港物種。
                   </p>
                 )}
               </section>
@@ -1429,22 +1770,25 @@ export function TreeOfLifeView({
               /* ==================== CHILD TAXON DRILL-DOWN GRID (Root -> Family) ==================== */
               <section
                 aria-label="下層分類節點清單"
-                className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4"
+                className="min-w-0 max-w-full overflow-hidden space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)] sm:text-base">
-                    <Layers className="h-4 w-4 text-[var(--accent-primary)]" />
-                    {selectedNode
-                      ? `轄下${
-                          TREE_RANK_META[
-                            TREE_RANK_META[selectedNode.rank].nextRank || 'genus'
-                          ].zh
-                        }級類群（共 ${selectedNode.childrenKeys.length.toLocaleString()} 項 · 全量完整列出）`
-                      : '選擇生物界別開始探索生命樹'}
+                  <h3 className="flex min-w-0 items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)] sm:text-base">
+                    <Layers className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+                    <span className="break-words">
+                      {selectedNode
+                        ? `轄下${
+                            TREE_RANK_META[
+                              TREE_RANK_META[selectedNode.rank].nextRank ||
+                                'genus'
+                            ].zh
+                          }級類群（共 ${selectedNode.childrenKeys.length.toLocaleString()} 項 · 全量完整列出）`
+                        : '選擇生物界別開始探索生命樹'}
+                    </span>
                   </h3>
 
                   {selectedNode && selectedNode.childrenKeys.length > 6 && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <input
                         type="search"
                         value={childFilter}
@@ -1468,7 +1812,7 @@ export function TreeOfLifeView({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
                   {visibleChildren.map((child) => {
                     const hasNote = Boolean(taxonNotesMap[child.key]);
                     const keyCount = taxonNotesMap[child.key]?.keys?.length ?? 0;
@@ -1478,7 +1822,7 @@ export function TreeOfLifeView({
                         key={child.key}
                         type="button"
                         onClick={() => setSelectedKey(child.key)}
-                        className="group flex items-start justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-left transition-all hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]/30"
+                        className="group flex min-w-0 w-full items-start justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-left transition-all hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]/30"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1">

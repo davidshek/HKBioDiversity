@@ -30,9 +30,14 @@ import {
 } from '../../data/constants';
 import { filterEcoSpots } from '../../data/searchAndFilter';
 import { createCustomSpotPayload } from '../../services/customSpotsStorage';
-import { fetchSpotNearbyObservations } from '../../services/inaturalist';
+import {
+  fetchSpeciesHKMapPoints,
+  fetchSpotNearbyObservations,
+} from '../../services/inaturalist';
 import {
   buildOfficialRecordForEBirdSighting,
+  findEBirdSightingsForSpecies,
+  findEBirdTaxonForSpecies,
   loadAllOfficialBiodiversity,
   loadEBirdHKBundle,
   normalizeBinomialKey,
@@ -47,6 +52,7 @@ import type {
   INatObservationRecord,
   OfficialChecklistSpecies,
   Species,
+  SpeciesMapFocusRequest,
 } from '../../types/biodiversity';
 import {
   formatCoordinates,
@@ -72,6 +78,8 @@ interface MapExplorerViewProps {
   onQuickNoteSpot: (spot: EcoSpot) => void;
   onSaveCustomSpot: (spot: EcoSpot) => void;
   onDeleteCustomSpot: (spotId: string) => void;
+  speciesMapFocus?: SpeciesMapFocusRequest | null;
+  onClearSpeciesMapFocus?: () => void;
 }
 
 export function MapExplorerView({
@@ -86,6 +94,8 @@ export function MapExplorerView({
   onQuickNoteSpot,
   onSaveCustomSpot,
   onDeleteCustomSpot,
+  speciesMapFocus = null,
+  onClearSpeciesMapFocus,
 }: MapExplorerViewProps) {
   const [regionFilter, setRegionFilter] = useState<HKRegion | 'all'>('all');
   const [habitatFilter, setHabitatFilter] = useState<HabitatType | 'all'>('all');
@@ -135,12 +145,25 @@ export function MapExplorerView({
   const [ebirdSort, setEBirdSort] = useState<'species' | 'distance'>('species');
   const [showAllEBirdList, setShowAllEBirdList] = useState(false);
 
+  // 1-Click Species Hong Kong Recorded Locations Overlay (Unlocked Mode only)
+  const [distMonth, setDistMonth] = useState<number | 'all'>('all');
+  const [speciesMapPoints, setSpeciesMapPoints] = useState<
+    INatObservationRecord[]
+  >([]);
+  const [speciesMapTotal, setSpeciesMapTotal] = useState<number | null>(null);
+  const [speciesEBirdPointsCount, setSpeciesEBirdPointsCount] = useState(0);
+  const [loadingSpeciesPoints, setLoadingSpeciesPoints] = useState(false);
+  const [speciesPointsError, setSpeciesPointsError] = useState<string | null>(
+    null
+  );
+
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const spotMarkersRef = useRef<L.LayerGroup | null>(null);
   const liveLayerRef = useRef<L.LayerGroup | null>(null);
   const ebirdLayerRef = useRef<L.LayerGroup | null>(null);
+  const speciesDistLayerRef = useRef<L.LayerGroup | null>(null);
   const userMarkerRef = useRef<L.CircleMarker | null>(null);
 
   const speciesById = useMemo(
@@ -187,6 +210,7 @@ export function MapExplorerView({
     spotMarkersRef.current = L.layerGroup().addTo(map);
     liveLayerRef.current = L.layerGroup().addTo(map);
     ebirdLayerRef.current = L.layerGroup().addTo(map);
+    speciesDistLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     const resizeObserver = new ResizeObserver(() => {
@@ -226,6 +250,7 @@ export function MapExplorerView({
       setEBirdBundle(null);
       setSelectedEBirdHotspot(null);
       ebirdLayerRef.current?.clearLayers();
+      speciesDistLayerRef.current?.clearLayers();
       return;
     }
     let cancelled = false;
@@ -610,6 +635,156 @@ export function MapExplorerView({
     };
   }, [showLiveOverlay, selectedSpot]);
 
+  // Sync month selector whenever a new species map distribution focus arrives
+  useEffect(() => {
+    setDistMonth(speciesMapFocus?.initialMonth ?? 'all');
+  }, [speciesMapFocus]);
+
+  // Plot 1-click single-species Hong Kong distribution (iNaturalist research/verifiable + bird eBird sightings)
+  useEffect(() => {
+    const layer = speciesDistLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (!isUnlocked || !speciesMapFocus) {
+      setSpeciesMapPoints([]);
+      setSpeciesMapTotal(null);
+      setSpeciesEBirdPointsCount(0);
+      setSpeciesPointsError(null);
+      setLoadingSpeciesPoints(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSpeciesPoints(true);
+    setSpeciesPointsError(null);
+    setSpeciesEBirdPointsCount(0);
+
+    fetchSpeciesHKMapPoints({
+      scientificName: speciesMapFocus.scientificName,
+      inatTaxonId: speciesMapFocus.inatTaxonId,
+      month: distMonth,
+      perPage: 100,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setSpeciesMapPoints(res.observations);
+        setSpeciesMapTotal(res.totalResults);
+
+        const plottedCoords: [number, number][] = [];
+
+        res.observations.forEach((obs) => {
+          if (!obs.coordinates) return;
+          plottedCoords.push(obs.coordinates);
+          const isObscured =
+            obs.obscured || speciesMapFocus.locationSensitivity === 'high';
+          const marker = L.circleMarker(obs.coordinates, {
+            radius: isObscured ? 9 : 6,
+            color: isObscured ? '#d97706' : '#047857',
+            weight: isObscured ? 2 : 1.5,
+            dashArray: isObscured ? '3 3' : undefined,
+            fillColor: isObscured ? '#fbbf24' : '#10b981',
+            fillOpacity: isObscured ? 0.35 : 0.8,
+          });
+
+          const popupHtml = `
+            <div style="min-width:190px;max-width:230px;font-size:12px;line-height:1.45;">
+              ${
+                obs.photoUrl
+                  ? `<img src="${obs.photoUrl}" alt="${speciesMapFocus.zhName}" style="width:100%;height:110px;object-fit:cover;border-radius:6px;margin-bottom:6px;" />`
+                  : ''
+              }
+              <div style="font-weight:700;">${speciesMapFocus.zhName}</div>
+              <div style="font-style:italic;opacity:0.75;font-size:11px;">${speciesMapFocus.scientificName}</div>
+              <div style="margin-top:4px;font-size:11px;">觀察日期：${obs.observedOn}</div>
+              <div style="font-size:11px;">地點：${obs.placeGuess}</div>
+              <div style="font-size:11px;">觀察者：${obs.userName}</div>
+              ${
+                isObscured
+                  ? `<div style="margin-top:4px;padding:3px 6px;border-radius:4px;background:rgba(217,119,6,0.15);color:#b45309;font-size:10px;">⚠️ 座標已為保育目的模糊化</div>`
+                  : ''
+              }
+              <a href="${obs.uri}" target="_blank" rel="noreferrer" style="display:inline-block;margin-top:6px;color:#1f5c43;font-weight:600;text-decoration:underline;font-size:11px;">
+                於 iNaturalist 查閱原記錄 ↗
+              </a>
+            </div>
+          `;
+          marker.bindPopup(popupHtml);
+          marker.addTo(layer);
+        });
+
+        // For birds, also overlay matching eBird HK recent 14-day sighting coordinates
+        let ebCount = 0;
+        if (speciesMapFocus.isBird && ebirdBundle) {
+          const meta = findEBirdTaxonForSpecies(
+            ebirdBundle,
+            speciesMapFocus.scientificName,
+            speciesMapFocus.ebirdSpeciesCode
+          );
+          const code = meta?.c || speciesMapFocus.ebirdSpeciesCode;
+          if (code) {
+            const ebSightings = findEBirdSightingsForSpecies(ebirdBundle, code);
+            ebSightings.forEach((s) => {
+              if (s.lat == null || s.lng == null) return;
+              if (distMonth !== 'all') {
+                const m = Number(s.obsDt.slice(5, 7));
+                if (m !== distMonth) return;
+              }
+              ebCount++;
+              plottedCoords.push([s.lat, s.lng]);
+              const ebMarker = L.circleMarker([s.lat, s.lng], {
+                radius: s.isNotable ? 8 : 6.5,
+                color: s.isNotable ? '#b45309' : '#0369a1',
+                weight: 2,
+                fillColor: s.isNotable ? '#f59e0b' : '#38bdf8',
+                fillOpacity: 0.85,
+              });
+              const ebPopup = `
+                <div style="min-width:190px;max-width:230px;font-size:12px;line-height:1.45;">
+                  <div style="font-weight:700;">${s.comNameZh || speciesMapFocus.zhName}</div>
+                  <div style="font-size:11px;color:#0369a1;font-weight:600;">eBird 香港近 14 日目擊${s.isNotable ? ' · 罕鳥 Notable' : ''}</div>
+                  <div style="margin-top:4px;font-size:11px;">地點：${s.locName}</div>
+                  <div style="font-size:11px;">日期：${s.obsDt}${s.howMany != null ? ` · 數量 ${s.howMany}` : ''}</div>
+                  ${
+                    s.subId
+                      ? `<a href="https://ebird.org/checklist/${s.subId}" target="_blank" rel="noreferrer" style="display:inline-block;margin-top:6px;color:#0369a1;font-weight:600;text-decoration:underline;font-size:11px;">於 eBird 查閱原清單 ↗</a>`
+                      : ''
+                  }
+                </div>
+              `;
+              ebMarker.bindPopup(ebPopup);
+              ebMarker.addTo(layer);
+            });
+          }
+        }
+        setSpeciesEBirdPointsCount(ebCount);
+
+        const map = mapRef.current;
+        if (map && plottedCoords.length > 0 && typeof map.fitBounds === 'function') {
+          map.fitBounds(plottedCoords as L.LatLngBoundsExpression, {
+            padding: [48, 48],
+            maxZoom: 14,
+          });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSpeciesPointsError(
+            err instanceof Error
+              ? err.message
+              : '未能載入此物種於香港嘅觀察點位'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSpeciesPoints(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isUnlocked, speciesMapFocus, distMonth, ebirdBundle]);
+
   // Render user GPS location marker
   useEffect(() => {
     const map = mapRef.current;
@@ -821,8 +996,90 @@ export function MapExplorerView({
         </div>
       )}
 
+      {/* 1-Click Single-Species HK Distribution Floating Bar (non-overlapping top-16 slot) */}
+      {isUnlocked && speciesMapFocus && !isPickingCoords && (
+        <div className="pointer-events-none absolute inset-x-3 top-16 z-[415] flex justify-center">
+          <div
+            role="region"
+            aria-label="物種香港記錄分佈圖層控制條"
+            className="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-600/40 bg-[var(--bg-surface)]/95 px-3 py-2 text-xs shadow-lg backdrop-blur-md"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="truncate font-bold text-[var(--text-primary)]">
+                  {speciesMapFocus.zhName}
+                </span>
+                <span className="hidden truncate font-mono-sci text-[10px] italic text-[var(--text-muted)] sm:inline">
+                  {speciesMapFocus.scientificName}
+                </span>
+              </div>
+              <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
+                {loadingSpeciesPoints ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Loader2 className="h-3 w-3 animate-spin" /> 正在載入香港觀察座標…
+                  </span>
+                ) : speciesPointsError ? (
+                  <span className="text-[var(--danger)]">{speciesPointsError}</span>
+                ) : (
+                  <>
+                    已標繪 iNat{' '}
+                    <strong className="font-mono-sci">
+                      {speciesMapPoints.length}
+                    </strong>{' '}
+                    筆
+                    {speciesMapTotal != null &&
+                    speciesMapTotal > speciesMapPoints.length
+                      ? `（全港共 ${speciesMapTotal.toLocaleString()} 筆）`
+                      : ''}
+                    {speciesEBirdPointsCount > 0
+                      ? ` ＋ eBird ${speciesEBirdPointsCount} 筆`
+                      : ''}
+                    {speciesMapPoints.some((o) => o.obscured) ||
+                    speciesMapFocus.locationSensitivity === 'high'
+                      ? ' · 含保育模糊點位'
+                      : ''}
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <select
+                aria-label="地圖物種分佈月份篩選"
+                value={distMonth === 'all' ? 'all' : String(distMonth)}
+                onChange={(e) =>
+                  setDistMonth(
+                    e.target.value === 'all' ? 'all' : Number(e.target.value)
+                  )
+                }
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
+              >
+                <option value="all">全年</option>
+                {MONTH_LABELS.map((label, idx) => (
+                  <option key={label} value={String(idx + 1)}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+
+              {onClearSpeciesMapFocus && (
+                <button
+                  type="button"
+                  onClick={onClearSpeciesMapFocus}
+                  aria-label="清除物種分佈圖層"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                >
+                  <X className="h-3.5 w-3.5" /> 清除
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Single Non-Overlapping Floating Status Toast (iPhone Narrow-Screen Safe) */}
-      {!isPickingCoords && activeToast && (
+      {!isPickingCoords && !speciesMapFocus && activeToast && (
         <div className="pointer-events-none absolute inset-x-3 top-16 z-[410] flex justify-center">
           <div
             role="status"
@@ -877,7 +1134,7 @@ export function MapExplorerView({
                 </span>
               ))}
             </div>
-            {(showLiveOverlay || showEBirdHotspots) && (
+            {(showLiveOverlay || showEBirdHotspots || speciesMapFocus) && (
               <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
                 {showEBirdHotspots && (
                   <div className="flex items-center gap-1.5 text-sky-700 dark:text-sky-300">
@@ -885,7 +1142,7 @@ export function MapExplorerView({
                     <span>eBird 香港觀鳥熱點</span>
                   </div>
                 )}
-                {showLiveOverlay && (
+                {(showLiveOverlay || speciesMapFocus) && (
                   <>
                     <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
                       <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shrink-0" />

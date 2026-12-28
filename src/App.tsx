@@ -64,6 +64,7 @@ import type {
   LiteratureJumpRequest,
   OfficialChecklistSpecies,
   Species,
+  SpeciesMapFocusRequest,
   SpeciesPhotoProgressMap,
   SpeciesTagsMap,
   TaxonomyFilterJumpRequest,
@@ -131,6 +132,8 @@ export default function App() {
     useState<LiteratureJumpRequest | null>(null);
   const [guideTaxonJump, setGuideTaxonJump] =
     useState<TaxonomyFilterJumpRequest | null>(null);
+  const [speciesMapFocus, setSpeciesMapFocus] =
+    useState<SpeciesMapFocusRequest | null>(null);
 
   // Restore saved vault key on startup (if previously unlocked on this device)
   // and switch default landing tab to Species Guide & Checklist
@@ -263,6 +266,7 @@ export default function App() {
     setLiteratureJump(null);
     setGuideTaxonJump(null);
     setSelectedDragonflyVsId(null);
+    setSpeciesMapFocus(null);
     setActiveTab((prev) =>
       prev === 'map' || prev === 'notes' ? prev : 'map'
     );
@@ -374,6 +378,14 @@ export default function App() {
     setActiveTab('map');
     setSearchFocused(false);
     setGlobalQuery('');
+  }
+
+  function handleShowSpeciesOnMap(req: SpeciesMapFocusRequest) {
+    if (!isUnlocked) return;
+    setSelectedModalState(null);
+    setSelectedSpotId(null);
+    setSpeciesMapFocus(req);
+    setActiveTab('map');
   }
 
   function handleOpenCuratedSpecies(speciesId: string) {
@@ -686,7 +698,7 @@ export default function App() {
         className={
           isFullMap
             ? 'relative min-h-0 flex-1 w-full overflow-hidden'
-            : 'mx-auto w-full max-w-7xl flex-1 px-3 py-3 sm:px-4 sm:py-5'
+            : 'mx-auto min-w-0 w-full max-w-7xl flex-1 overflow-x-clip px-3 py-3 sm:px-4 sm:py-5'
         }
       >
         {activeTab === 'map' && (
@@ -702,6 +714,8 @@ export default function App() {
             onQuickNoteSpot={handleQuickNoteForSpot}
             onSaveCustomSpot={handleSaveCustomSpot}
             onDeleteCustomSpot={handleDeleteCustomSpot}
+            speciesMapFocus={speciesMapFocus}
+            onClearSpeciesMapFocus={() => setSpeciesMapFocus(null)}
           />
         )}
 
@@ -735,8 +749,10 @@ export default function App() {
 
         {isUnlocked && activeTab === 'tree' && (
           <TreeOfLifeView
+            spots={allSpots}
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
             onJumpToTaxonomy={handleJumpToTaxonomy}
+            onShowSpeciesOnMap={handleShowSpeciesOnMap}
           />
         )}
 
@@ -837,6 +853,7 @@ export default function App() {
             onJumpToDragonflyCompare={handleJumpToDragonflyCompare}
             onJumpToLiterature={handleJumpToLiterature}
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
+            onShowOnMap={handleShowSpeciesOnMap}
           />
         )}
     </div>

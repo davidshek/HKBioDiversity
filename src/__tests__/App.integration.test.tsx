@@ -26,6 +26,7 @@ vi.mock('leaflet', () => {
     obj.remove = vi.fn();
     obj.removeLayer = vi.fn();
     obj.flyTo = vi.fn();
+    obj.fitBounds = vi.fn();
     obj.getZoom = vi.fn(() => 11);
     obj.invalidateSize = vi.fn();
     return obj;
@@ -190,7 +191,7 @@ const MOCK_TAXONOMY_INDEX = {
 
 let encryptedMocks: Record<string, EncryptedVaultEnvelope> = {};
 
-describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBird Hotspots & Multi-Kingdom Integration', () => {
+describe('HK BioAtlas v2.12.0 Tree of Life Order/Family Visual Guide, Month/Place Filter, 1-Click Map Distribution & Multi-Kingdom Integration', () => {
   beforeAll(async () => {
     const salt = bytesToBase64(globalThis.crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveVaultKeyFromPassphrase(TEST_PASSPHRASE, salt, 5000);
@@ -838,6 +839,44 @@ describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBi
             }),
           };
         }
+        if (u.includes('api.inaturalist.org/v1/taxa') && u.includes('rank=family')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                {
+                  id: 77700,
+                  name: 'Papilionidae',
+                  rank: 'family',
+                  iconic_taxon_name: 'Insecta',
+                },
+              ],
+            }),
+          };
+        }
+        if (u.includes('api.inaturalist.org/v1/observations/species_counts') && u.includes('taxon_id=77700')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 1,
+              results: [
+                {
+                  count: 25,
+                  taxon: {
+                    id: 77710,
+                    name: 'Papiliona alpha',
+                    preferred_common_name: '示例鳳蝶',
+                    default_photo: {
+                      medium_url: 'https://example.org/papiliona-alpha.jpg',
+                      attribution: '(c) Test HK Butterflies',
+                      license_code: 'cc-by',
+                    },
+                  },
+                },
+              ],
+            }),
+          };
+        }
         if (u.includes('api.inaturalist.org/v1/taxa') && u.includes('rank=genus')) {
           return {
             ok: true,
@@ -944,6 +983,36 @@ describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBi
             }),
           };
         }
+        if (u.includes('api.inaturalist.org/v1/observations') && u.includes('verifiable=true') && u.includes('taxon_id=')) {
+          return {
+            ok: true,
+            json: async () => ({
+              total_results: 2,
+              results: [
+                {
+                  id: 90101,
+                  observed_on: '2026-05-12',
+                  place_guess: 'Tai Po Kau',
+                  obscured: false,
+                  geojson: { type: 'Point', coordinates: [114.18, 22.43] },
+                  uri: 'https://www.inaturalist.org/observations/90101',
+                  user: { name: 'Test Birder' },
+                  taxon: { name: 'Papiliona alpha', preferred_common_name: '示例鳳蝶' },
+                },
+                {
+                  id: 90102,
+                  observed_on: '2026-05-11',
+                  place_guess: 'Hong Kong',
+                  obscured: true,
+                  geojson: { type: 'Point', coordinates: [114.15, 22.38] },
+                  uri: 'https://www.inaturalist.org/observations/90102',
+                  user: { name: 'Test Observer' },
+                  taxon: { name: 'Papiliona alpha', preferred_common_name: '示例鳳蝶' },
+                },
+              ],
+            }),
+          };
+        }
         if (u.includes('api.inaturalist.org/v1/observations')) {
           return { ok: true, json: async () => ({ total_results: 5, results: [] }) };
         }
@@ -955,9 +1024,9 @@ describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBi
     );
   });
 
-  it('starts in Simple Mode (v2.11.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.12.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.11.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.12.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1250,26 +1319,50 @@ describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBi
     });
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Verify new Tree of Life tab: jump to Genus Papiliona -> Wikipedia summary, personal note, dichotomous key,
-    // AND complete Genus HK Field-Guide (pictured + UN-pictured official species + iNat HK extra species)!
+    // Verify new Tree of Life tab: jump to Family Papilionidae -> 1-click toggle Visual Photo Mode + Month/Place Filter!
     fireEvent.click(screen.getByRole('button', { name: '生命樹' }));
     const treeSearch = await screen.findByLabelText('搜尋生命樹分類節點');
+    fireEvent.change(treeSearch, { target: { value: 'Papilionidae' } });
+    fireEvent.click(await screen.findByRole('button', { name: /鳳蝶科/ }));
+    fireEvent.click(screen.getByRole('button', { name: '切換成香港圖鑑（圖示）' }));
+    await waitFor(
+      () => {
+        const famGallery = screen.getByLabelText('Papilionidae 香港實拍圖鑑');
+        expect(within(famGallery).getByText('示例鳳蝶')).toBeInTheDocument();
+        expect(within(famGallery).getByText('示例無圖鳳蝶')).toBeInTheDocument();
+      },
+      { timeout: 3500 }
+    );
+    // Apply Month (5月) + Location (大埔滘) spatio-temporal filter
+    fireEvent.change(screen.getByLabelText('按出現月份篩選'), {
+      target: { value: '5' },
+    });
+    fireEvent.change(screen.getByLabelText('按香港地點篩選'), {
+      target: { value: 'tai-po-kau' },
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/5月 · 大埔滘自然護理區/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '重設時空篩選' }));
+
+    // Now jump to Genus Papiliona -> Wikipedia summary, personal note, AND complete Genus HK Field-Guide
     fireEvent.change(treeSearch, { target: { value: 'Papiliona' } });
-    fireEvent.click(await screen.findByRole('button', { name: /示例鳳蝶屬/ }));
+    const papilionaBtns = await screen.findAllByRole('button', { name: /示例鳳蝶屬/ });
+    fireEvent.click(papilionaBtns[0]);
 
     await waitFor(
       () => {
         expect(
           screen.getByText(/示例鳳蝶屬是鳳蝶科下具代表性之分類群/)
         ).toBeInTheDocument();
-        const gallery = screen.getByLabelText('Papiliona 屬級香港實拍圖鑑');
+        const gallery = screen.getByLabelText('Papiliona 香港實拍圖鑑');
+        expect(within(gallery).getByText('香港額外鳳蝶')).toBeInTheDocument();
+        expect(within(gallery).getByText('iNaturalist HK 紀錄')).toBeInTheDocument();
         expect(within(gallery).getByText('示例鳳蝶')).toBeInTheDocument();
         expect(within(gallery).getByText('示例無圖鳳蝶')).toBeInTheDocument();
         expect(within(gallery).getByText('暫無 iNaturalist 實拍圖片')).toBeInTheDocument();
-        expect(within(gallery).getByText('香港額外鳳蝶')).toBeInTheDocument();
-        expect(within(gallery).getByText('iNaturalist HK 紀錄')).toBeInTheDocument();
       },
-      { timeout: 3500 }
+      { timeout: 6000 }
     );
 
     // Save personal taxon note on this Genus
@@ -1281,13 +1374,35 @@ describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBi
     expect(screen.getByText('個人野外記錄：後翅常有尾突。')).toBeInTheDocument();
 
     // Clicking the UN-pictured official species in Genus Gallery still opens SpeciesDetailModal!
-    const genusGallery = screen.getByLabelText('Papiliona 屬級香港實拍圖鑑');
+    const genusGallery = screen.getByLabelText('Papiliona 香港實拍圖鑑');
     fireEvent.click(within(genusGallery).getByText('示例無圖鳳蝶'));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    const unpicDialog = await screen.findByRole('dialog');
+    expect(within(unpicDialog).getByRole('button', { name: '於地圖顯示香港記錄位置' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
+    // 1-click "地圖" button directly on Tree of Life card -> jumps to Eco Map & plots HK recorded locations!
+    fireEvent.click(
+      within(genusGallery).getByRole('button', {
+        name: '於地圖顯示 示例鳳蝶 香港記錄位置',
+      })
+    );
+    await waitFor(
+      () => {
+        const distBar = screen.getByRole('region', {
+          name: '物種香港記錄分佈圖層控制條',
+        });
+        expect(within(distBar).getByText('示例鳳蝶')).toBeInTheDocument();
+        expect(within(distBar).getByText(/已標繪 iNat/)).toBeInTheDocument();
+        expect(within(distBar).getByText(/含保育模糊點位/)).toBeInTheDocument();
+      },
+      { timeout: 3500 }
+    );
+    fireEvent.click(screen.getByRole('button', { name: '清除物種分佈圖層' }));
+    expect(
+      screen.queryByRole('region', { name: '物種香港記錄分佈圖層控制條' })
+    ).not.toBeInTheDocument();
+
     // Verify unlocked Map tab has ZERO overlapping top-bar eBird pill, and integrates eBird hotspots inside left Spot List drawer!
-    fireEvent.click(screen.getByRole('button', { name: '生態地圖' }));
     expect(
       screen.queryByRole('button', { name: '切換 eBird 香港觀鳥熱點圖層' })
     ).not.toBeInTheDocument();
@@ -1312,5 +1427,5 @@ describe('HK BioAtlas v2.11.0 Tree of Life, Genus HK Field-Guide, Map Drawer eBi
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '生命樹' })).not.toBeInTheDocument();
     expect(localStorage.getItem('hk_bioatlas_vault_key_v1')).toBeNull();
-  }, 15000);
+  }, 20000);
 });

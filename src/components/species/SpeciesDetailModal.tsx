@@ -81,6 +81,7 @@ import type {
   OfficialChecklistSpecies,
   Species,
   SpeciesLiteratureEntry,
+  SpeciesMapFocusRequest,
   SpeciesPhotoProgressMap,
   SpeciesTagsMap,
   TaxonomyFilterJumpRequest,
@@ -126,6 +127,7 @@ interface SpeciesDetailModalProps {
   onJumpToDragonflyCompare?: (vsId: string) => void;
   onJumpToLiterature?: (req: LiteratureJumpRequest) => void;
   onSelectOfficialSpecies?: (item: OfficialChecklistSpecies) => void;
+  onShowOnMap?: (req: SpeciesMapFocusRequest) => void;
 }
 
 type TaxonRankKey = 'phylum' | 'class' | 'order' | 'family' | 'genus';
@@ -152,6 +154,7 @@ export function SpeciesDetailModal({
   onJumpToDragonflyCompare,
   onJumpToLiterature,
   onSelectOfficialSpecies,
+  onShowOnMap,
 }: SpeciesDetailModalProps) {
   const [customTagInput, setCustomTagInput] = useState('');
   const [recentObs, setRecentObs] = useState<INatObservationRecord[]>([]);
@@ -753,6 +756,29 @@ export function SpeciesDetailModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {onShowOnMap && scientificName && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onShowOnMap({
+                    scientificName,
+                    zhName: primaryTitle,
+                    enName: secondaryEn || undefined,
+                    inatTaxonId: effectiveINatId,
+                    isBird,
+                    ebirdSpeciesCode:
+                      ebirdTaxon?.c || activeOfficial?.ebirdSpeciesCode,
+                    locationSensitivity: species?.locationSensitivity,
+                  });
+                }}
+                aria-label="於地圖顯示香港記錄位置"
+                title="一鍵跳轉至生態地圖顯示此物種香港觀察記錄點位"
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
+              >
+                <MapPin className="h-3.5 w-3.5" /> 地圖分佈
+              </button>
+            )}
             {onTakeNote && (
               <button
                 type="button"
