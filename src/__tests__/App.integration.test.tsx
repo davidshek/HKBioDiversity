@@ -1066,9 +1066,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.14.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.15.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.14.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.15.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1426,6 +1426,13 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(within(unpicDialog).getByRole('button', { name: '於地圖顯示香港記錄位置' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
+    // Clicking an "iNat" supplementary species card in Tree of Life also opens full SpeciesDetailModal!
+    fireEvent.click(within(genusGallery).getByText('香港額外鳳蝶'));
+    const inatDialog = await screen.findByRole('dialog');
+    expect(within(inatDialog).getByText('iNat 香港補充紀錄')).toBeInTheDocument();
+    expect(within(inatDialog).getByText('Papiliona extrahk')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+
     // 1-click "地圖" button directly on Tree of Life card -> jumps to Eco Map & plots HK recorded locations!
     fireEvent.click(
       within(genusGallery).getByRole('button', {
@@ -1502,6 +1509,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '生命樹' })).not.toBeInTheDocument();
     expect(localStorage.getItem('hk_bioatlas_vault_key_v1')).toBeNull();
+    expect(localStorage.getItem('hk_bioatlas_tree_nav_v2')).toBeNull();
     expect(localStorage.getItem('hk_bioatlas_tree_nav_v1')).toBeNull();
   }, 25000);
 });

@@ -370,7 +370,8 @@ export function SpeciesDetailModal({
 
       // 1) Resolve / fetch iNaturalist
       try {
-        let inatId = species?.inatTaxonId ?? null;
+        let inatId =
+          species?.inatTaxonId ?? activeOfficial?.inatTaxonId ?? null;
         if (!inatId) {
           const resolved = await resolveINatTaxonByScientificName(scientificName);
           if (cancelled) return;
@@ -561,6 +562,16 @@ export function SpeciesDetailModal({
         ? `https://ebird.org/species/${activeOfficial.ebirdSpeciesCode}/HK`
         : 'https://ebird.org/region/HK',
     });
+  } else if (activeOfficial?.sourceKind === 'inat_hk') {
+    officialCitations.push({
+      title: `iNaturalist 香港（place_id=7613）物種檔案（${scientificName}）`,
+      publisher: 'iNaturalist',
+      url:
+        activeOfficial.inatUrl ||
+        (activeOfficial.inatTaxonId
+          ? `https://www.inaturalist.org/taxa/${activeOfficial.inatTaxonId}`
+          : `https://www.inaturalist.org/observations?place_id=7613&q=${encodeURIComponent(scientificName)}`),
+    });
   }
   if (ebirdTaxon && activeOfficial?.sourceKind !== 'ebird') {
     officialCitations.push({
@@ -579,7 +590,11 @@ export function SpeciesDetailModal({
     });
   }
 
-  const effectiveINatId = species?.inatTaxonId ?? resolvedINat?.id ?? null;
+  const effectiveINatId =
+    species?.inatTaxonId ??
+    activeOfficial?.inatTaxonId ??
+    resolvedINat?.id ??
+    null;
   const effectiveGbifKey = species?.gbifTaxonKey ?? gbifStats?.taxonKey ?? null;
   const displayPhoto = species?.referencePhoto ?? resolvedINat?.defaultPhoto ?? null;
 
@@ -722,8 +737,20 @@ export function SpeciesDetailModal({
               {species && <IucnBadge status={species.iucnStatus} />}
               {species && <LegalBadge labels={species.hkProtection} />}
               {activeOfficial && (
-                <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                  <Layers className="h-3 w-3 shrink-0 text-[var(--accent-primary)]" />
+                <span
+                  className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                    activeOfficial.sourceKind === 'inat_hk'
+                      ? 'border-sky-500/35 bg-sky-500/12 text-sky-800 dark:text-sky-200'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-muted)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <Layers
+                    className={`h-3 w-3 shrink-0 ${
+                      activeOfficial.sourceKind === 'inat_hk'
+                        ? 'text-sky-600 dark:text-sky-300'
+                        : 'text-[var(--accent-primary)]'
+                    }`}
+                  />
                   <span className="truncate">
                     {activeOfficial.sourceKind === 'afcd_insects_2nd_ed'
                       ? activeOfficial.isPart2Fallback
@@ -733,7 +760,9 @@ export function SpeciesDetailModal({
                         ? `HKBIH 官方資料庫 · ${activeOfficial.hkbihGroupZh || activeOfficial.kingdomZh || ''}`
                         : activeOfficial.sourceKind === 'ebird'
                           ? `eBird 香港鳥類名錄${activeOfficial.ebirdSpeciesCode ? ` · ${activeOfficial.ebirdSpeciesCode}` : ''}`
-                          : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
+                          : activeOfficial.sourceKind === 'inat_hk'
+                            ? 'iNat 香港補充紀錄'
+                            : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
                   </span>
                 </span>
               )}
@@ -749,8 +778,12 @@ export function SpeciesDetailModal({
             <h2 className="mt-1.5 break-words font-serif-editorial text-xl font-bold leading-snug text-[var(--text-primary)] sm:text-2xl">
               {primaryTitle}
             </h2>
+            {secondaryEn && (
+              <p className="mt-0.5 break-words text-sm text-[var(--text-secondary)]">
+                {secondaryEn}
+              </p>
+            )}
             <p className="mt-0.5 break-words text-sm text-[var(--text-secondary)]">
-              {secondaryEn ? `${secondaryEn} · ` : ''}
               <span className="font-mono-sci italic">{scientificName}</span>
               {activeOfficial?.authority ? (
                 <span className="ml-1.5 text-xs text-[var(--text-muted)]">

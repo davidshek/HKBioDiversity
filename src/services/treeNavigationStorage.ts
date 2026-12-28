@@ -1,4 +1,5 @@
-export const TREE_NAV_STORAGE_KEY = 'hk_bioatlas_tree_nav_v1';
+export const TREE_NAV_STORAGE_KEY = 'hk_bioatlas_tree_nav_v2';
+const LEGACY_TREE_NAV_STORAGE_KEY = 'hk_bioatlas_tree_nav_v1';
 
 export type PersistedGalleryFilter =
   | 'all'
@@ -8,7 +9,7 @@ export type PersistedGalleryFilter =
   | 'with_photo'
   | 'no_photo';
 
-export type PersistedGallerySort = 'photo_first' | 'obs_desc' | 'alpha';
+export type PersistedGallerySort = 'phylo' | 'photo_first' | 'obs_desc' | 'alpha';
 
 export interface TreeNavPersistedState {
   selectedKey: string | null;
@@ -29,7 +30,7 @@ const DEFAULT_TREE_NAV_STATE: TreeNavPersistedState = {
   galleryPlaceId: 'all',
   galleryRadiusKm: 3,
   galleryFilter: 'all',
-  gallerySort: 'photo_first',
+  gallerySort: 'phylo',
 };
 
 const VALID_FILTERS = new Set<PersistedGalleryFilter>([
@@ -42,6 +43,7 @@ const VALID_FILTERS = new Set<PersistedGalleryFilter>([
 ]);
 
 const VALID_SORTS = new Set<PersistedGallerySort>([
+  'phylo',
   'photo_first',
   'obs_desc',
   'alpha',
@@ -49,7 +51,11 @@ const VALID_SORTS = new Set<PersistedGallerySort>([
 
 export function loadTreeNavState(): TreeNavPersistedState {
   try {
-    const raw = localStorage.getItem(TREE_NAV_STORAGE_KEY);
+    const v2Raw = localStorage.getItem(TREE_NAV_STORAGE_KEY);
+    const legacyRaw = v2Raw
+      ? null
+      : localStorage.getItem(LEGACY_TREE_NAV_STORAGE_KEY);
+    const raw = v2Raw || legacyRaw;
     if (!raw) return { ...DEFAULT_TREE_NAV_STATE };
     const parsed = JSON.parse(raw) as Partial<TreeNavPersistedState>;
     if (!parsed || typeof parsed !== 'object') {
@@ -61,6 +67,14 @@ export function loadTreeNavState(): TreeNavPersistedState {
       parsed.galleryMonth <= 12
         ? parsed.galleryMonth
         : 'all';
+
+    // When migrating from v1 (where default was 'photo_first'), upgrade default sort smoothly to 'phylo'
+    const migratedSort: PersistedGallerySort =
+      !v2Raw && parsed.gallerySort === 'photo_first'
+        ? 'phylo'
+        : parsed.gallerySort && VALID_SORTS.has(parsed.gallerySort)
+          ? parsed.gallerySort
+          : 'phylo';
 
     return {
       selectedKey:
@@ -88,10 +102,7 @@ export function loadTreeNavState(): TreeNavPersistedState {
         parsed.galleryFilter && VALID_FILTERS.has(parsed.galleryFilter)
           ? parsed.galleryFilter
           : 'all',
-      gallerySort:
-        parsed.gallerySort && VALID_SORTS.has(parsed.gallerySort)
-          ? parsed.gallerySort
-          : 'photo_first',
+      gallerySort: migratedSort,
     };
   } catch {
     return { ...DEFAULT_TREE_NAV_STATE };
@@ -109,6 +120,7 @@ export function saveTreeNavState(state: TreeNavPersistedState): void {
 export function clearTreeNavState(): void {
   try {
     localStorage.removeItem(TREE_NAV_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_TREE_NAV_STORAGE_KEY);
   } catch {
     // Ignore cleanly
   }

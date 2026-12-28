@@ -56,6 +56,10 @@ import {
   parseImportedPersonalSpeciesDataJson,
   serializePersonalSpeciesDataToJson,
 } from '../../services/speciesPhotoProgressStorage';
+import {
+  buildPhylogeneticRankMaps,
+  buildTreeOfLife,
+} from '../../services/treeOfLifeBuilder';
 import type {
   ActivityPeriod,
   BioKingdom,
@@ -159,6 +163,9 @@ export function SpeciesGuideView({
   const [selectedPhotoStatus, setSelectedPhotoStatus] =
     useState<PhotoFilterStatus>('all');
   const [officialQuery, setOfficialQuery] = useState('');
+  const [officialSortMode, setOfficialSortMode] = useState<'phylo' | 'alpha'>(
+    'phylo'
+  );
   const [onlyWithZh, setOnlyWithZh] = useState(false);
   const [onlyCuratedLinked, setOnlyCuratedLinked] = useState(false);
   const [onlyWithDragonflyGuide, setOnlyWithDragonflyGuide] = useState(false);
@@ -255,7 +262,7 @@ export function SpeciesGuideView({
   }, []);
 
   // Combined official multi-kingdom biodiversity list (AFCD Animalia + HKBIH + eBird HK diff additions)
-  const allOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(
+  const rawAllOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(
     () => [
       ...chordataList.map((c) => ({
         ...c,
@@ -272,6 +279,35 @@ export function SpeciesGuideView({
     ],
     [chordataList, insectsList, hkbihAddedList, ebirdAddedList]
   );
+
+  // Shared Tree of Life phylogenetic order maps across all 15,815+ HK species (Clements/eBird + Misof 2014 + AFCD + APG IV)
+  const phyloMaps = useMemo(() => {
+    const ebirdOrderBySci: Record<string, number> = {};
+    if (ebirdBundle?.bySci) {
+      for (const [sci, meta] of Object.entries(ebirdBundle.bySci)) {
+        if (typeof meta?.o === 'number') {
+          ebirdOrderBySci[sci.toLowerCase()] = meta.o;
+        }
+      }
+    }
+    const idx = buildTreeOfLife(rawAllOfficialSpecies, { ebirdOrderBySci });
+    return buildPhylogeneticRankMaps(idx);
+  }, [rawAllOfficialSpecies, ebirdBundle]);
+
+  // Default phylogenetic ordering applied cleanly across the entire Species Guide catalog
+  const allOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(() => {
+    if (officialSortMode === 'alpha') {
+      return [...rawAllOfficialSpecies].sort((a, b) =>
+        a.scientificName.localeCompare(b.scientificName)
+      );
+    }
+    return [...rawAllOfficialSpecies].sort((a, b) => {
+      const oa = phyloMaps.speciesOrderById.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const ob = phyloMaps.speciesOrderById.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      if (oa !== ob) return oa - ob;
+      return a.scientificName.localeCompare(b.scientificName);
+    });
+  }, [rawAllOfficialSpecies, phyloMaps, officialSortMode]);
 
   const uniqueNotableSightings = useMemo<EBirdSightingRecord[]>(() => {
     if (!ebirdBundle) return [];
@@ -342,10 +378,19 @@ export function SpeciesGuideView({
         });
       }
     }
-    return [...map.values()].sort(
-      (a, b) => b.count - a.count || a.name.localeCompare(b.name)
-    );
-  }, [kingdomScopedSpecies]);
+    return [...map.values()].sort((a, b) => {
+      if (officialSortMode === 'phylo') {
+        const oa =
+          phyloMaps.rankOrderByName.phylum.get(a.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const ob =
+          phyloMaps.rankOrderByName.phylum.get(b.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [kingdomScopedSpecies, phyloMaps, officialSortMode]);
 
   const availableClasses = useMemo(() => {
     const map = new Map<
@@ -368,10 +413,19 @@ export function SpeciesGuideView({
         });
       }
     }
-    return [...map.values()].sort(
-      (a, b) => b.count - a.count || a.name.localeCompare(b.name)
-    );
-  }, [kingdomScopedSpecies, selectedPhylum]);
+    return [...map.values()].sort((a, b) => {
+      if (officialSortMode === 'phylo') {
+        const oa =
+          phyloMaps.rankOrderByName.class.get(a.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const ob =
+          phyloMaps.rankOrderByName.class.get(b.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [kingdomScopedSpecies, selectedPhylum, phyloMaps, officialSortMode]);
 
   const availableOrders = useMemo(() => {
     const map = new Map<string, { name: string; zh: string; count: number }>();
@@ -391,8 +445,19 @@ export function SpeciesGuideView({
         });
       }
     }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [kingdomScopedSpecies, selectedPhylum, selectedClass]);
+    return [...map.values()].sort((a, b) => {
+      if (officialSortMode === 'phylo') {
+        const oa =
+          phyloMaps.rankOrderByName.order.get(a.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const ob =
+          phyloMaps.rankOrderByName.order.get(b.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [kingdomScopedSpecies, selectedPhylum, selectedClass, phyloMaps, officialSortMode]);
 
   const availableSuborders = useMemo(() => {
     const map = new Map<string, { name: string; zh: string; count: number }>();
@@ -410,8 +475,19 @@ export function SpeciesGuideView({
         map.set(sub, { name: sub, zh: item.suborderZh || '', count: 1 });
       }
     }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [kingdomScopedSpecies, selectedPhylum, selectedClass, selectedOrder]);
+    return [...map.values()].sort((a, b) => {
+      if (officialSortMode === 'phylo') {
+        const oa =
+          phyloMaps.suborderOrderByName.get(a.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const ob =
+          phyloMaps.suborderOrderByName.get(b.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [kingdomScopedSpecies, selectedPhylum, selectedClass, selectedOrder, phyloMaps, officialSortMode]);
 
   const availableFamilies = useMemo(() => {
     const map = new Map<string, { name: string; zh: string; count: number }>();
@@ -437,13 +513,26 @@ export function SpeciesGuideView({
         });
       }
     }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...map.values()].sort((a, b) => {
+      if (officialSortMode === 'phylo') {
+        const oa =
+          phyloMaps.rankOrderByName.family.get(a.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const ob =
+          phyloMaps.rankOrderByName.family.get(b.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      }
+      return a.name.localeCompare(b.name);
+    });
   }, [
     kingdomScopedSpecies,
     selectedPhylum,
     selectedClass,
     selectedOrder,
     selectedSuborder,
+    phyloMaps,
+    officialSortMode,
   ]);
 
   const isSubfamilyFilterEnabled =
@@ -474,7 +563,18 @@ export function SpeciesGuideView({
         map.set(sf, { name: sf, zh: item.subfamilyZh || '', count: 1 });
       }
     }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...map.values()].sort((a, b) => {
+      if (officialSortMode === 'phylo') {
+        const oa =
+          phyloMaps.subfamilyOrderByName.get(a.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const ob =
+          phyloMaps.subfamilyOrderByName.get(b.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      }
+      return a.name.localeCompare(b.name);
+    });
   }, [
     kingdomScopedSpecies,
     isSubfamilyFilterEnabled,
@@ -483,6 +583,8 @@ export function SpeciesGuideView({
     selectedOrder,
     selectedSuborder,
     selectedFamily,
+    phyloMaps,
+    officialSortMode,
   ]);
 
   // Genus filter activates once an Order, Suborder, Family or Subfamily is chosen (or within Plantae/Algae/Fungi)
@@ -523,7 +625,18 @@ export function SpeciesGuideView({
         map.set(g, { name: g, zh: item.genusZh || '', count: 1 });
       }
     }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...map.values()].sort((a, b) => {
+      if (officialSortMode === 'phylo') {
+        const oa =
+          phyloMaps.genusOrderByName.get(a.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        const ob =
+          phyloMaps.genusOrderByName.get(b.name.toLowerCase()) ??
+          Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+      }
+      return a.name.localeCompare(b.name);
+    });
   }, [
     kingdomScopedSpecies,
     isGenusFilterEnabled,
@@ -533,6 +646,8 @@ export function SpeciesGuideView({
     selectedSuborder,
     selectedFamily,
     selectedSubfamily,
+    phyloMaps,
+    officialSortMode,
   ]);
 
   const allTagStats = useMemo(
@@ -1159,15 +1274,29 @@ export function SpeciesGuideView({
                 )}
               </div>
 
-              {(activeAdvancedFilterCount > 0 || officialQuery) && (
-                <button
-                  type="button"
-                  onClick={resetOfficialFilters}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="物種名錄排序方式"
+                  value={officialSortMode}
+                  onChange={(e) => {
+                    setOfficialSortMode(e.target.value as 'phylo' | 'alpha');
+                    setPage(1);
+                  }}
+                  className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
                 >
-                  <RotateCcw className="h-3 w-3" /> 重設
-                </button>
-              )}
+                  <option value="phylo">排序：親緣系統序</option>
+                  <option value="alpha">排序：學名 A–Z</option>
+                </select>
+                {(activeAdvancedFilterCount > 0 || officialQuery) && (
+                  <button
+                    type="button"
+                    onClick={resetOfficialFilters}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                  >
+                    <RotateCcw className="h-3 w-3" /> 重設
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Collapsible Compact Advanced Taxonomic + Tag + Photo Filters */}

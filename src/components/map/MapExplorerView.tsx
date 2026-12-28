@@ -47,6 +47,7 @@ import {
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import {
+  buildINatSupplementarySpecies,
   buildTreeOfLife,
   searchTreeNodes,
   TREE_RANK_META,
@@ -165,17 +166,22 @@ export function MapExplorerView({
   const [exploreTaxon, setExploreTaxon] = useState<{
     scientificName: string;
     zhName: string;
-    rank: TreeTaxonRank;
+    rank: TreeTaxonRank | 'species';
     kingdom?: BioKingdom;
+    nodeKey?: string;
   } | null>(null);
   const [exploreTaxonQuery, setExploreTaxonQuery] = useState('');
   const [exploreTreeIndex, setExploreTreeIndex] =
     useState<TreeOfLifeIndex | null>(null);
+  const [exploreAllSpecies, setExploreAllSpecies] = useState<
+    OfficialChecklistSpecies[]
+  >([]);
   const [exploreResult, setExploreResult] =
     useState<INatAreaExploreResult | null>(null);
   const [exploreSummaryLabel, setExploreSummaryLabel] = useState('');
   const [loadingExplore, setLoadingExplore] = useState(false);
   const [exploreError, setExploreError] = useState<string | null>(null);
+  const exploreRequestSeqRef = useRef(0);
 
   // 1-Click Species Hong Kong Recorded Locations Overlay (Unlocked Mode only)
   const [distMonth, setDistMonth] = useState<number | 'all'>('all');
@@ -824,13 +830,16 @@ export function MapExplorerView({
     };
   }, [isUnlocked, speciesMapFocus, distMonth, ebirdBundle]);
 
-  // Lazy-build Tree of Life index when unlocked user opens the 'iNat 探索' tab
+  // Lazy-build Tree of Life index + species list when unlocked user opens the 'iNat 探索' tab
   useEffect(() => {
     if (!isUnlocked || drawerTab !== 'inat' || exploreTreeIndex) return;
     let cancelled = false;
     loadAllOfficialBiodiversity()
       .then((all) => {
-        if (!cancelled) setExploreTreeIndex(buildTreeOfLife(all));
+        if (!cancelled) {
+          setExploreAllSpecies(all);
+          setExploreTreeIndex(buildTreeOfLife(all));
+        }
       })
       .catch(() => {});
     return () => {
@@ -840,22 +849,62 @@ export function MapExplorerView({
 
   const exploreTreeSearchHits = useMemo(() => {
     if (!exploreTreeIndex || !exploreTaxonQuery.trim()) return [];
-    return searchTreeNodes(exploreTreeIndex, exploreTaxonQuery, 12);
+    return searchTreeNodes(exploreTreeIndex, exploreTaxonQuery, 8);
   }, [exploreTreeIndex, exploreTaxonQuery]);
+
+  const exploreSpeciesSearchHits = useMemo(() => {
+    const q = exploreTaxonQuery.trim().toLowerCase();
+    if (!q || q.length < 2 || exploreAllSpecies.length === 0) return [];
+    const exactOrPrefix: OfficialChecklistSpecies[] = [];
+    const contains: OfficialChecklistSpecies[] = [];
+    for (const sp of exploreAllSpecies) {
+      const sci = sp.scientificName.toLowerCase();
+      const zh = (sp.zhName || '').toLowerCase();
+      const en = (sp.enName || '').toLowerCase();
+      if (sci.startsWith(q) || zh.startsWith(q) || en.startsWith(q)) {
+        exactOrPrefix.push(sp);
+        if (exactOrPrefix.length >= 8) break;
+      } else if (
+        contains.length < 8 &&
+        (sci.includes(q) || zh.includes(q) || en.includes(q))
+      ) {
+        contains.push(sp);
+      }
+    }
+    return [...exactOrPrefix, ...contains].slice(0, 8);
+  }, [exploreAllSpecies, exploreTaxonQuery]);
 
   const currentMonthNum = useMemo(() => new Date().getMonth() + 1, []);
 
   function handleClearAreaExplore() {
+    exploreRequestSeqRef.current++;
     setExploreResult(null);
     setExploreError(null);
     setExploreSummaryLabel('');
+    setLoadingExplore(false);
     areaExploreLayerRef.current?.clearLayers();
   }
 
-  async function handleRunAreaExplore() {
+  async function handleRunAreaExplore(
+    taxonOverride?:
+      | {
+          scientificName: string;
+          zhName: string;
+          rank: TreeTaxonRank | 'species';
+          kingdom?: BioKingdom;
+          nodeKey?: string;
+        }
+      | null
+      | undefined
+  ) {
     if (!isUnlocked) return;
+    const activeTaxon =
+      taxonOverride !== undefined ? taxonOverride : exploreTaxon;
+    const reqSeq = ++exploreRequestSeqRef.current;
     setLoadingExplore(true);
     setExploreError(null);
+    setExploreResult(null);
+    areaExploreLayerRef.current?.clearLayers();
 
     try {
       let center: { lat: number; lng: number; radiusKm: number } | undefined;
@@ -909,24 +958,36 @@ export function MapExplorerView({
         bounds,
         center,
         month: exploreMonth,
-        taxon: exploreTaxon
+        taxon: activeTaxon
           ? {
-              scientificName: exploreTaxon.scientificName,
-              rank: exploreTaxon.rank,
-              kingdom: exploreTaxon.kingdom,
+              scientificName: activeTaxon.scientificName,
+              rank: activeTaxon.rank,
+              kingdom: activeTaxon.kingdom,
             }
           : null,
         obsPerPage: 80,
         speciesPerPage: 60,
       });
 
-      setExploreResult(res);
+      // Discard stale out-of-order response if a newer search was triggered
+      if (reqSeq !== exploreRequestSeqRef.current) return;
+
       const monthLabel =
         exploreMonth === 'all' ? '全年' : `${exploreMonth}月`;
-      const taxonLabel = exploreTaxon
-        ? exploreTaxon.zhName || exploreTaxon.scientificName
+      const taxonLabel = activeTaxon
+        ? activeTaxon.zhName || activeTaxon.scientificName
         : '全部生物';
       setExploreSummaryLabel(`${placeText} · ${monthLabel} · ${taxonLabel}`);
+
+      if (res.taxonUnresolved) {
+        setExploreResult(null);
+        setExploreError(
+          `未能於 iNaturalist 對應分類「${taxonLabel} (${activeTaxon?.scientificName ?? ''})」，已取消退回全生物查詢；請改試較上層分類或直接檢索拉丁學名。`
+        );
+        return;
+      }
+
+      setExploreResult(res);
 
       // Clear single-species focus so area explore bar & layer are clearly visible
       onClearSpeciesMapFocus?.();
@@ -987,18 +1048,24 @@ export function MapExplorerView({
         }
       }
     } catch (err) {
+      if (reqSeq !== exploreRequestSeqRef.current) return;
       setExploreError(
         err instanceof Error ? err.message : '未能查詢 iNaturalist 香港記錄'
       );
     } finally {
-      setLoadingExplore(false);
+      if (reqSeq === exploreRequestSeqRef.current) {
+        setLoadingExplore(false);
+      }
     }
   }
 
   async function handleOpenExploredSpecies(sp: GenusHKPhotoSpecies) {
     if (!onSelectOfficialSpecies) return;
     try {
-      const all = await loadAllOfficialBiodiversity();
+      const all =
+        exploreAllSpecies.length > 0
+          ? exploreAllSpecies
+          : await loadAllOfficialBiodiversity();
       const exact = sp.scientificName.trim().toLowerCase();
       const bin = normalizeBinomialKey(sp.scientificName);
       const hit = all.find(
@@ -1011,9 +1078,20 @@ export function MapExplorerView({
         return;
       }
     } catch {
-      // Fallback to external link
+      // Proceed to open traceable iNat supplementary species detail modal
     }
-    window.open(sp.inatUrl, '_blank', 'noopener,noreferrer');
+    const contextNode =
+      exploreTaxon?.nodeKey && exploreTreeIndex
+        ? exploreTreeIndex.byKey[exploreTaxon.nodeKey] ?? null
+        : null;
+    onSelectOfficialSpecies(
+      buildINatSupplementarySpecies({
+        inat: sp,
+        treeIndex: exploreTreeIndex,
+        contextNode,
+        fallbackTaxon: exploreTaxon,
+      })
+    );
   }
 
   // Render user GPS location marker
@@ -1643,6 +1721,7 @@ export function MapExplorerView({
                         onClick={() => {
                           setExploreTaxon(null);
                           setExploreTaxonQuery('');
+                          void handleRunAreaExplore(null);
                         }}
                         className="text-[10px] font-semibold text-teal-700 hover:underline dark:text-teal-300"
                       >
@@ -1733,6 +1812,7 @@ export function MapExplorerView({
                           onClick={() => {
                             setExploreTaxon(preset.val);
                             setExploreTaxonQuery('');
+                            void handleRunAreaExplore(preset.val);
                           }}
                           className={`rounded-full px-2 py-0.5 font-medium transition-colors ${
                             active
@@ -1746,31 +1826,35 @@ export function MapExplorerView({
                     })}
                   </div>
 
-                  {/* Full Tree of Life Node Search */}
+                  {/* Full Tree of Life Node + Species Search */}
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-2 top-2 h-3 w-3 text-[var(--text-muted)]" />
                     <input
                       type="search"
                       value={exploreTaxonQuery}
                       onChange={(e) => setExploreTaxonQuery(e.target.value)}
-                      placeholder="或搜尋任意生命樹分類（如鳳蝶科、Papilio）…"
+                      placeholder="搜尋任意生命樹分類或單一物種（如鳳蝶科、Chilades、紫灰蝶）…"
                       aria-label="地圖探索搜尋生命樹分類"
                       className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 pl-6 pr-2 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                     />
-                    {exploreTreeSearchHits.length > 0 && (
-                      <div className="mt-1 max-h-36 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-md">
+                    {(exploreTreeSearchHits.length > 0 ||
+                      exploreSpeciesSearchHits.length > 0) && (
+                      <div className="mt-1 max-h-44 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-md">
                         {exploreTreeSearchHits.map((n) => (
                           <button
                             key={n.key}
                             type="button"
                             onClick={() => {
-                              setExploreTaxon({
+                              const nextTaxon = {
                                 scientificName: n.scientificName,
                                 zhName: n.zhName || n.scientificName,
                                 rank: n.rank,
                                 kingdom: n.kingdom,
-                              });
+                                nodeKey: n.key,
+                              };
+                              setExploreTaxon(nextTaxon);
                               setExploreTaxonQuery('');
+                              void handleRunAreaExplore(nextTaxon);
                             }}
                             className="flex w-full items-center justify-between gap-1 rounded px-2 py-1 text-left text-[11px] hover:bg-teal-500/10"
                           >
@@ -1786,14 +1870,45 @@ export function MapExplorerView({
                             </span>
                           </button>
                         ))}
+                        {exploreSpeciesSearchHits.map((sp) => (
+                          <button
+                            key={`sp-${sp.id}`}
+                            type="button"
+                            onClick={() => {
+                              const nextTaxon = {
+                                scientificName: sp.scientificName,
+                                zhName: sp.zhName || sp.scientificName,
+                                rank: 'species' as const,
+                                kingdom: sp.kingdom,
+                              };
+                              setExploreTaxon(nextTaxon);
+                              setExploreTaxonQuery('');
+                              void handleRunAreaExplore(nextTaxon);
+                            }}
+                            className="flex w-full items-center justify-between gap-1 rounded px-2 py-1 text-left text-[11px] hover:bg-emerald-500/10"
+                          >
+                            <span className="truncate font-medium text-[var(--text-primary)]">
+                              [種] {sp.zhName || sp.scientificName}{' '}
+                              <span className="italic opacity-70">
+                                {sp.scientificName}
+                              </span>
+                            </span>
+                            <span className="shrink-0 font-mono-sci text-[9px] text-emerald-700 dark:text-emerald-300">
+                              物種
+                            </span>
+                          </button>
+                        ))}
                       </div>
                     )}
                   </div>
 
                   {exploreTaxon && (
                     <p className="rounded-md bg-teal-500/12 px-2 py-1 text-[11px] font-semibold text-teal-800 dark:text-teal-300">
-                      已選分類：[{TREE_RANK_META[exploreTaxon.rank].zh}]{' '}
-                      {exploreTaxon.zhName} ({exploreTaxon.scientificName})
+                      已選分類：[
+                      {exploreTaxon.rank === 'species'
+                        ? '種'
+                        : TREE_RANK_META[exploreTaxon.rank].zh}
+                      ] {exploreTaxon.zhName} ({exploreTaxon.scientificName})
                     </p>
                   )}
                 </div>
@@ -1803,7 +1918,7 @@ export function MapExplorerView({
                   <button
                     type="button"
                     disabled={loadingExplore}
-                    onClick={handleRunAreaExplore}
+                    onClick={() => void handleRunAreaExplore()}
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700 disabled:opacity-50"
                   >
                     {loadingExplore ? (
@@ -1833,19 +1948,24 @@ export function MapExplorerView({
                 {/* Explored Species List */}
                 {exploreResult && (
                   <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[var(--text-secondary)]">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="min-w-0 truncate font-semibold text-[var(--text-secondary)]">
                         此範圍物種紀錄（{exploreResult.totalSpecies.toLocaleString()} 種）
                       </span>
                       <a
                         href={exploreResult.inatExploreUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 font-semibold text-teal-700 hover:underline dark:text-teal-300"
+                        className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-teal-700 hover:underline dark:text-teal-300"
                       >
                         iNat 原頁 <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>
+                    {exploreSummaryLabel && (
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        目前顯示：{exploreSummaryLabel}
+                      </p>
+                    )}
                     {exploreResult.species.length > 0 ? (
                       <div className="space-y-1.5">
                         {exploreResult.species.map((sp) => (

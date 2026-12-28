@@ -23,6 +23,8 @@ import {
   upsertPersonalTaxonNote,
 } from '../taxonNotesStorage';
 import {
+  buildINatSupplementarySpecies,
+  buildPhylogeneticRankMaps,
   buildTreeOfLife,
   collectOfficialSpeciesForNode,
   searchTreeNodes,
@@ -695,5 +697,72 @@ describe('Tree of Life Builder, Personal Taxon Notes & Authoritative Lookup', ()
       'order:Anseriformes',
       'order:Passeriformes',
     ]);
+
+    // collectOfficialSpeciesForNode traverses in strict phylogenetic pre-order (Libellulinae before Zyxommatinae)
+    const libSpecies = collectOfficialSpeciesForNode(idx, 'family:Libellulidae');
+    expect(libSpecies.map((s) => s.genus)).toEqual([
+      'Orthetrum',
+      'Lyriothemis',
+      'Zyxomma',
+    ]);
+
+    // Shared phylogenetic rank maps order basal Odonata before Lepidoptera and expose genus indices
+    const phyloMaps = buildPhylogeneticRankMaps(idx);
+    expect(phyloMaps.speciesOrderById.get('col-3')!).toBeLessThan(
+      phyloMaps.speciesOrderById.get('col-1')!
+    );
+    expect(phyloMaps.genusOrderByName.get('orthetrum')!).toBeLessThan(
+      phyloMaps.genusOrderByName.get('zyxomma')!
+    );
+
+    // Supplementary iNat species inherits full ancestor taxonomy for SpeciesDetailModal
+    const supp = buildINatSupplementarySpecies({
+      inat: {
+        inatTaxonId: 999001,
+        scientificName: 'Orthetrum glaucum',
+        commonName: '黑尾灰蜻',
+        hkObsCount: 5,
+        photoUrl: null,
+        photoAttribution: '(c) HK',
+        photoLicense: 'cc-by',
+        inatUrl: 'https://www.inaturalist.org/taxa/999001',
+      },
+      treeIndex: idx,
+      contextNode: idx.byKey['family:Libellulidae'],
+    });
+    expect(supp.sourceKind).toBe('inat_hk');
+    expect(supp.order).toBe('Odonata');
+    expect(supp.family).toBe('Libellulidae');
+    expect(supp.genus).toBe('Orthetrum');
+    expect(supp.genusZh).toBe('灰蜻屬');
+    expect(supp.inatTaxonId).toBe(999001);
+  });
+
+  it('refuses silent fallback to all organisms when an explicit taxon filter fails to resolve on iNaturalist', async () => {
+    const called: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        called.push(u);
+        return { ok: true, json: async () => ({ results: [] }) };
+      })
+    );
+
+    const res = await exploreINatAreaObservations({
+      center: { lat: 22.4333, lng: 114.1783, radiusKm: 3 },
+      month: 'all',
+      taxon: {
+        scientificName: 'Nonexistentgenusxyz',
+        rank: 'genus',
+        kingdom: 'Animalia',
+      },
+    });
+    expect(res.taxonUnresolved).toBe(true);
+    expect(res.resolvedTaxonId).toBeNull();
+    expect(res.observations).toHaveLength(0);
+    expect(res.species).toHaveLength(0);
+    // Must NEVER issue an unfiltered /observations or /species_counts query!
+    expect(called.some((u) => u.includes('/observations'))).toBe(false);
   });
 });

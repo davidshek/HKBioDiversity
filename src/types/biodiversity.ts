@@ -274,11 +274,13 @@ export interface OfficialChecklistSpecies {
   checklistZh?: string;
   pdfPage?: number;
   synonyms?: string[];
-  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed' | 'hkbih' | 'ebird';
+  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed' | 'hkbih' | 'ebird' | 'inat_hk';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
   ebirdSpeciesCode?: string;
   ebirdTaxonOrder?: number;
+  inatTaxonId?: number;
+  inatUrl?: string;
   hkbihSpeciesId?: number;
   hkbihGroupId?: number;
   hkbihGroupZh?: string;

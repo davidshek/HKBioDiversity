@@ -517,6 +517,7 @@ export async function fetchSpeciesHKMapPoints(params: {
 
 export interface INatAreaExploreResult {
   resolvedTaxonId: number | null;
+  taxonUnresolved?: boolean;
   totalObservations: number;
   observations: INatObservationRecord[];
   totalSpecies: number;
@@ -526,8 +527,11 @@ export interface INatAreaExploreResult {
 
 /**
  * Queries iNaturalist Hong Kong by map viewport bounds OR spot/GPS radius,
- * combined with optional Month (1-12) and any Tree of Life taxon filter,
+ * combined with optional Month (1-12) and any Tree of Life taxon or Species filter,
  * returning BOTH map observation points (preserving obscured flags) and species counts.
+ *
+ * Strictly refuses silent fallback to "all organisms" if an explicit taxon filter
+ * cannot be resolved on iNaturalist (`taxonUnresolved: true`, 0 results).
  */
 export async function exploreINatAreaObservations(params: {
   bounds?: { nelat: number; nelng: number; swlat: number; swlng: number };
@@ -535,8 +539,9 @@ export async function exploreINatAreaObservations(params: {
   month?: number | 'all';
   taxon?: {
     scientificName: string;
-    rank: TreeTaxonRank;
+    rank: TreeTaxonRank | 'species';
     kingdom?: BioKingdom;
+    inatTaxonId?: number | null;
   } | null;
   obsPerPage?: number;
   speciesPerPage?: number;
@@ -549,12 +554,27 @@ export async function exploreINatAreaObservations(params: {
   const speciesPerPage = params.speciesPerPage ?? 60;
 
   let resolvedTaxonId: number | null = null;
-  if (params.taxon && params.taxon.scientificName.trim()) {
-    resolvedTaxonId = await resolveINatRankTaxonId(
-      params.taxon.scientificName,
-      params.taxon.rank,
-      params.taxon.kingdom
-    );
+  const hasExplicitTaxon = Boolean(
+    params.taxon && params.taxon.scientificName.trim()
+  );
+  if (hasExplicitTaxon && params.taxon) {
+    if (
+      typeof params.taxon.inatTaxonId === 'number' &&
+      params.taxon.inatTaxonId > 0
+    ) {
+      resolvedTaxonId = params.taxon.inatTaxonId;
+    } else if (params.taxon.rank === 'species') {
+      const resolvedSpecies = await resolveINatTaxonByScientificName(
+        params.taxon.scientificName
+      );
+      resolvedTaxonId = resolvedSpecies?.id ?? null;
+    } else {
+      resolvedTaxonId = await resolveINatRankTaxonId(
+        params.taxon.scientificName,
+        params.taxon.rank,
+        params.taxon.kingdom
+      );
+    }
   }
 
   let geoParam = '';
@@ -569,8 +589,22 @@ export async function exploreINatAreaObservations(params: {
     geoCacheKey = `b:${nelat.toFixed(2)},${nelng.toFixed(2)},${swlat.toFixed(2)},${swlng.toFixed(2)}`;
   }
 
-  const taxonParam = resolvedTaxonId ? `&taxon_id=${resolvedTaxonId}` : '';
   const monthParam = monthVal !== 'all' ? `&month=${monthVal}` : '';
+
+  // CRITICAL: Never silently drop an explicit taxon filter and query all organisms!
+  if (hasExplicitTaxon && !resolvedTaxonId) {
+    return {
+      resolvedTaxonId: null,
+      taxonUnresolved: true,
+      totalObservations: 0,
+      observations: [],
+      totalSpecies: 0,
+      species: [],
+      inatExploreUrl: `https://www.inaturalist.org/observations?place_id=${INAT_HONG_KONG_PLACE_ID}${geoParam}${monthParam}&q=${encodeURIComponent(params.taxon!.scientificName.trim())}`,
+    };
+  }
+
+  const taxonParam = resolvedTaxonId ? `&taxon_id=${resolvedTaxonId}` : '';
   const cacheKey = `inat:area-explore:${geoCacheKey}:m=${monthVal}:t=${resolvedTaxonId ?? 'all'}:o=${obsPerPage}:s=${speciesPerPage}`;
   const cached = getCached<INatAreaExploreResult>(cacheKey);
   if (cached) return cached;

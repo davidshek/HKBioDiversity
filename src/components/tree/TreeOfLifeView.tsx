@@ -30,6 +30,7 @@ import {
 import { MONTH_LABELS } from '../../data/constants';
 import { fetchTaxonHKSpeciesGallery } from '../../services/inaturalist';
 import {
+  extractGenusName,
   loadAllOfficialBiodiversity,
   loadEBirdHKBundle,
   normalizeBinomialKey,
@@ -46,6 +47,8 @@ import {
   upsertPersonalTaxonNote,
 } from '../../services/taxonNotesStorage';
 import {
+  buildINatSupplementarySpecies,
+  buildPhylogeneticRankMaps,
   buildTreeOfLife,
   collectOfficialSpeciesForNode,
   searchTreeNodes,
@@ -607,7 +610,12 @@ export function TreeOfLifeView({
     return sortTreeChildNodes(filtered, childSort);
   }, [treeIndex, selectedNode, childFilter, childSort]);
 
-  // All official species beneath selected Order / Family / Genus node
+  const phyloMaps = useMemo(
+    () => (treeIndex ? buildPhylogeneticRankMaps(treeIndex) : null),
+    [treeIndex]
+  );
+
+  // All official species beneath selected Order / Family / Genus node (strictly phylogenetic order)
   const nodeOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(() => {
     if (!treeIndex || !selectedNode || !isVisualGalleryActive) return [];
     return collectOfficialSpeciesForNode(treeIndex, selectedNode.key);
@@ -701,7 +709,42 @@ export function TreeOfLifeView({
     });
 
     return [...filtered].sort((a, b) => {
-      // Always keep Hong Kong Official Catalog species first, followed seamlessly by "iNat" tagged records
+      if (gallerySort === 'phylo') {
+        // Strict Tree of Life phylogenetic interleaving: official & "iNat" species sit side-by-side by Genus phylogeny!
+        const genusA = (
+          a.official?.genus || extractGenusName(a.scientificName)
+        ).toLowerCase();
+        const genusB = (
+          b.official?.genus || extractGenusName(b.scientificName)
+        ).toLowerCase();
+        const gOrdA =
+          phyloMaps?.genusOrderByName.get(genusA) ?? Number.MAX_SAFE_INTEGER;
+        const gOrdB =
+          phyloMaps?.genusOrderByName.get(genusB) ?? Number.MAX_SAFE_INTEGER;
+        if (gOrdA !== gOrdB) return gOrdA - gOrdB;
+
+        // If neither genus exists in the official HK tree, group by genus name alphabetically
+        if (gOrdA === Number.MAX_SAFE_INTEGER && genusA !== genusB) {
+          return genusA.localeCompare(genusB);
+        }
+
+        // Within the same genus: official species first in phylogenetic order, followed seamlessly by sister "iNat" species
+        if (a.isInatOnly !== b.isInatOnly) {
+          return a.isInatOnly ? 1 : -1;
+        }
+        if (a.official && b.official && phyloMaps) {
+          const spOrdA =
+            phyloMaps.speciesOrderById.get(a.official.id) ??
+            Number.MAX_SAFE_INTEGER;
+          const spOrdB =
+            phyloMaps.speciesOrderById.get(b.official.id) ??
+            Number.MAX_SAFE_INTEGER;
+          if (spOrdA !== spOrdB) return spOrdA - spOrdB;
+        }
+        return a.scientificName.localeCompare(b.scientificName);
+      }
+
+      // Non-phylogenetic sort modes: official HK catalog first, then "iNat" tagged records
       if (a.isInatOnly !== b.isInatOnly) {
         return a.isInatOnly ? 1 : -1;
       }
@@ -716,7 +759,7 @@ export function TreeOfLifeView({
       }
       return a.scientificName.localeCompare(b.scientificName);
     });
-  }, [unifiedGalleryCards, galleryFilter, gallerySort]);
+  }, [unifiedGalleryCards, galleryFilter, gallerySort, phyloMaps]);
 
   function toggleSidebarExpand(key: string) {
     setExpandedSidebarKeys((prev) => {
@@ -1478,9 +1521,9 @@ export function TreeOfLifeView({
                       </span>
                     </h3>
                     <p className="mt-0.5 break-words text-[11px] leading-relaxed text-[var(--text-muted)]">
-                      以香港官方名錄（全數 {galleryStats.official.toLocaleString()} 種，含無圖物種）排前，由 iNaturalist 香港補償實拍圖與觀察次數
+                      預設依生命樹親緣關係排列全數 {galleryStats.official.toLocaleString()} 種香港官方名錄（含無圖物種），由 iNaturalist 香港補償實拍圖與觀察次數
                       {galleryStats.inatAux > 0
-                        ? `；並於同格網併入 ${galleryStats.inatAux} 種標記「iNat」之香港觀察紀錄`
+                        ? `；並按同屬親緣併入 ${galleryStats.inatAux} 種標記「iNat」之香港補充紀錄（點擊皆可開物種詳細頁）`
                         : ''}
                     </p>
                   </div>
@@ -1697,6 +1740,7 @@ export function TreeOfLifeView({
                     }
                     className="max-w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-primary)]"
                   >
+                    <option value="phylo">排序：親緣系統序</option>
                     <option value="photo_first">排序：有圖優先</option>
                     <option value="obs_desc">排序：香港觀察次數多至少</option>
                     <option value="alpha">排序：學名 A–Z</option>
@@ -1776,26 +1820,25 @@ export function TreeOfLifeView({
                             : 'border-[var(--border-subtle)] hover:border-[var(--accent-primary)]'
                         }`}
                       >
-                        {card.official ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSelectOfficialSpecies(card.official!)
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (card.official) {
+                              onSelectOfficialSpecies(card.official);
+                            } else if (card.inat) {
+                              onSelectOfficialSpecies(
+                                buildINatSupplementarySpecies({
+                                  inat: card.inat,
+                                  treeIndex,
+                                  contextNode: selectedNode,
+                                })
+                              );
                             }
-                            className="flex w-full min-w-0 flex-1 flex-col text-left"
-                          >
-                            {cardVisualBody}
-                          </button>
-                        ) : (
-                          <a
-                            href={card.inat?.inatUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex w-full min-w-0 flex-1 flex-col text-left"
-                          >
-                            {cardVisualBody}
-                          </a>
-                        )}
+                          }}
+                          className="flex w-full min-w-0 flex-1 flex-col text-left"
+                        >
+                          {cardVisualBody}
+                        </button>
 
                         <div className="flex min-w-0 items-center justify-between gap-1 border-t border-[var(--border-subtle)] px-2 py-1.5 text-[9px] text-[var(--text-muted)]">
                           <span

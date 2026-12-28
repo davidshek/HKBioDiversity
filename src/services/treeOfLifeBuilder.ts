@@ -1,9 +1,10 @@
 import type {
   BioKingdom,
+  GenusHKPhotoSpecies,
   OfficialChecklistSpecies,
   TreeTaxonRank,
 } from '../types/biodiversity';
-import { normalizeBinomialKey } from './officialChecklist';
+import { extractGenusName, normalizeBinomialKey } from './officialChecklist';
 
 export interface TreeTaxonNode {
   /** Canonical stable key: `${rank}:${scientificName}` (parent-disambiguated on homonym collision) */
@@ -330,6 +331,9 @@ export function buildTreeOfLife(
     return created;
   }
 
+  // Also keep per-species systematic sequence so species within a genus stay phylogenetically ordered
+  const speciesSeqById = new Map<string, number>();
+
   for (let idx = 0; idx < speciesList.length; idx++) {
     const sp = speciesList[idx];
     const kingdom = (sp.kingdom || 'Animalia') as BioKingdom;
@@ -435,6 +439,7 @@ export function buildTreeOfLife(
         : typeof sp.pdfPage === 'number' && sp.pdfPage > 0
           ? 1_000_000 + sp.pdfPage * 100_000 + idx
           : 500_000_000 + idx;
+    speciesSeqById.set(sp.id, speciesSeq);
 
     const chain = [kNode, pNode, cNode, oNode, fNode, gNode];
     for (const n of chain) {
@@ -511,7 +516,12 @@ export function buildTreeOfLife(
     node.genusCount = genusSets.get(node.key)?.size ?? 0;
     if (node.rank === 'genus') {
       totalGenera++;
-      node.species.sort((a, b) => a.scientificName.localeCompare(b.scientificName));
+      node.species.sort((a, b) => {
+        const sa = speciesSeqById.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const sb = speciesSeqById.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        if (sa !== sb) return sa - sb;
+        return a.scientificName.localeCompare(b.scientificName);
+      });
     }
   }
 
@@ -567,8 +577,9 @@ export function searchTreeNodes(
 }
 
 /**
- * Recursively collects ALL official HK species beneath any node (Order, Family, Genus, etc.),
- * sorted by scientificName, guaranteeing 100% completeness including unpictured species.
+ * Recursively collects ALL official HK species beneath any node (Order, Family, Genus, etc.)
+ * in strict Tree of Life phylogenetic / systematic pre-order (Kingdom -> Phylum -> Class ->
+ * Order -> Family -> Subfamily-grouped Genus -> Species), guaranteeing 100% completeness.
  */
 export function collectOfficialSpeciesForNode(
   index: TreeOfLifeIndex,
@@ -579,18 +590,207 @@ export function collectOfficialSpeciesForNode(
   if (start.rank === 'genus') return [...start.species];
 
   const out: OfficialChecklistSpecies[] = [];
-  const stack: TreeTaxonNode[] = [start];
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    if (cur.rank === 'genus') {
-      for (const sp of cur.species) out.push(sp);
-    } else {
-      for (const ck of cur.childrenKeys) {
-        const child = index.byKey[ck];
-        if (child) stack.push(child);
-      }
+  function dfs(node: TreeTaxonNode) {
+    if (node.rank === 'genus') {
+      for (const sp of node.species) out.push(sp);
+      return;
+    }
+    for (const ck of node.childrenKeys) {
+      const child = index.byKey[ck];
+      if (child) dfs(child);
     }
   }
-  out.sort((a, b) => a.scientificName.localeCompare(b.scientificName));
+  dfs(start);
   return out;
+}
+
+export interface PhylogeneticRankMaps {
+  speciesOrderById: Map<string, number>;
+  genusOrderByName: Map<string, number>;
+  rankOrderByName: Record<TreeTaxonRank, Map<string, number>>;
+  suborderOrderByName: Map<string, number>;
+  subfamilyOrderByName: Map<string, number>;
+}
+
+/**
+ * Single pre-order DFS pass over the Tree of Life producing O(1) phylogenetic sequence
+ * indices for every official species, genus, taxonomic rank, suborder, and subfamily.
+ * Shared across Tree of Life Visual Field-Guide and Species Guide so both views order
+ * taxa identically by evolutionary relatedness.
+ */
+export function buildPhylogeneticRankMaps(
+  index: TreeOfLifeIndex
+): PhylogeneticRankMaps {
+  const speciesOrderById = new Map<string, number>();
+  const genusOrderByName = new Map<string, number>();
+  const rankOrderByName: Record<TreeTaxonRank, Map<string, number>> = {
+    kingdom: new Map(),
+    phylum: new Map(),
+    class: new Map(),
+    order: new Map(),
+    family: new Map(),
+    genus: new Map(),
+  };
+  const suborderOrderByName = new Map<string, number>();
+  const subfamilyOrderByName = new Map<string, number>();
+
+  let spSeq = 0;
+  let nodeSeq = 0;
+
+  function dfs(node: TreeTaxonNode) {
+    const mySeq = nodeSeq++;
+    const lowerName = node.scientificName.toLowerCase();
+    if (!rankOrderByName[node.rank].has(lowerName)) {
+      rankOrderByName[node.rank].set(lowerName, mySeq);
+    }
+    if (node.rank === 'genus') {
+      if (!genusOrderByName.has(lowerName)) {
+        genusOrderByName.set(lowerName, mySeq);
+      }
+      for (const sp of node.species) {
+        const mySpSeq = spSeq++;
+        if (!speciesOrderById.has(sp.id)) {
+          speciesOrderById.set(sp.id, mySpSeq);
+        }
+        const subord = sp.suborder?.trim().toLowerCase();
+        if (subord && !suborderOrderByName.has(subord)) {
+          suborderOrderByName.set(subord, mySpSeq);
+        }
+        const subfam = sp.subfamily?.trim().toLowerCase();
+        if (subfam && !subfamilyOrderByName.has(subfam)) {
+          subfamilyOrderByName.set(subfam, mySpSeq);
+        }
+      }
+      return;
+    }
+    for (const ck of node.childrenKeys) {
+      const child = index.byKey[ck];
+      if (child) dfs(child);
+    }
+  }
+
+  for (const rk of index.rootKeys) {
+    const root = index.byKey[rk];
+    if (root) dfs(root);
+  }
+
+  return {
+    speciesOrderById,
+    genusOrderByName,
+    rankOrderByName,
+    suborderOrderByName,
+    subfamilyOrderByName,
+  };
+}
+
+/**
+ * Constructs a traceable OfficialChecklistSpecies record for an out-of-checklist
+ * iNaturalist Hong Kong species so it opens the full SpeciesDetailModal cleanly
+ * (inheriting known ancestor taxonomy from the active Tree of Life node when available).
+ */
+export function buildINatSupplementarySpecies(params: {
+  inat: GenusHKPhotoSpecies;
+  treeIndex?: TreeOfLifeIndex | null;
+  contextNode?: TreeTaxonNode | null;
+  fallbackTaxon?: {
+    scientificName: string;
+    zhName?: string;
+    rank: TreeTaxonRank | 'species';
+    kingdom?: BioKingdom;
+  } | null;
+}): OfficialChecklistSpecies {
+  const { inat, treeIndex, contextNode, fallbackTaxon } = params;
+  const sci = inat.scientificName.trim();
+  const genusFromSci = extractGenusName(sci);
+
+  let kingdom: BioKingdom = contextNode?.kingdom || fallbackTaxon?.kingdom || 'Animalia';
+  let kingdomZh = KINGDOM_ZH_FALLBACK[kingdom] || '動物界';
+  let phylum = '';
+  let phylumZh = '';
+  let className = '';
+  let classZh = '';
+  let order = '';
+  let orderZh = '';
+  let family = '';
+  let familyZh = '';
+  let genus = genusFromSci;
+  let genusZh = '';
+
+  if (treeIndex && contextNode) {
+    const chain = [
+      ...contextNode.ancestorKeys.map((k) => treeIndex.byKey[k]).filter(Boolean),
+      contextNode,
+    ];
+    for (const n of chain) {
+      if (n.scientificName.startsWith('Unplaced')) continue;
+      if (n.rank === 'kingdom') {
+        kingdom = n.kingdom;
+        kingdomZh = n.zhName || KINGDOM_ZH_FALLBACK[n.kingdom] || kingdomZh;
+      } else if (n.rank === 'phylum') {
+        phylum = n.scientificName;
+        phylumZh = n.zhName;
+      } else if (n.rank === 'class') {
+        className = n.scientificName;
+        classZh = n.zhName;
+      } else if (n.rank === 'order') {
+        order = n.scientificName;
+        orderZh = n.zhName;
+      } else if (n.rank === 'family') {
+        family = n.scientificName;
+        familyZh = n.zhName;
+      } else if (n.rank === 'genus' && (!genus || n.scientificName.toLowerCase() === genus.toLowerCase())) {
+        genus = n.scientificName;
+        genusZh = n.zhName;
+      }
+    }
+    // If opened at Order/Family level and this iNat species belongs to a known HK genus, inherit its Chinese genus name too!
+    if (genus && !genusZh) {
+      const gNode = treeIndex.byKey[`genus:${genus}`];
+      if (gNode && gNode.kingdom === kingdom && gNode.zhName) {
+        genusZh = gNode.zhName;
+      }
+    }
+  } else if (fallbackTaxon) {
+    if (fallbackTaxon.rank === 'phylum') {
+      phylum = fallbackTaxon.scientificName;
+      phylumZh = fallbackTaxon.zhName || '';
+    } else if (fallbackTaxon.rank === 'class') {
+      className = fallbackTaxon.scientificName;
+      classZh = fallbackTaxon.zhName || '';
+    } else if (fallbackTaxon.rank === 'order') {
+      order = fallbackTaxon.scientificName;
+      orderZh = fallbackTaxon.zhName || '';
+    } else if (fallbackTaxon.rank === 'family') {
+      family = fallbackTaxon.scientificName;
+      familyZh = fallbackTaxon.zhName || '';
+    } else if (fallbackTaxon.rank === 'genus') {
+      genus = fallbackTaxon.scientificName;
+      genusZh = fallbackTaxon.zhName || '';
+    }
+  }
+
+  return {
+    id: `inat-hk-${inat.inatTaxonId}`,
+    scientificName: sci,
+    zhName: inat.commonName || '',
+    enName: '',
+    zhNameSource: inat.commonName ? 'iNaturalist HK (zh-HK)' : undefined,
+    kingdom,
+    kingdomZh,
+    phylum,
+    phylumZh,
+    className,
+    classZh,
+    order,
+    orderZh,
+    family,
+    familyZh,
+    genus,
+    genusZh,
+    checklistEn: 'iNaturalist Hong Kong',
+    checklistZh: 'iNaturalist 香港補充紀錄',
+    sourceKind: 'inat_hk',
+    inatTaxonId: inat.inatTaxonId,
+    inatUrl: inat.inatUrl,
+  };
 }
