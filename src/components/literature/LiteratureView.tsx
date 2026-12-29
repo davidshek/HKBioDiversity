@@ -14,9 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildCnBirdOfficialRecord,
   buildCnDragonflyOfficialRecord,
   buildCnSpiderOfficialRecord,
   loadAllOfficialBiodiversity,
+  loadCnBirdsIndex,
+  loadCnBirdsPlates,
+  loadCnButterfliesIndex,
+  loadCnButterfliesPlates,
   loadCnDragonfliesIndex,
   loadCnDragonfliesPlates,
   loadCnSpidersIndex,
@@ -30,6 +35,8 @@ import {
 } from '../../services/officialChecklist';
 import type {
   CnAtlasPlateItem,
+  CnBirdsIndexBundle,
+  CnButterfliesIndexBundle,
   CnDragonfliesIndexBundle,
   CnSpidersIndexBundle,
   DragonflyAnatomyDiagram,
@@ -49,7 +56,129 @@ type LiteratureCollectionId =
   | 'dragonflies-2004'
   | 'jidf-reels'
   | 'cn-spiders-2017'
-  | 'cn-dragonflies-2019';
+  | 'cn-dragonflies-2019'
+  | 'hksc-birds'
+  | 'cn-birds-2021'
+  | 'cn-butterflies-1998';
+
+type LiteratureGroupId =
+  | 'general'
+  | 'dragonflies'
+  | 'spiders'
+  | 'birds'
+  | 'butterflies';
+
+const COLLECTION_GROUPS: Array<{
+  id: LiteratureGroupId;
+  label: string;
+  collections: Array<{
+    id: LiteratureCollectionId;
+    label: string;
+    activeClass: string;
+    idleClass: string;
+  }>;
+}> = [
+  {
+    id: 'general',
+    label: '綜合',
+    collections: [
+      {
+        id: 'hk-biodiversity',
+        label: '《香港物種探索》第 1–28 期',
+        activeClass: 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]',
+        idleClass:
+          'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]',
+      },
+    ],
+  },
+  {
+    id: 'dragonflies',
+    label: '蜻蜓 (4)',
+    collections: [
+      {
+        id: 'dragonflies-2004',
+        label: '《香港蜻蜓圖鑑》2004',
+        activeClass: 'bg-amber-600 text-white',
+        idleClass:
+          'border border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300',
+      },
+      {
+        id: 'dragonflies-1995',
+        label: 'HK Dragonflies (1995)',
+        activeClass: 'bg-amber-700 text-white',
+        idleClass:
+          'border border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300',
+      },
+      {
+        id: 'jidf-reels',
+        label: '《IDF 蜻蜓》Reels 2019–20',
+        activeClass: 'bg-emerald-700 text-white',
+        idleClass:
+          'border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300',
+      },
+      {
+        id: 'cn-dragonflies-2019',
+        label: '《中國蜻蜓大圖鑑》上・下冊',
+        activeClass: 'bg-sky-700 text-white',
+        idleClass:
+          'border border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300',
+      },
+    ],
+  },
+  {
+    id: 'spiders',
+    label: '蜘蛛',
+    collections: [
+      {
+        id: 'cn-spiders-2017',
+        label: '《中國蜘蛛生態大圖鑑》',
+        activeClass: 'bg-violet-700 text-white',
+        idleClass:
+          'border border-violet-500/35 bg-violet-500/10 text-violet-800 hover:bg-violet-500/20 dark:text-violet-300',
+      },
+    ],
+  },
+  {
+    id: 'birds',
+    label: '鳥類 (2)',
+    collections: [
+      {
+        id: 'hksc-birds',
+        label: '《香港及華南鳥類野外手冊》',
+        activeClass: 'bg-cyan-700 text-white',
+        idleClass:
+          'border border-cyan-500/35 bg-cyan-500/10 text-cyan-800 hover:bg-cyan-500/20 dark:text-cyan-300',
+      },
+      {
+        id: 'cn-birds-2021',
+        label: '《中國鳥類觀察手冊》',
+        activeClass: 'bg-blue-700 text-white',
+        idleClass:
+          'border border-blue-500/35 bg-blue-500/10 text-blue-800 hover:bg-blue-500/20 dark:text-blue-300',
+      },
+    ],
+  },
+  {
+    id: 'butterflies',
+    label: '蝴蝶',
+    collections: [
+      {
+        id: 'cn-butterflies-1998',
+        label: '《中國蝴蝶分類與鑑定》',
+        activeClass: 'bg-rose-700 text-white',
+        idleClass:
+          'border border-rose-500/35 bg-rose-500/10 text-rose-800 hover:bg-rose-500/20 dark:text-rose-300',
+      },
+    ],
+  },
+];
+
+function groupForCollection(col: LiteratureCollectionId): LiteratureGroupId {
+  for (const g of COLLECTION_GROUPS) {
+    if (g.collections.some((c) => c.id === col)) return g.id;
+  }
+  return 'general';
+}
 
 interface LiteratureViewProps {
   onOpenOfficialSpecies: (item: OfficialChecklistSpecies) => void;
@@ -151,6 +280,19 @@ export function LiteratureView({
   const [loadingCnDf, setLoadingCnDf] = useState(false);
   const [cnDfPlates, setCnDfPlates] = useState<CnAtlasPlateItem[]>([]);
   const [loadingCnDfPlates, setLoadingCnDfPlates] = useState(false);
+  const [cnBirdsBundle, setCnBirdsBundle] =
+    useState<CnBirdsIndexBundle | null>(null);
+  const [loadingCnBirds, setLoadingCnBirds] = useState(false);
+  const [cnBirdsPlates, setCnBirdsPlates] = useState<CnAtlasPlateItem[]>([]);
+  const [loadingCnBirdsPlates, setLoadingCnBirdsPlates] = useState(false);
+  const [cnButterfliesBundle, setCnButterfliesBundle] =
+    useState<CnButterfliesIndexBundle | null>(null);
+  const [loadingCnButterflies, setLoadingCnButterflies] = useState(false);
+  const [cnButterfliesPlates, setCnButterfliesPlates] = useState<
+    CnAtlasPlateItem[]
+  >([]);
+  const [loadingCnButterfliesPlates, setLoadingCnButterfliesPlates] =
+    useState(false);
   const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -218,6 +360,7 @@ export function LiteratureView({
         activeCollection !== 'dragonflies-2004') ||
       dfBooksFull
     ) {
+      setLoadingDfBooks(false);
       return;
     }
     let cancelled = false;
@@ -227,9 +370,9 @@ export function LiteratureView({
         if (cancelled) return;
         setDfBooksFull(full);
         setDfAnatomyDiagrams(idx.anatomyDiagrams || []);
+        setLoadingDfBooks(false);
       })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         if (!cancelled) setLoadingDfBooks(false);
       });
     return () => {
@@ -239,15 +382,19 @@ export function LiteratureView({
 
   // Lazy-load Reels (2019 & 2020) IDF full text when 4th collection is selected
   useEffect(() => {
-    if (activeCollection !== 'jidf-reels' || jidfFull) return;
+    if (activeCollection !== 'jidf-reels' || jidfFull) {
+      setLoadingJidfFull(false);
+      return;
+    }
     let cancelled = false;
     setLoadingJidfFull(true);
     loadJidfDragonflyFull()
       .then((full) => {
-        if (!cancelled) setJidfFull(full);
+        if (cancelled) return;
+        setJidfFull(full);
+        setLoadingJidfFull(false);
       })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         if (!cancelled) setLoadingJidfFull(false);
       });
     return () => {
@@ -257,15 +404,19 @@ export function LiteratureView({
 
   // Lazy-load Reels original table reference plates ONLY when user opens the 'jidf-tables' view
   useEffect(() => {
-    if (viewMode !== 'jidf-tables' || jidfPlates.length > 0) return;
+    if (viewMode !== 'jidf-tables' || jidfPlates.length > 0) {
+      setLoadingJidfPlates(false);
+      return;
+    }
     let cancelled = false;
     setLoadingJidfPlates(true);
     loadJidfTablePlates()
       .then((res) => {
-        if (!cancelled) setJidfPlates(res.plates || []);
+        if (cancelled) return;
+        setJidfPlates(res.plates || []);
+        setLoadingJidfPlates(false);
       })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         if (!cancelled) setLoadingJidfPlates(false);
       });
     return () => {
@@ -275,15 +426,19 @@ export function LiteratureView({
 
   // Lazy-load Chinese Spiders Atlas (5th collection)
   useEffect(() => {
-    if (activeCollection !== 'cn-spiders-2017' || cnSpidersBundle) return;
+    if (activeCollection !== 'cn-spiders-2017' || cnSpidersBundle) {
+      setLoadingCnSpiders(false);
+      return;
+    }
     let cancelled = false;
     setLoadingCnSpiders(true);
     loadCnSpidersIndex()
       .then((res) => {
-        if (!cancelled) setCnSpidersBundle(res);
+        if (cancelled) return;
+        setCnSpidersBundle(res);
+        setLoadingCnSpiders(false);
       })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         if (!cancelled) setLoadingCnSpiders(false);
       });
     return () => {
@@ -293,15 +448,19 @@ export function LiteratureView({
 
   // Lazy-load Chinese Dragonflies Atlas (6th collection)
   useEffect(() => {
-    if (activeCollection !== 'cn-dragonflies-2019' || cnDfBundle) return;
+    if (activeCollection !== 'cn-dragonflies-2019' || cnDfBundle) {
+      setLoadingCnDf(false);
+      return;
+    }
     let cancelled = false;
     setLoadingCnDf(true);
     loadCnDragonfliesIndex()
       .then((res) => {
-        if (!cancelled) setCnDfBundle(res);
+        if (cancelled) return;
+        setCnDfBundle(res);
+        setLoadingCnDf(false);
       })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         if (!cancelled) setLoadingCnDf(false);
       });
     return () => {
@@ -309,7 +468,55 @@ export function LiteratureView({
     };
   }, [activeCollection, cnDfBundle]);
 
-  // Lazy-load Chinese Spiders / Dragonflies diagnostic plates ONLY when user opens 'cn-plates' view
+  // Lazy-load HK & South China Birds + China Birdwatching Handbook (7th & 8th collections)
+  useEffect(() => {
+    if (
+      (activeCollection !== 'hksc-birds' &&
+        activeCollection !== 'cn-birds-2021') ||
+      cnBirdsBundle
+    ) {
+      setLoadingCnBirds(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCnBirds(true);
+    loadCnBirdsIndex()
+      .then((res) => {
+        if (cancelled) return;
+        setCnBirdsBundle(res);
+        setLoadingCnBirds(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingCnBirds(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, cnBirdsBundle]);
+
+  // Lazy-load Classification and Identification of Chinese Butterflies (9th collection)
+  useEffect(() => {
+    if (activeCollection !== 'cn-butterflies-1998' || cnButterfliesBundle) {
+      setLoadingCnButterflies(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCnButterflies(true);
+    loadCnButterfliesIndex()
+      .then((res) => {
+        if (cancelled) return;
+        setCnButterfliesBundle(res);
+        setLoadingCnButterflies(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingCnButterflies(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, cnButterfliesBundle]);
+
+  // Lazy-load Chinese Spiders / Dragonflies / Birds / Butterflies plates ONLY when user opens 'cn-plates' view
   useEffect(() => {
     if (viewMode !== 'cn-plates') return;
     let cancelled = false;
@@ -317,10 +524,11 @@ export function LiteratureView({
       setLoadingCnSpidersPlates(true);
       loadCnSpidersPlates()
         .then((res) => {
-          if (!cancelled) setCnSpidersPlates(res.plates || []);
+          if (cancelled) return;
+          setCnSpidersPlates(res.plates || []);
+          setLoadingCnSpidersPlates(false);
         })
-        .catch(() => {})
-        .finally(() => {
+        .catch(() => {
           if (!cancelled) setLoadingCnSpidersPlates(false);
         });
     } else if (
@@ -330,17 +538,54 @@ export function LiteratureView({
       setLoadingCnDfPlates(true);
       loadCnDragonfliesPlates()
         .then((res) => {
-          if (!cancelled) setCnDfPlates(res.plates || []);
+          if (cancelled) return;
+          setCnDfPlates(res.plates || []);
+          setLoadingCnDfPlates(false);
         })
-        .catch(() => {})
-        .finally(() => {
+        .catch(() => {
           if (!cancelled) setLoadingCnDfPlates(false);
+        });
+    } else if (
+      (activeCollection === 'hksc-birds' ||
+        activeCollection === 'cn-birds-2021') &&
+      cnBirdsPlates.length === 0
+    ) {
+      setLoadingCnBirdsPlates(true);
+      loadCnBirdsPlates()
+        .then((res) => {
+          if (cancelled) return;
+          setCnBirdsPlates(res.plates || []);
+          setLoadingCnBirdsPlates(false);
+        })
+        .catch(() => {
+          if (!cancelled) setLoadingCnBirdsPlates(false);
+        });
+    } else if (
+      activeCollection === 'cn-butterflies-1998' &&
+      cnButterfliesPlates.length === 0
+    ) {
+      setLoadingCnButterfliesPlates(true);
+      loadCnButterfliesPlates()
+        .then((res) => {
+          if (cancelled) return;
+          setCnButterfliesPlates(res.plates || []);
+          setLoadingCnButterfliesPlates(false);
+        })
+        .catch(() => {
+          if (!cancelled) setLoadingCnButterfliesPlates(false);
         });
     }
     return () => {
       cancelled = true;
     };
-  }, [viewMode, activeCollection, cnSpidersPlates.length, cnDfPlates.length]);
+  }, [
+    viewMode,
+    activeCollection,
+    cnSpidersPlates.length,
+    cnDfPlates.length,
+    cnBirdsPlates.length,
+    cnButterfliesPlates.length,
+  ]);
 
   const activeIssues = useMemo<LiteratureIssueFull[]>(() => {
     if (activeCollection === 'hk-biodiversity') {
@@ -355,6 +600,15 @@ export function LiteratureView({
     if (activeCollection === 'cn-dragonflies-2019') {
       return cnDfBundle?.chapters ?? [];
     }
+    if (activeCollection === 'hksc-birds') {
+      return cnBirdsBundle?.hkscChapters ?? [];
+    }
+    if (activeCollection === 'cn-birds-2021') {
+      return cnBirdsBundle?.cnChapters ?? [];
+    }
+    if (activeCollection === 'cn-butterflies-1998') {
+      return cnButterfliesBundle?.chapters ?? [];
+    }
     return dfBooksFull?.collections[activeCollection]?.chapters ?? [];
   }, [
     activeCollection,
@@ -363,6 +617,8 @@ export function LiteratureView({
     jidfFull,
     cnSpidersBundle,
     cnDfBundle,
+    cnBirdsBundle,
+    cnButterfliesBundle,
   ]);
 
   // Apply incoming jump from SpeciesDetailModal or TreeOfLifeView
@@ -375,6 +631,13 @@ export function LiteratureView({
       if (targetCol === 'jidf-reels' && !jidfFull) return;
       if (targetCol === 'cn-spiders-2017' && !cnSpidersBundle) return;
       if (targetCol === 'cn-dragonflies-2019' && !cnDfBundle) return;
+      if (
+        (targetCol === 'hksc-birds' || targetCol === 'cn-birds-2021') &&
+        !cnBirdsBundle
+      ) {
+        return;
+      }
+      if (targetCol === 'cn-butterflies-1998' && !cnButterfliesBundle) return;
       if (
         (targetCol === 'dragonflies-1995' || targetCol === 'dragonflies-2004') &&
         !dfBooksFull
@@ -391,7 +654,13 @@ export function LiteratureView({
             ? cnSpidersBundle?.chapters ?? []
             : targetCol === 'cn-dragonflies-2019'
               ? cnDfBundle?.chapters ?? []
-              : dfBooksFull?.collections[targetCol]?.chapters ?? [];
+              : targetCol === 'hksc-birds'
+                ? cnBirdsBundle?.hkscChapters ?? []
+                : targetCol === 'cn-birds-2021'
+                  ? cnBirdsBundle?.cnChapters ?? []
+                  : targetCol === 'cn-butterflies-1998'
+                    ? cnButterfliesBundle?.chapters ?? []
+                    : dfBooksFull?.collections[targetCol]?.chapters ?? [];
     if (pool.length === 0) return;
 
     const matchIssue =
@@ -425,6 +694,8 @@ export function LiteratureView({
     jidfFull,
     cnSpidersBundle,
     cnDfBundle,
+    cnBirdsBundle,
+    cnButterfliesBundle,
     activeCollection,
     onConsumeJump,
   ]);
@@ -468,6 +739,21 @@ export function LiteratureView({
       if (typeof idx === 'number' && cnDfBundle.species[idx]) {
         onOpenOfficialSpecies(
           buildCnDragonflyOfficialRecord(cnDfBundle.species[idx])
+        );
+        return;
+      }
+    }
+    if (
+      (activeCollection === 'cn-birds-2021' ||
+        activeCollection === 'hksc-birds') &&
+      cnBirdsBundle
+    ) {
+      const idx =
+        cnBirdsBundle.cnBySci[sciKey.toLowerCase()] ??
+        cnBirdsBundle.cnBySci[normalizeBinomialKey(sciName)];
+      if (typeof idx === 'number' && cnBirdsBundle.cnSpecies[idx]) {
+        onOpenOfficialSpecies(
+          buildCnBirdOfficialRecord(cnBirdsBundle.cnSpecies[idx])
         );
         return;
       }
@@ -600,6 +886,18 @@ export function LiteratureView({
     } else if (col === 'cn-dragonflies-2019' && cnDfBundle?.chapters.length) {
       setSelectedIssueId(cnDfBundle.chapters[0].id);
       setSelectedPage(cnDfBundle.chapters[0].pages[0]?.p || 1);
+    } else if (col === 'hksc-birds' && cnBirdsBundle?.hkscChapters.length) {
+      setSelectedIssueId(cnBirdsBundle.hkscChapters[0].id);
+      setSelectedPage(cnBirdsBundle.hkscChapters[0].pages[0]?.p || 1);
+    } else if (col === 'cn-birds-2021' && cnBirdsBundle?.cnChapters.length) {
+      setSelectedIssueId(cnBirdsBundle.cnChapters[0].id);
+      setSelectedPage(cnBirdsBundle.cnChapters[0].pages[0]?.p || 1);
+    } else if (
+      col === 'cn-butterflies-1998' &&
+      cnButterfliesBundle?.chapters.length
+    ) {
+      setSelectedIssueId(cnButterfliesBundle.chapters[0].id);
+      setSelectedPage(cnButterfliesBundle.chapters[0].pages[0]?.p || 1);
     } else if (
       (col === 'dragonflies-1995' || col === 'dragonflies-2004') &&
       dfBooksFull
@@ -688,93 +986,111 @@ export function LiteratureView({
     );
   }
 
+  const activeGroupId = groupForCollection(activeCollection);
+  const activeGroupDef =
+    COLLECTION_GROUPS.find((g) => g.id === activeGroupId) ??
+    COLLECTION_GROUPS[0];
+
+  const isActiveCollectionLoading =
+    ((activeCollection === 'dragonflies-1995' ||
+      activeCollection === 'dragonflies-2004') &&
+      !dfBooksFull &&
+      loadingDfBooks) ||
+    (activeCollection === 'jidf-reels' && !jidfFull && loadingJidfFull) ||
+    (activeCollection === 'cn-spiders-2017' &&
+      !cnSpidersBundle &&
+      loadingCnSpiders) ||
+    (activeCollection === 'cn-dragonflies-2019' && !cnDfBundle && loadingCnDf) ||
+    ((activeCollection === 'hksc-birds' ||
+      activeCollection === 'cn-birds-2021') &&
+      !cnBirdsBundle &&
+      loadingCnBirds) ||
+    (activeCollection === 'cn-butterflies-1998' &&
+      !cnButterfliesBundle &&
+      loadingCnButterflies);
+
+  const activeCnPlates =
+    activeCollection === 'cn-spiders-2017'
+      ? cnSpidersPlates
+      : activeCollection === 'cn-dragonflies-2019'
+        ? cnDfPlates
+        : activeCollection === 'hksc-birds' ||
+            activeCollection === 'cn-birds-2021'
+          ? cnBirdsPlates
+          : cnButterfliesPlates;
+
+  const isActiveCnPlatesLoading =
+    (activeCollection === 'cn-spiders-2017' &&
+      cnSpidersPlates.length === 0 &&
+      loadingCnSpidersPlates) ||
+    (activeCollection === 'cn-dragonflies-2019' &&
+      cnDfPlates.length === 0 &&
+      loadingCnDfPlates) ||
+    ((activeCollection === 'hksc-birds' ||
+      activeCollection === 'cn-birds-2021') &&
+      cnBirdsPlates.length === 0 &&
+      loadingCnBirdsPlates) ||
+    (activeCollection === 'cn-butterflies-1998' &&
+      cnButterfliesPlates.length === 0 &&
+      loadingCnButterfliesPlates);
+
   return (
     <div className="space-y-4">
-      {/* Header, Book Collection Switcher & Full-Text Search */}
+      {/* Header, Compact 5-Taxon-Group Book Collection Switcher & Full-Text Search */}
       <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4 space-y-3">
-        <div
-          role="tablist"
-          aria-label="切換文獻書系"
-          className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2.5 text-xs"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeCollection === 'hk-biodiversity'}
-            onClick={() => switchCollection('hk-biodiversity')}
-            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
-              activeCollection === 'hk-biodiversity'
-                ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
-                : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-            }`}
+        <div className="space-y-2 border-b border-[var(--border-subtle)] pb-2.5 text-xs">
+          {/* Row 1: 5 Compact Taxon-Group Tabs (mobile-safe single/two row) */}
+          <div
+            role="tablist"
+            aria-label="切換文獻類群"
+            className="flex flex-wrap gap-1.5"
           >
-            《香港物種探索》第 1–28 期
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeCollection === 'dragonflies-2004'}
-            onClick={() => switchCollection('dragonflies-2004')}
-            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
-              activeCollection === 'dragonflies-2004'
-                ? 'bg-amber-600 text-white'
-                : 'border border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
-            }`}
+            {COLLECTION_GROUPS.map((grp) => {
+              const isSelected = grp.id === activeGroupId;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    if (!isSelected) {
+                      switchCollection(grp.collections[0].id);
+                    }
+                  }}
+                  className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                      : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                  }`}
+                >
+                  {grp.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Row 2: Books within the active taxon group */}
+          <div
+            role="tablist"
+            aria-label="切換文獻書系"
+            className="flex flex-wrap gap-1.5"
           >
-            《香港蜻蜓圖鑑》2004 第二版
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeCollection === 'dragonflies-1995'}
-            onClick={() => switchCollection('dragonflies-1995')}
-            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
-              activeCollection === 'dragonflies-1995'
-                ? 'bg-amber-700 text-white'
-                : 'border border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
-            }`}
-          >
-            Hong Kong Dragonflies (1995)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeCollection === 'jidf-reels'}
-            onClick={() => switchCollection('jidf-reels')}
-            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
-              activeCollection === 'jidf-reels'
-                ? 'bg-emerald-700 text-white'
-                : 'border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300'
-            }`}
-          >
-            《IDF 香港蜻蜓》Reels 2019–20
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeCollection === 'cn-spiders-2017'}
-            onClick={() => switchCollection('cn-spiders-2017')}
-            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
-              activeCollection === 'cn-spiders-2017'
-                ? 'bg-violet-700 text-white'
-                : 'border border-violet-500/35 bg-violet-500/10 text-violet-800 hover:bg-violet-500/20 dark:text-violet-300'
-            }`}
-          >
-            《中國蜘蛛生態大圖鑑》71 科
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeCollection === 'cn-dragonflies-2019'}
-            onClick={() => switchCollection('cn-dragonflies-2019')}
-            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
-              activeCollection === 'cn-dragonflies-2019'
-                ? 'bg-sky-700 text-white'
-                : 'border border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300'
-            }`}
-          >
-            《中國蜻蜓大圖鑑》上・下冊
-          </button>
+            {activeGroupDef.collections.map((col) => (
+              <button
+                key={col.id}
+                type="button"
+                role="tab"
+                aria-selected={activeCollection === col.id}
+                onClick={() => switchCollection(col.id)}
+                className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                  activeCollection === col.id ? col.activeClass : col.idleClass
+                }`}
+              >
+                {col.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -789,9 +1105,15 @@ export function LiteratureView({
                     ? '《中國蜘蛛生態大圖鑑》（張志升、王露雨 主編 · 重慶大學出版社）'
                     : activeCollection === 'cn-dragonflies-2019'
                       ? '《中國蜻蜓大圖鑑》上・下冊（張浩淼 著 · 重慶大學出版社）'
-                      : activeCollection === 'dragonflies-2004'
-                        ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
-                        : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
+                      : activeCollection === 'hksc-birds'
+                        ? '《中國香港及華南鳥類野外手冊》（尹璉、費嘉倫、林超英 著）'
+                        : activeCollection === 'cn-birds-2021'
+                          ? '《中國鳥類觀察手冊》（劉陽、陳水華 主編 · 湖南科學技術出版社）'
+                          : activeCollection === 'cn-butterflies-1998'
+                            ? '《中國蝴蝶分類與鑑定》（周堯 著 · 河南科學技術出版社）'
+                            : activeCollection === 'dragonflies-2004'
+                              ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
+                              : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
               {activeCollection === 'hk-biodiversity' ? (
@@ -839,6 +1161,43 @@ export function LiteratureView({
                   </>
                 ) : (
                   '正在按需解密《中國蜻蜓大圖鑑》上・下冊全文…'
+                )
+              ) : activeCollection === 'hksc-birds' ? (
+                cnBirdsBundle ? (
+                  <>
+                    繁體化收錄全書{' '}
+                    <strong className="text-cyan-700 dark:text-cyan-300">
+                      {cnBirdsBundle.hkscMeta.totalSpecies.toLocaleString()} 種
+                    </strong>{' '}
+                    香港及華南鳥類野外辨識記述、觀鳥去處、觀鳥年曆與羽區解剖圖解
+                  </>
+                ) : (
+                  '正在按需解密《中國香港及華南鳥類野外手冊》全文…'
+                )
+              ) : activeCollection === 'cn-birds-2021' ? (
+                cnBirdsBundle ? (
+                  <>
+                    繁體化收錄全書 {cnBirdsBundle.cnMeta.totalFamilies} 科{' '}
+                    {cnBirdsBundle.cnMeta.totalGenera} 屬共{' '}
+                    <strong className="text-blue-700 dark:text-blue-300">
+                      {cnBirdsBundle.cnMeta.totalSpecies.toLocaleString()} 種
+                    </strong>{' '}
+                    中國鳥類（含香港配對 {cnBirdsBundle.cnMeta.hkMatchedCount} 種）· 附形態結構圖版
+                  </>
+                ) : (
+                  '正在按需解密《中國鳥類觀察手冊》全文…'
+                )
+              ) : activeCollection === 'cn-butterflies-1998' ? (
+                cnButterfliesBundle ? (
+                  <>
+                    繁體化收錄全書 {cnButterfliesBundle.totalFamilies} 科{' '}
+                    <strong className="text-rose-700 dark:text-rose-300">
+                      {cnButterfliesBundle.totalGenera.toLocaleString()} 屬
+                    </strong>{' '}
+                    分類鑑定檔案、{cnButterfliesBundle.totalKeys} 份結構化二歧檢索表及總論＋12 科代表翅脈線描圖版
+                  </>
+                ) : (
+                  '正在按需解密《中國蝴蝶分類與鑑定》全文與檢索表…'
                 )
               ) : dfBooksFull ? (
                 <>
@@ -927,12 +1286,7 @@ export function LiteratureView({
         )}
       </section>
 
-      {(loadingDfBooks &&
-        (activeCollection === 'dragonflies-1995' ||
-          activeCollection === 'dragonflies-2004')) ||
-      (loadingJidfFull && activeCollection === 'jidf-reels') ||
-      (loadingCnSpiders && activeCollection === 'cn-spiders-2017') ||
-      (loadingCnDf && activeCollection === 'cn-dragonflies-2019') ? (
+      {isActiveCollectionLoading ? (
         <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-14 text-sm text-[var(--text-muted)]">
           <Loader2 className="h-5 w-5 animate-spin text-amber-600" />
           正在按需解密並載入專著全文文獻庫…
@@ -1110,7 +1464,10 @@ export function LiteratureView({
                     </button>
                   )}
                   {(activeCollection === 'cn-spiders-2017' ||
-                    activeCollection === 'cn-dragonflies-2019') && (
+                    activeCollection === 'cn-dragonflies-2019' ||
+                    activeCollection === 'hksc-birds' ||
+                    activeCollection === 'cn-birds-2021' ||
+                    activeCollection === 'cn-butterflies-1998') && (
                     <button
                       type="button"
                       onClick={() => setViewMode('cn-plates')}
@@ -1123,7 +1480,12 @@ export function LiteratureView({
                       <ImageIcon className="h-3.5 w-3.5" />
                       {activeCollection === 'cn-spiders-2017'
                         ? '各科顯微鑑定圖版'
-                        : '形態／翅脈概述圖版'}
+                        : activeCollection === 'cn-dragonflies-2019'
+                          ? '形態／翅脈概述圖版'
+                          : activeCollection === 'hksc-birds' ||
+                              activeCollection === 'cn-birds-2021'
+                            ? '鳥類羽區／形態圖版'
+                            : '形態與 12 科翅脈線描圖版'}
                     </button>
                   )}
                 </div>
@@ -1503,7 +1865,7 @@ export function LiteratureView({
                     包含 IDF No.30 Table 2（香港蜻蜓保育評估全表）與 Figure 3，以及 IDF No.31 Table 1–2（地點保育排名）與 Appendix 1.1–1.3（33 點×物種矩陣）。
                   </p>
                 </div>
-                {loadingJidfPlates ? (
+                {loadingJidfPlates && jidfPlates.length === 0 ? (
                   <div className="flex items-center justify-center gap-2 py-12 text-xs text-[var(--text-muted)]">
                     <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
                     正在按需解密 36 張原文表格附圖…
@@ -1541,47 +1903,15 @@ export function LiteratureView({
                 )}
               </section>
             )}
-          </div>
-        )}
-      </div>
-      )}
-
-      {/* Zoomed Supplementary Figure Modal */}
-      {zoomedFigure && (
-        <div
-          className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label={zoomedFigure.title}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setZoomedFigure(null);
-          }}
-        >
-          <div className="max-h-[92dvh] max-w-5xl overflow-auto rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-[var(--text-primary)]">
-                {zoomedFigure.title}
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoomedFigure(null)}
-                aria-label="關閉附圖預覽"
-                className="rounded-lg border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <img
-              src={zoomedFigure.dataUri}
-              alt={zoomedFigure.title}
-              className="h-auto max-h-[82dvh] w-auto rounded-lg bg-white"
-            />
-            {/* VIEW 6: Chinese Spiders / Dragonflies Atlas Diagnostic & Overview Plates (Lazy-Loaded) */}
+            {/* VIEW 6: Chinese Spiders / Dragonflies / Birds / Butterflies Diagnostic & Overview Plates (Lazy-Loaded) */}
             {viewMode === 'cn-plates' &&
               (activeCollection === 'cn-spiders-2017' ||
-                activeCollection === 'cn-dragonflies-2019') && (
+                activeCollection === 'cn-dragonflies-2019' ||
+                activeCollection === 'hksc-birds' ||
+                activeCollection === 'cn-birds-2021' ||
+                activeCollection === 'cn-butterflies-1998') && (
                 <section
-                  aria-label="中國大圖鑑關鍵鑑定圖版"
+                  aria-label="專著關鍵鑑定圖版"
                   className="rounded-xl border border-violet-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
                 >
                   <div>
@@ -1589,26 +1919,25 @@ export function LiteratureView({
                       <ImageIcon className="h-4 w-4 text-violet-600" />
                       {activeCollection === 'cn-spiders-2017'
                         ? '《中國蜘蛛生態大圖鑑》各科顯微鑑定與代表圖版（點擊放大）'
-                        : '《中國蜻蜓大圖鑑》總論形態、翅脈與特徵圖版（點擊放大）'}
+                        : activeCollection === 'cn-dragonflies-2019'
+                          ? '《中國蜻蜓大圖鑑》總論形態、翅脈與特徵圖版（點擊放大）'
+                          : activeCollection === 'hksc-birds' ||
+                              activeCollection === 'cn-birds-2021'
+                            ? '鳥類羽區結構、飛羽與形態圖解（點擊放大）'
+                            : '《中國蝴蝶分類與鑑定》形態總論與 12 科代表翅脈線描圖版（點擊放大）'}
                     </h3>
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                       按需延遲解密載入原書關鍵鑑定與形態圖版，方便對照科屬辨識特徵。
                     </p>
                   </div>
-                  {(activeCollection === 'cn-spiders-2017' &&
-                    loadingCnSpidersPlates) ||
-                  (activeCollection === 'cn-dragonflies-2019' &&
-                    loadingCnDfPlates) ? (
+                  {isActiveCnPlatesLoading ? (
                     <div className="flex items-center justify-center gap-2 py-12 text-xs text-[var(--text-muted)]">
                       <Loader2 className="h-4 w-4 animate-spin text-violet-600" />
                       正在按需解密關鍵鑑定圖版…
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      {(activeCollection === 'cn-spiders-2017'
-                        ? cnSpidersPlates
-                        : cnDfPlates
-                      ).map((plt) => (
+                      {activeCnPlates.map((plt) => (
                         <figure
                           key={plt.id}
                           className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
@@ -1646,6 +1975,41 @@ export function LiteratureView({
                   )}
                 </section>
               )}
+          </div>
+        )}
+      </div>
+      )}
+
+      {/* Zoomed Supplementary Figure Modal */}
+      {zoomedFigure && (
+        <div
+          className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedFigure.title}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setZoomedFigure(null);
+          }}
+        >
+          <div className="max-h-[92dvh] max-w-5xl overflow-auto rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                {zoomedFigure.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomedFigure(null)}
+                aria-label="關閉附圖預覽"
+                className="rounded-lg border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={zoomedFigure.dataUri}
+              alt={zoomedFigure.title}
+              className="h-auto max-h-[82dvh] w-auto rounded-lg bg-white"
+            />
           </div>
         </div>
       )}

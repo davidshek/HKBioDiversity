@@ -1,5 +1,11 @@
 import type {
   BioKingdom,
+  CnBirdAccount,
+  CnBirdsIndexBundle,
+  CnBirdsPlatesBundle,
+  CnButterfliesIndexBundle,
+  CnButterfliesPlatesBundle,
+  CnButterflyGenusProfile,
   CnDragonfliesIndexBundle,
   CnDragonfliesPlatesBundle,
   CnDragonflySpeciesAccount,
@@ -18,6 +24,7 @@ import type {
   HkbihCompactProfile,
   HkbihProfilesBundle,
   HkbihSpeciesVaultPayload,
+  HkscBirdAccount,
   HostCategory,
   HostRelationRecord,
   InsectReferenceRecord,
@@ -102,6 +109,10 @@ let cnSpidersIndexPromise: Promise<CnSpidersIndexBundle> | null = null;
 let cnSpidersPlatesPromise: Promise<CnSpidersPlatesBundle> | null = null;
 let cnDragonfliesIndexPromise: Promise<CnDragonfliesIndexBundle> | null = null;
 let cnDragonfliesPlatesPromise: Promise<CnDragonfliesPlatesBundle> | null = null;
+let cnBirdsIndexPromise: Promise<CnBirdsIndexBundle> | null = null;
+let cnBirdsPlatesPromise: Promise<CnBirdsPlatesBundle> | null = null;
+let cnButterfliesIndexPromise: Promise<CnButterfliesIndexBundle> | null = null;
+let cnButterfliesPlatesPromise: Promise<CnButterfliesPlatesBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -136,6 +147,10 @@ export function clearOfficialChecklistCache(): void {
   cnSpidersPlatesPromise = null;
   cnDragonfliesIndexPromise = null;
   cnDragonfliesPlatesPromise = null;
+  cnBirdsIndexPromise = null;
+  cnBirdsPlatesPromise = null;
+  cnButterfliesIndexPromise = null;
+  cnButterfliesPlatesPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -1341,6 +1356,146 @@ export function buildCnDragonflyOfficialRecord(
     sourceKind: 'cn_dragonflies_atlas',
     regionCode: sp.inHK ? 'HK' : 'CN',
   };
+}
+
+export function loadCnBirdsIndex(): Promise<CnBirdsIndexBundle> {
+  if (!cnBirdsIndexPromise) {
+    cnBirdsIndexPromise = fetchDecryptedVaultShard<CnBirdsIndexBundle>(
+      'vault-cn-birds-index.enc.json'
+    ).catch((err) => {
+      cnBirdsIndexPromise = null;
+      throw err;
+    });
+  }
+  return cnBirdsIndexPromise;
+}
+
+export function loadCnBirdsPlates(): Promise<CnBirdsPlatesBundle> {
+  if (!cnBirdsPlatesPromise) {
+    cnBirdsPlatesPromise = fetchDecryptedVaultShard<CnBirdsPlatesBundle>(
+      'vault-cn-birds-plates.enc.json'
+    ).catch((err) => {
+      cnBirdsPlatesPromise = null;
+      throw err;
+    });
+  }
+  return cnBirdsPlatesPromise;
+}
+
+export function loadCnButterfliesIndex(): Promise<CnButterfliesIndexBundle> {
+  if (!cnButterfliesIndexPromise) {
+    cnButterfliesIndexPromise =
+      fetchDecryptedVaultShard<CnButterfliesIndexBundle>(
+        'vault-cn-butterflies-index.enc.json'
+      ).catch((err) => {
+        cnButterfliesIndexPromise = null;
+        throw err;
+      });
+  }
+  return cnButterfliesIndexPromise;
+}
+
+export function loadCnButterfliesPlates(): Promise<CnButterfliesPlatesBundle> {
+  if (!cnButterfliesPlatesPromise) {
+    cnButterfliesPlatesPromise =
+      fetchDecryptedVaultShard<CnButterfliesPlatesBundle>(
+        'vault-cn-butterflies-plates.enc.json'
+      ).catch((err) => {
+        cnButterfliesPlatesPromise = null;
+        throw err;
+      });
+  }
+  return cnButterfliesPlatesPromise;
+}
+
+export function findHkscBirdAccount(
+  bundle: CnBirdsIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): HkscBirdAccount | null {
+  const tryKey = (raw?: string): HkscBirdAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return null;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    const idx = bundle.hkscBySci[exact] ?? bundle.hkscBySci[bin];
+    return typeof idx === 'number' ? bundle.hkscSpecies[idx] ?? null : null;
+  };
+  const direct = tryKey(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      const hit = tryKey(m ? m[0] : s);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function findCnBirdAccount(
+  bundle: CnBirdsIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): CnBirdAccount | null {
+  const tryKey = (raw?: string): CnBirdAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return null;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    const idx = bundle.cnBySci[exact] ?? bundle.cnBySci[bin];
+    return typeof idx === 'number' ? bundle.cnSpecies[idx] ?? null : null;
+  };
+  const direct = tryKey(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      const hit = tryKey(m ? m[0] : s);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function buildCnBirdOfficialRecord(
+  sp: CnBirdAccount
+): OfficialChecklistSpecies {
+  return {
+    id: sp.id,
+    scientificName: sp.scientificName,
+    enName: sp.enName || '',
+    zhName: sp.zhName,
+    zhNameSource: '《中國鳥類觀察手冊》',
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Chordata',
+    phylumZh: '脊索動物門',
+    className: 'Aves',
+    classZh: '鳥綱',
+    order: sp.order || 'Passeriformes',
+    orderZh: sp.orderZh || '',
+    family: sp.family || 'Unplaced',
+    familyZh: sp.familyZh || '',
+    genus: sp.genus || extractGenusName(sp.scientificName),
+    genusZh: '',
+    pdfPage: sp.bookPage,
+    checklistEn: 'CNG Field Guide to the Birds of China',
+    checklistZh: '《中國鳥類觀察手冊》學習種',
+    sourceKind: 'cn_birds_handbook',
+    regionCode: sp.inHK ? 'HK' : 'CN',
+  };
+}
+
+export function findCnButterflyGenusProfile(
+  bundle: CnButterfliesIndexBundle,
+  genusOrSci: string
+): CnButterflyGenusProfile | null {
+  const g = extractGenusName(genusOrSci) || genusOrSci.trim();
+  if (!g) return null;
+  return bundle.generaByName[g.toLowerCase()] ?? null;
 }
 
 export function resolveOfficialInsectForHostRow(

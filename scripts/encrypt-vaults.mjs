@@ -53,6 +53,10 @@ const VAULT_FILES = [
   { src: 'cn-spiders-plates.json', out: 'vault-cn-spiders-plates.enc.json' },
   { src: 'cn-dragonflies-index.json', out: 'vault-cn-dragonflies-index.enc.json' },
   { src: 'cn-dragonflies-plates.json', out: 'vault-cn-dragonflies-plates.enc.json' },
+  { src: 'cn-birds-index.json', out: 'vault-cn-birds-index.enc.json' },
+  { src: 'cn-birds-plates.json', out: 'vault-cn-birds-plates.enc.json' },
+  { src: 'cn-butterflies-index.json', out: 'vault-cn-butterflies-index.enc.json' },
+  { src: 'cn-butterflies-plates.json', out: 'vault-cn-butterflies-plates.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [

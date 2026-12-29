@@ -125,6 +125,33 @@ export function SourcesAndEthicsView() {
               張浩淼（Haomiao Zhang）著，<em>Dragonflies and Damselflies of China《中國蜻蜓大圖鑑》</em>上、下冊（重慶大學出版社）。中英雙語收錄中國 3 亞目、23 科、175 屬、逾 800 種蜻蜓之科屬特徵、形態量度、棲息環境、飛行期與概述形態圖版（繁體化整合至生命樹、物種詳情頁與文獻庫）。
             </p>
           </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《中國香港及華南鳥類野外手冊》（尹璉、費嘉倫、林超英 著 · 湖南教育出版社）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              Clive Viney, Karen Phillipps &amp; Lam Chiu Ying 著，<em>A Field Guide to Birds of Hong Kong and Southern Mainland of China</em>。收錄香港及華南鳥類觀察要點、居留狀況與分佈、香港觀鳥去處、觀鳥年曆及 P.J. Grant 鳥體羽區解剖圖。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《中國鳥類觀察手冊》（劉陽、陳水華 主編 · 湖南科學技術出版社）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              劉陽、陳水華 主編，<em>The CNG Field Guide to the Birds of China《中國鳥類觀察手冊》</em>。系統收錄全中國 1,491 種鳥類之體長、翼展、生境、習性、分佈與鳴聲記述及導言鳥體外部形態圖（整合至生命樹鳥綱學習分區、物種詳情頁與文獻庫）。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《中國蝴蝶分類與鑑定》（周堯 著 · 河南科學技術出版社）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              周堯（Prof. Chou Io）著，<em>Classification and Identification of Chinese Butterflies《中國蝴蝶分類與鑑定》</em>。收錄中國 12 傳統蝶科（對應現代 6 大蝶科）各科／亞科／族／屬形態與寄主特徵、系統互動二歧檢索表及各科代表翅脈線圖。
+            </p>
+          </div>
         </div>
       </section>
 

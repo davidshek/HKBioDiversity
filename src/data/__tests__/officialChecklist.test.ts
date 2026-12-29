@@ -3,9 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  findCnBirdAccount,
+  findCnButterflyGenusProfile,
   findCnDragonflyAccount,
   findCnSpiderAccount,
   findDragonflyBookAccount,
+  findHkscBirdAccount,
   findReelsAssessmentForSpecies,
   matchCuratedSpeciesId,
   resolveOfficialInsectForHostRow,
@@ -13,6 +16,8 @@ import {
 } from '../../services/officialChecklist';
 import { buildTreeOfLife } from '../../services/treeOfLifeBuilder';
 import type {
+  CnBirdsIndexBundle,
+  CnButterfliesIndexBundle,
   CnDragonfliesIndexBundle,
   CnSpidersIndexBundle,
   DragonflyBooksIndexBundle,
@@ -199,11 +204,11 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
 
-    // Verify all 27 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    // Verify all 31 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
     const encFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'data'))
       .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
-    expect(encFiles.length).toBe(27);
+    expect(encFiles.length).toBe(31);
     expect(encFiles).toContain('vault-vn-odonata.enc.json');
     expect(encFiles).toContain('vault-sssi.enc.json');
     expect(encFiles).toContain('vault-sssi-maps.enc.json');
@@ -218,6 +223,10 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(encFiles).toContain('vault-cn-spiders-plates.enc.json');
     expect(encFiles).toContain('vault-cn-dragonflies-index.enc.json');
     expect(encFiles).toContain('vault-cn-dragonflies-plates.enc.json');
+    expect(encFiles).toContain('vault-cn-birds-index.enc.json');
+    expect(encFiles).toContain('vault-cn-birds-plates.enc.json');
+    expect(encFiles).toContain('vault-cn-butterflies-index.enc.json');
+    expect(encFiles).toContain('vault-cn-butterflies-plates.enc.json');
     const salts = new Set(
       encFiles.map((f) => {
         const parsed = JSON.parse(
@@ -343,6 +352,24 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
           speciesCount: 1,
         },
       ],
+      extraCnBirdGenera: [
+        {
+          genus: 'Tetraophasis',
+          family: 'Phasianidae',
+          familyZh: '雉科',
+          order: 'Galliformes',
+          orderZh: '雞形目',
+          speciesCount: 2,
+        },
+      ],
+      extraCnButterflyGenera: [
+        {
+          genus: 'Teinopalpus',
+          genusZh: '喙鳳蝶屬',
+          family: 'Papilionidae',
+          familyZh: '鳳蝶科',
+        },
+      ],
     });
     const araneae = tree.byKey['order:Araneae'];
     expect(araneae).toBeDefined();
@@ -355,6 +382,10 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(tree.byKey['genus:Draconarius'].cnStudySpeciesCount).toBe(5);
     expect(tree.byKey['genus:Hylaeothemis'].isStudyReferenceOnly).toBe(true);
     expect(tree.byKey['genus:Hylaeothemis'].cnStudySpeciesCount).toBe(1);
+    expect(tree.byKey['genus:Tetraophasis'].isStudyReferenceOnly).toBe(true);
+    expect(tree.byKey['genus:Tetraophasis'].studySourceTag).toBe('中國鳥類手冊');
+    expect(tree.byKey['genus:Teinopalpus'].isStudyReferenceOnly).toBe(true);
+    expect(tree.byKey['genus:Teinopalpus'].studySourceTag).toBe('中國蝴蝶分類');
 
     const mockCnSpiders: CnSpidersIndexBundle = {
       generatedAt: '2026-12-29T08:00:00Z',
@@ -434,5 +465,106 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(
       findCnDragonflyAccount(mockCnDf, 'Acisoma panorpoides')?.measurementsZh
     ).toContain('25–28 mm');
+
+    const mockCnBirds: CnBirdsIndexBundle = {
+      generatedAt: '2026-12-29T14:00:00Z',
+      hkscMeta: {
+        sourceTitle: '《中國香港及華南鳥類野外手冊》',
+        authors: '尹璉、費嘉倫、林超英',
+        publisher: '香港觀鳥會',
+        totalSpecies: 1,
+      },
+      cnMeta: {
+        sourceTitle: '《中國鳥類觀察手冊》',
+        authors: '劉陽、陳水華',
+        publisher: '湖南科學技術出版社',
+        totalFamilies: 1,
+        totalGenera: 1,
+        totalSpecies: 1,
+        hkMatchedCount: 1,
+      },
+      hkscSpecies: [
+        {
+          id: 'hksc-1',
+          scientificName: 'Platalea minor',
+          zhName: '黑臉琵鷺',
+          enName: 'Black-faced Spoonbill',
+          observationNotesZh: '體型大、黑臉白羽、匙狀黑嘴。',
+          statusZh: '香港米埔重要冬候鳥。',
+          distributionZh: '華南沿海濕地。',
+          bookPage: 62,
+          pdfPage: 62,
+          chapterId: 'hksc-species-1',
+        },
+      ],
+      hkscBySci: { 'platalea minor': 0 },
+      cnSpecies: [
+        {
+          id: 'cnbird-1',
+          scientificName: 'Platalea minor',
+          zhName: '黑臉琵鷺',
+          enName: 'Black-faced Spoonbill',
+          order: 'Pelecaniformes',
+          orderZh: '鵜形目',
+          family: 'Threskiornithidae',
+          familyZh: '䴉科',
+          genus: 'Platalea',
+          lengthCm: '60-78cm',
+          wingspanCm: '110-120cm',
+          habitatZh: '沿海灘塗與河口濕地。',
+          habitsZh: '成群於淺水區左右掃動覓食。',
+          distributionZh: '東部沿海遷徙及華南越冬。',
+          voiceZh: '通常安靜。',
+          bookPage: 168,
+          pdfPage: 168,
+          chapterId: 'cnbird-pelecaniformes',
+          inHK: true,
+        },
+      ],
+      cnBySci: { 'platalea minor': 0 },
+      cnGeneraList: [],
+      hkscChapters: [],
+      cnChapters: [],
+    };
+    expect(findHkscBirdAccount(mockCnBirds, 'Platalea minor')?.zhName).toBe(
+      '黑臉琵鷺'
+    );
+    expect(findCnBirdAccount(mockCnBirds, 'Platalea minor')?.lengthCm).toBe(
+      '60-78cm'
+    );
+
+    const mockCnButt: CnButterfliesIndexBundle = {
+      generatedAt: '2026-12-29T14:00:00Z',
+      sourceTitle: '《中國蝴蝶分類與鑑定》',
+      sourceTitleEn: 'Classification and Identification of Chinese Butterflies',
+      authors: '周堯',
+      publisher: '河南科學技術出版社',
+      totalFamilies: 1,
+      totalGenera: 1,
+      totalKeys: 0,
+      familiesByName: {},
+      generaByName: {
+        teinopalpus: {
+          genus: 'Teinopalpus',
+          zhName: '喙鳳蝶屬',
+          typeSpecies: 'Teinopalpus imperialis',
+          traditionalFamily: 'Papilionidae',
+          traditionalFamilyZh: '鳳蝶科',
+          modernFamily: 'Papilionidae',
+          modernFamilyZh: '鳳蝶科',
+          diagnosisZh: '下唇鬚極長突出似喙。',
+          hostPlantsZh: '木蘭科植物。',
+          bookPage: 112,
+          pdfPage: 120,
+          chapterId: 'cnbutt-papilionidae',
+        },
+      },
+      generaList: [],
+      keysByNodeKey: {},
+      chapters: [],
+    };
+    expect(
+      findCnButterflyGenusProfile(mockCnButt, 'Teinopalpus')?.zhName
+    ).toBe('喙鳳蝶屬');
   });
 });

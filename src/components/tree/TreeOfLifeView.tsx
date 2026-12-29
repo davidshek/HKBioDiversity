@@ -33,10 +33,15 @@ import {
 import { MONTH_LABELS } from '../../data/constants';
 import { fetchTaxonHKSpeciesGallery } from '../../services/inaturalist';
 import {
+  buildCnBirdOfficialRecord,
   buildCnDragonflyOfficialRecord,
   buildCnSpiderOfficialRecord,
   extractGenusName,
   loadBiodiversityForRegion,
+  loadCnBirdsIndex,
+  loadCnBirdsPlates,
+  loadCnButterfliesIndex,
+  loadCnButterfliesPlates,
   loadCnDragonfliesIndex,
   loadCnDragonfliesPlates,
   loadCnSpidersIndex,
@@ -87,6 +92,10 @@ import {
 import type {
   BuiltinDichotomousKey,
   CnAtlasPlateItem,
+  CnBirdsIndexBundle,
+  CnButterfliesIndexBundle,
+  CnButterflyFamilyProfile,
+  CnButterflyGenusProfile,
   CnDragonfliesIndexBundle,
   CnDragonflyTaxonProfile,
   CnSpiderFamilyProfile,
@@ -304,6 +313,30 @@ export function TreeOfLifeView({
   const [loadingCnDfPlates, setLoadingCnDfPlates] = useState(false);
   const [showCnDfPlatesDrawer, setShowCnDfPlatesDrawer] = useState(false);
 
+  // China Birds Handbooks (#12 HK/SC + #13 China 1,491 spp.) & China Butterflies Taxonomy (#17 12 families + keys + venation plates)
+  const [cnBirdsIndex, setCnBirdsIndex] = useState<CnBirdsIndexBundle | null>(
+    null
+  );
+  const [cnBirdOverviewPlates, setCnBirdOverviewPlates] = useState<
+    CnAtlasPlateItem[] | null
+  >(null);
+  const [loadingCnBirdPlates, setLoadingCnBirdPlates] = useState(false);
+  const [showCnBirdPlatesDrawer, setShowCnBirdPlatesDrawer] = useState(false);
+
+  const [cnButterfliesIndex, setCnButterfliesIndex] =
+    useState<CnButterfliesIndexBundle | null>(null);
+  const [cnButterflyPlatesByFamily, setCnButterflyPlatesByFamily] =
+    useState<Record<string, CnAtlasPlateItem> | null>(null);
+  const [cnButterflyAllPlates, setCnButterflyAllPlates] = useState<
+    CnAtlasPlateItem[] | null
+  >(null);
+  const [loadingCnButterflyPlates, setLoadingCnButterflyPlates] =
+    useState(false);
+  const [showCnButterflyFamilyPlate, setShowCnButterflyFamilyPlate] =
+    useState(false);
+  const [showCnButterflyPlatesDrawer, setShowCnButterflyPlatesDrawer] =
+    useState(false);
+
   // 1-click toggle to hide/show non-HK study genera/families/species (中國大圖鑑 / 世界蜘蛛科)
   const [hideNonHkStudy, setHideNonHkStudy] = useState(false);
 
@@ -378,12 +411,20 @@ export function TreeOfLifeView({
       activeRegion === 'HK'
         ? loadCnDragonfliesIndex().catch(() => null)
         : Promise.resolve(null),
+      activeRegion === 'HK'
+        ? loadCnBirdsIndex().catch(() => null)
+        : Promise.resolve(null),
+      activeRegion === 'HK'
+        ? loadCnButterfliesIndex().catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([all, ebirdBundle, spiderIdx, cnSpIdx, cnDfIdx]) => {
+      .then(([all, ebirdBundle, spiderIdx, cnSpIdx, cnDfIdx, cnBirdsIdx, cnButtIdx]) => {
         if (cancelled) return;
         setSpiderBooksIndex(spiderIdx);
         setCnSpidersIndex(cnSpIdx);
         setCnDragonfliesIndex(cnDfIdx);
+        setCnBirdsIndex(cnBirdsIdx);
+        setCnButterfliesIndex(cnButtIdx);
         const ebirdOrderBySci: Record<string, number> = {};
         if (ebirdBundle?.bySci) {
           for (const [sci, meta] of Object.entries(ebirdBundle.bySci)) {
@@ -397,6 +438,8 @@ export function TreeOfLifeView({
           extraSpiderFamilies: spiderIdx?.familiesList,
           extraCnSpiderGenera: cnSpIdx?.generaList,
           extraCnDragonflyGenera: cnDfIdx?.generaList,
+          extraCnBirdGenera: cnBirdsIdx?.cnGeneraList,
+          extraCnButterflyGenera: cnButtIdx?.generaList,
         });
         setTreeIndex(built);
         setSelectedKey((prev) => {
@@ -510,6 +553,100 @@ export function TreeOfLifeView({
       ),
     [breadcrumbNodes]
   );
+
+  const isInsideAves = useMemo(
+    () =>
+      breadcrumbNodes.some((n) => n.scientificName.toLowerCase() === 'aves'),
+    [breadcrumbNodes]
+  );
+
+  const isInsideLepidoptera = useMemo(
+    () =>
+      breadcrumbNodes.some(
+        (n) => n.scientificName.toLowerCase() === 'lepidoptera'
+      ),
+    [breadcrumbNodes]
+  );
+
+  const currentCnButterflyFamily = useMemo<CnButterflyFamilyProfile | null>(() => {
+    if (
+      !selectedNode ||
+      selectedNode.rank !== 'family' ||
+      !cnButterfliesIndex ||
+      !isInsideLepidoptera
+    ) {
+      return null;
+    }
+    const key = selectedNode.scientificName.toLowerCase();
+    return cnButterfliesIndex.familiesByName[key] ?? null;
+  }, [selectedNode, cnButterfliesIndex, isInsideLepidoptera]);
+
+  const currentCnButterflyGenus = useMemo<CnButterflyGenusProfile | null>(() => {
+    if (
+      !selectedNode ||
+      selectedNode.rank !== 'genus' ||
+      !cnButterfliesIndex ||
+      !isInsideLepidoptera
+    ) {
+      return null;
+    }
+    const key = selectedNode.scientificName.toLowerCase();
+    return cnButterfliesIndex.generaByName[key] ?? null;
+  }, [selectedNode, cnButterfliesIndex, isInsideLepidoptera]);
+
+  async function handleToggleCnBirdPlatesDrawer() {
+    if (showCnBirdPlatesDrawer) {
+      setShowCnBirdPlatesDrawer(false);
+      return;
+    }
+    setShowCnBirdPlatesDrawer(true);
+    if (cnBirdOverviewPlates || loadingCnBirdPlates) return;
+    setLoadingCnBirdPlates(true);
+    try {
+      const bundle = await loadCnBirdsPlates();
+      setCnBirdOverviewPlates(bundle.plates || []);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingCnBirdPlates(false);
+    }
+  }
+
+  async function ensureCnButterflyPlatesLoaded() {
+    if (cnButterflyAllPlates || loadingCnButterflyPlates) return;
+    setLoadingCnButterflyPlates(true);
+    try {
+      const bundle = await loadCnButterfliesPlates();
+      const map: Record<string, CnAtlasPlateItem> = {};
+      for (const [k, v] of Object.entries(bundle.byFamily || {})) {
+        map[k.toLowerCase()] = v;
+      }
+      setCnButterflyPlatesByFamily(map);
+      setCnButterflyAllPlates(bundle.plates || []);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingCnButterflyPlates(false);
+    }
+  }
+
+  async function handleToggleCnButterflyFamilyPlate() {
+    if (showCnButterflyFamilyPlate) {
+      setShowCnButterflyFamilyPlate(false);
+      return;
+    }
+    setShowCnButterflyFamilyPlate(true);
+    await ensureCnButterflyPlatesLoaded();
+  }
+
+  async function handleToggleCnButterflyPlatesDrawer() {
+    if (showCnButterflyPlatesDrawer) {
+      setShowCnButterflyPlatesDrawer(false);
+      return;
+    }
+    setShowCnButterflyPlatesDrawer(true);
+    await ensureCnButterflyPlatesLoaded();
+  }
 
   const currentSpiderFamilyProfile = useMemo<SpiderFamilyProfile | null>(() => {
     if (!selectedNode || selectedNode.rank !== 'family' || !spiderBooksIndex) {
@@ -646,8 +783,15 @@ export function TreeOfLifeView({
     if (spiderBooksIndex && (baseKey === 'order:araneae' || sciLookup === 'order:araneae')) {
       out.push(...spiderBooksIndex.keys);
     }
+    if (cnButterfliesIndex?.keysByNodeKey) {
+      const bDirect = cnButterfliesIndex.keysByNodeKey[baseKey];
+      if (bDirect && bDirect.length > 0) out.push(...bDirect);
+      else if (cnButterfliesIndex.keysByNodeKey[sciLookup]) {
+        out.push(...cnButterfliesIndex.keysByNodeKey[sciLookup]);
+      }
+    }
     return out;
-  }, [selectedNode, dfBooksIndex, spiderBooksIndex]);
+  }, [selectedNode, dfBooksIndex, spiderBooksIndex, cnButterfliesIndex]);
 
   const activeBuiltinKey = useMemo<BuiltinDichotomousKey | null>(() => {
     if (builtinKeysForSelectedNode.length === 0) return null;
@@ -743,8 +887,23 @@ export function TreeOfLifeView({
         }
       }
     }
+    if (cnBirdsIndex) {
+      let birdHits = 0;
+      for (const sp of cnBirdsIndex.cnSpecies) {
+        if (
+          sp.scientificName.toLowerCase().includes(q) ||
+          sp.zhName.toLowerCase().includes(q) ||
+          sp.enName.toLowerCase().includes(q) ||
+          (sp.zhNameSimplified && sp.zhNameSimplified.toLowerCase().includes(q))
+        ) {
+          out.push(buildCnBirdOfficialRecord(sp));
+          birdHits++;
+          if (birdHits >= 6) break;
+        }
+      }
+    }
     return out;
-  }, [jumpQuery, activeRegion, cnSpidersIndex, cnDragonfliesIndex]);
+  }, [jumpQuery, activeRegion, cnSpidersIndex, cnDragonfliesIndex, cnBirdsIndex]);
 
   // Fetch Wikipedia authoritative summary when selectedNode changes (preserves restored visual mode!)
   useEffect(() => {
@@ -752,6 +911,7 @@ export function TreeOfLifeView({
     setIsAddingKey(false);
     setShowSpiderFamilyPlate(false);
     setShowCnSpiderPlate(false);
+    setShowCnButterflyFamilyPlate(false);
     setTaxonGallery(null);
     setGalleryError(null);
 
@@ -1176,6 +1336,36 @@ export function TreeOfLifeView({
           });
         }
       }
+      if (cnBirdsIndex && isInsideAves) {
+        for (const sp of cnBirdsIndex.cnSpecies) {
+          const matchesNode =
+            selectedNode.rank === 'class' ||
+            (selectedNode.rank === 'order' &&
+              sp.order.toLowerCase() === targetNameLower) ||
+            (selectedNode.rank === 'family' &&
+              sp.family.toLowerCase() === targetNameLower) ||
+            (selectedNode.rank === 'genus' &&
+              sp.genus.toLowerCase() === targetNameLower);
+          if (!matchesNode) continue;
+          const bin = normalizeBinomialKey(sp.scientificName);
+          if (officialBins.has(bin) || matchedInatBins.has(bin)) continue;
+          officialBins.add(bin);
+          const inatMatch = inatByBinomial.get(bin);
+          merged.push({
+            key: `cnbird:${sp.id}`,
+            scientificName: sp.scientificName,
+            zhName: sp.zhName,
+            enName: sp.enName,
+            official: buildCnBirdOfficialRecord(sp),
+            inat: inatMatch,
+            hasPhoto: Boolean(inatMatch?.photoUrl),
+            hkObsCount: inatMatch?.hkObsCount ?? 0,
+            isInatOnly: false,
+            isCnAtlasStudy: true,
+            matchedSpatioTemporal: Boolean(inatMatch),
+          });
+        }
+      }
     }
 
     return merged;
@@ -1188,8 +1378,10 @@ export function TreeOfLifeView({
     hideNonHkStudy,
     cnSpidersIndex,
     cnDragonfliesIndex,
+    cnBirdsIndex,
     isInsideAraneae,
     isInsideOdonata,
+    isInsideAves,
   ]);
 
   const galleryStats = useMemo(() => {
@@ -2281,6 +2473,154 @@ export function TreeOfLifeView({
                   </div>
                 )}
 
+                {/* 1e. Chinese Butterflies Taxonomy Family / Genus Card (Zhou Yao, 12 traditional -> 6 modern families) */}
+                {currentCnButterflyFamily && (
+                  <div
+                    aria-label="中國蝴蝶分類與鑑定科級檔案"
+                    className="min-w-0 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="rounded bg-rose-600/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-800 dark:text-rose-300">
+                          《中國蝴蝶分類與鑑定》（周堯）科級檔案（P.
+                          {currentCnButterflyFamily.bookPage} · 收錄{' '}
+                          {currentCnButterflyFamily.genusCount} 屬）
+                        </span>
+                        <p className="mt-1 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                          {currentCnButterflyFamily.zhName}{' '}
+                          <span className="font-mono-sci text-xs font-normal text-[var(--text-secondary)]">
+                            {currentCnButterflyFamily.family}
+                          </span>
+                        </p>
+                      </div>
+                      {currentCnButterflyFamily.hasVenationPlate && (
+                        <button
+                          type="button"
+                          onClick={handleToggleCnButterflyFamilyPlate}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-500/20 dark:text-rose-200"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" />
+                          {showCnButterflyFamilyPlate
+                            ? '收合翅脈線描圖版'
+                            : '檢視科級代表翅脈圖'}
+                        </button>
+                      )}
+                    </div>
+                    {showCnButterflyFamilyPlate && (
+                      <div className="rounded-lg border border-rose-500/25 bg-[var(--bg-surface)] p-2">
+                        {loadingCnButterflyPlates ? (
+                          <p className="flex items-center gap-1.5 py-3 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            正在解密載入本科代表翅脈線描圖版…
+                          </p>
+                        ) : cnButterflyPlatesByFamily?.[
+                            currentCnButterflyFamily.family.toLowerCase()
+                          ] ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const plt =
+                                cnButterflyPlatesByFamily[
+                                  currentCnButterflyFamily.family.toLowerCase()
+                                ];
+                              setZoomedSpiderImage({
+                                title: plt.titleZh,
+                                subtitle: plt.subtitleZh,
+                                dataUri: plt.dataUri,
+                              });
+                            }}
+                            className="block w-full text-left"
+                          >
+                            <img
+                              src={
+                                cnButterflyPlatesByFamily[
+                                  currentCnButterflyFamily.family.toLowerCase()
+                                ].dataUri
+                              }
+                              alt={`${currentCnButterflyFamily.zhName} 代表翅脈圖版`}
+                              loading="lazy"
+                              className="mx-auto max-h-72 rounded bg-white object-contain"
+                            />
+                            <p className="mt-1 text-center text-[10px] text-rose-700 dark:text-rose-300">
+                              點擊放大檢視《中國蝴蝶分類與鑑定》代表翅脈線描圖版
+                            </p>
+                          </button>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            本科暫無獨立翅脈圖版。
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {currentCnButterflyFamily.descriptionZh && (
+                      <p className="leading-relaxed text-[var(--text-secondary)]">
+                        {currentCnButterflyFamily.descriptionZh}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {currentCnButterflyGenus && (
+                  <div
+                    aria-label="中國蝴蝶分類與鑑定屬級檔案"
+                    className="min-w-0 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded bg-rose-600/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-800 dark:text-rose-300">
+                        《中國蝴蝶分類與鑑定》（周堯）屬級形態檔案（P.
+                        {currentCnButterflyGenus.bookPage}）
+                      </span>
+                      <span className="font-mono-sci text-[10px] text-[var(--text-muted)]">
+                        原歸 {currentCnButterflyGenus.traditionalFamilyZh}
+                        {currentCnButterflyGenus.traditionalFamily !==
+                        currentCnButterflyGenus.modernFamily
+                          ? ` → 現代併入 ${currentCnButterflyGenus.modernFamilyZh}`
+                          : ''}
+                      </span>
+                    </div>
+                    <p className="font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                      {currentCnButterflyGenus.zhName}{' '}
+                      <span className="font-mono-sci text-xs font-normal italic text-[var(--text-secondary)]">
+                        {currentCnButterflyGenus.genus}
+                      </span>
+                      {currentCnButterflyGenus.authorYear && (
+                        <span className="ml-1.5 font-mono-sci text-[11px] font-normal text-[var(--text-muted)]">
+                          {currentCnButterflyGenus.authorYear}
+                        </span>
+                      )}
+                    </p>
+                    {currentCnButterflyGenus.typeSpecies && (
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        <strong>模式種（Type species）：</strong>
+                        <span className="font-mono-sci italic">
+                          {currentCnButterflyGenus.typeSpecies}
+                        </span>
+                      </p>
+                    )}
+                    {currentCnButterflyGenus.diagnosisZh && (
+                      <p className="leading-relaxed text-[var(--text-primary)]">
+                        {currentCnButterflyGenus.diagnosisZh}
+                      </p>
+                    )}
+                    {currentCnButterflyGenus.genitaliaZh && (
+                      <div className="rounded-md bg-[var(--bg-surface)] p-2">
+                        <p className="text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                          雄外生殖器特徵
+                        </p>
+                        <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                          {currentCnButterflyGenus.genitaliaZh}
+                        </p>
+                      </div>
+                    )}
+                    {currentCnButterflyGenus.hostPlantsZh && (
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        <strong>寄主植物：</strong>
+                        {currentCnButterflyGenus.hostPlantsZh}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* 2. Personal Taxon Notes Viewer / Editor */}
                 {(currentPersonalNote || isEditingNote) && (
                   <div
@@ -2479,6 +2819,30 @@ export function TreeOfLifeView({
                                 : `術語速查 (${spiderBooksIndex.glossary.length})`}
                             </button>
                           )}
+                        {isInsideAves && cnBirdsIndex && (
+                          <button
+                            type="button"
+                            onClick={handleToggleCnBirdPlatesDrawer}
+                            className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 hover:bg-cyan-500/20 dark:text-cyan-300"
+                          >
+                            <ImageIcon className="h-3 w-3" />
+                            {showCnBirdPlatesDrawer
+                              ? '收合鳥類形態圖'
+                              : '鳥類羽區與形態圖解'}
+                          </button>
+                        )}
+                        {isInsideLepidoptera && cnButterfliesIndex && (
+                          <button
+                            type="button"
+                            onClick={handleToggleCnButterflyPlatesDrawer}
+                            className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-500/20 dark:text-rose-300"
+                          >
+                            <ImageIcon className="h-3 w-3" />
+                            {showCnButterflyPlatesDrawer
+                              ? '收合蝴蝶翅脈圖版'
+                              : '蝴蝶形態與 12 科翅脈圖'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setIsAddingKey((v) => !v)}
@@ -2648,7 +3012,99 @@ export function TreeOfLifeView({
                         </div>
                       )}
 
-                    {/* Builtin Monograph Interactive Dichotomous Keys (AFCD 2004 / Wilson 1995 / Spiders 2007) */}
+                    {/* Bird Topography & Feather Morphology Plates Drawer (#12 + #13) */}
+                    {isInsideAves && showCnBirdPlatesDrawer && (
+                      <div className="rounded-lg border border-cyan-500/35 bg-[var(--bg-surface)] p-2.5 space-y-2">
+                        <p className="text-[11px] font-semibold text-cyan-800 dark:text-cyan-300">
+                          鳥類羽區結構、飛羽與形態圖解（《香港及華南鳥類野外手冊》＋《中國鳥類觀察手冊》· 點擊放大）
+                        </p>
+                        {loadingCnBirdPlates ? (
+                          <p className="flex items-center gap-1.5 py-3 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            正在解密載入鳥類形態圖版…
+                          </p>
+                        ) : cnBirdOverviewPlates && cnBirdOverviewPlates.length > 0 ? (
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {cnBirdOverviewPlates.map((plt) => (
+                              <button
+                                key={plt.id}
+                                type="button"
+                                onClick={() =>
+                                  setZoomedSpiderImage({
+                                    title: plt.titleZh,
+                                    subtitle: plt.subtitleZh,
+                                    dataUri: plt.dataUri,
+                                  })
+                                }
+                                className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 text-left transition-colors hover:border-cyan-500"
+                              >
+                                <img
+                                  src={plt.dataUri}
+                                  alt={plt.titleZh}
+                                  loading="lazy"
+                                  className="h-24 w-full rounded bg-white object-contain"
+                                />
+                                <p className="mt-1 line-clamp-2 text-[10px] font-semibold text-[var(--text-primary)]">
+                                  {plt.titleZh}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            暫無已載入之鳥類形態圖版。
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Butterfly Morphology & 12-Family Wing Venation Plates Drawer (#17) */}
+                    {isInsideLepidoptera && showCnButterflyPlatesDrawer && (
+                      <div className="rounded-lg border border-rose-500/35 bg-[var(--bg-surface)] p-2.5 space-y-2">
+                        <p className="text-[11px] font-semibold text-rose-800 dark:text-rose-300">
+                          《中國蝴蝶分類與鑑定》形態總論與 12 科代表翅脈線描圖版（點擊放大）
+                        </p>
+                        {loadingCnButterflyPlates ? (
+                          <p className="flex items-center gap-1.5 py-3 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            正在解密載入蝴蝶形態與翅脈圖版…
+                          </p>
+                        ) : cnButterflyAllPlates && cnButterflyAllPlates.length > 0 ? (
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {cnButterflyAllPlates.map((plt) => (
+                              <button
+                                key={plt.id}
+                                type="button"
+                                onClick={() =>
+                                  setZoomedSpiderImage({
+                                    title: plt.titleZh,
+                                    subtitle: plt.subtitleZh,
+                                    dataUri: plt.dataUri,
+                                  })
+                                }
+                                className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 text-left transition-colors hover:border-rose-500"
+                              >
+                                <img
+                                  src={plt.dataUri}
+                                  alt={plt.titleZh}
+                                  loading="lazy"
+                                  className="h-24 w-full rounded bg-white object-contain"
+                                />
+                                <p className="mt-1 line-clamp-2 text-[10px] font-semibold text-[var(--text-primary)]">
+                                  {plt.titleZh}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            暫無已載入之蝴蝶翅脈圖版。
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Builtin Monograph Interactive Dichotomous Keys (AFCD 2004 / Wilson 1995 / Spiders 2007 / Butterflies 1998) */}
                     {builtinKeysForSelectedNode.length > 0 &&
                       activeBuiltinKey && (
                         <div
@@ -2660,7 +3116,9 @@ export function TreeOfLifeView({
                               <span className="inline-block rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
                                 {activeBuiltinKey.bookId === 'spiders-2007'
                                   ? '世界蜘蛛科專著內建檢索表（Jocqué & Dippenaar-Schoeman 2007）'
-                                  : '專著內建檢索表（AFCD 2004 / Wilson 1995）'}
+                                  : activeBuiltinKey.bookId === 'cn-butterflies-1998'
+                                    ? '《中國蝴蝶分類與鑑定》（周堯）內建檢索表'
+                                    : '專著內建檢索表（AFCD 2004 / Wilson 1995）'}
                               </span>
                               <p className="mt-1 break-words font-bold text-[var(--text-primary)]">
                                 {activeBuiltinKey.title}
@@ -3446,16 +3904,19 @@ export function TreeOfLifeView({
                             }`}
                           >
                             {card.official
-                              ? card.official.sourceKind === 'cn_spiders_atlas' ||
-                                card.official.sourceKind === 'cn_dragonflies_atlas'
-                                ? '中國大圖鑑'
-                                : card.official.sourceKind === 'hkbih'
-                                  ? 'HKBIH'
-                                  : card.official.sourceKind === 'ebird'
-                                    ? 'eBird HK'
-                                    : activeRegion === 'HK'
-                                      ? 'AFCD 名錄'
-                                      : `${regionMeta.zhName}名錄`
+                              ? card.official.sourceKind === 'cn_birds_handbook'
+                                ? '中國鳥類手冊'
+                                : card.official.sourceKind === 'cn_spiders_atlas' ||
+                                    card.official.sourceKind ===
+                                      'cn_dragonflies_atlas'
+                                  ? '中國大圖鑑'
+                                  : card.official.sourceKind === 'hkbih'
+                                    ? 'HKBIH'
+                                    : card.official.sourceKind === 'ebird'
+                                      ? 'eBird HK'
+                                      : activeRegion === 'HK'
+                                        ? 'AFCD 名錄'
+                                        : `${regionMeta.zhName}名錄`
                               : 'iNat'}
                           </span>
                           {onShowSpeciesOnMap && (

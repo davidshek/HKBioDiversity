@@ -285,7 +285,8 @@ export interface OfficialChecklistSpecies {
     | 'vn_odonata_checklist'
     | 'gbif_country'
     | 'cn_spiders_atlas'
-    | 'cn_dragonflies_atlas';
+    | 'cn_dragonflies_atlas'
+    | 'cn_birds_handbook';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
   ebirdSpeciesCode?: string;
@@ -617,7 +618,10 @@ export interface LiteratureJumpRequest {
     | 'dragonflies-2004'
     | 'jidf-reels'
     | 'cn-spiders-2017'
-    | 'cn-dragonflies-2019';
+    | 'cn-dragonflies-2019'
+    | 'hksc-birds'
+    | 'cn-birds-2021'
+    | 'cn-butterflies-1998';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -929,7 +933,11 @@ export interface BuiltinDichotomousKey extends DichotomousKey {
   rank: TreeTaxonRank;
   taxonSciName: string;
   taxonZhName?: string;
-  bookId: 'dragonflies-2004' | 'dragonflies-1995' | 'spiders-2007';
+  bookId:
+    | 'dragonflies-2004'
+    | 'dragonflies-1995'
+    | 'spiders-2007'
+    | 'cn-butterflies-1998';
   bookPage: number;
 }
 
@@ -1259,5 +1267,142 @@ export interface CnDragonfliesIndexBundle {
 export interface CnDragonfliesPlatesBundle {
   generatedAt: string;
   totalPlates: number;
+  plates: CnAtlasPlateItem[];
+}
+
+export interface HkscBirdAccount {
+  id: string;
+  scientificName: string;
+  zhName: string;
+  zhNameSimplified?: string;
+  enName: string;
+  observationNotesZh: string;
+  statusZh: string;
+  distributionZh: string;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+}
+
+export interface CnBirdAccount {
+  id: string;
+  scientificName: string;
+  zhName: string;
+  zhNameSimplified?: string;
+  enName: string;
+  order: string;
+  orderZh: string;
+  family: string;
+  familyZh: string;
+  genus: string;
+  lengthCm?: string;
+  wingspanCm?: string;
+  habitatZh: string;
+  habitsZh: string;
+  distributionZh: string;
+  voiceZh: string;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+  inHK?: boolean;
+}
+
+export interface CnBirdsIndexBundle {
+  generatedAt: string;
+  hkscMeta: {
+    sourceTitle: string;
+    authors: string;
+    publisher: string;
+    totalSpecies: number;
+  };
+  cnMeta: {
+    sourceTitle: string;
+    authors: string;
+    publisher: string;
+    totalFamilies: number;
+    totalGenera: number;
+    totalSpecies: number;
+    hkMatchedCount: number;
+  };
+  hkscSpecies: HkscBirdAccount[];
+  hkscBySci: Record<string, number>;
+  cnSpecies: CnBirdAccount[];
+  cnBySci: Record<string, number>;
+  cnGeneraList: Array<{
+    genus: string;
+    family: string;
+    familyZh: string;
+    order: string;
+    orderZh: string;
+    speciesCount: number;
+  }>;
+  hkscChapters: LiteratureIssueFull[];
+  cnChapters: LiteratureIssueFull[];
+}
+
+export interface CnBirdsPlatesBundle {
+  generatedAt: string;
+  totalPlates: number;
+  hkscPlates: CnAtlasPlateItem[];
+  cnPlates: CnAtlasPlateItem[];
+  plates: CnAtlasPlateItem[];
+}
+
+export interface CnButterflyFamilyProfile {
+  family: string;
+  modernFamily: string;
+  zhName: string;
+  descriptionZh: string;
+  bookPage: number;
+  pdfPage: number;
+  genusCount: number;
+  hasVenationPlate: boolean;
+}
+
+export interface CnButterflyGenusProfile {
+  genus: string;
+  zhName: string;
+  authorYear?: string;
+  typeSpecies?: string;
+  traditionalFamily: string;
+  traditionalFamilyZh: string;
+  modernFamily: string;
+  modernFamilyZh: string;
+  subfamilyZh?: string;
+  tribeZh?: string;
+  diagnosisZh: string;
+  genitaliaZh?: string;
+  hostPlantsZh?: string;
+  speciesCountNote?: string;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+}
+
+export interface CnButterfliesIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceTitleEn: string;
+  authors: string;
+  publisher: string;
+  totalFamilies: number;
+  totalGenera: number;
+  totalKeys: number;
+  familiesByName: Record<string, CnButterflyFamilyProfile>;
+  generaByName: Record<string, CnButterflyGenusProfile>;
+  generaList: Array<{
+    genus: string;
+    genusZh: string;
+    family: string;
+    familyZh: string;
+  }>;
+  keysByNodeKey: Record<string, BuiltinDichotomousKey[]>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface CnButterfliesPlatesBundle {
+  generatedAt: string;
+  totalPlates: number;
+  byFamily: Record<string, CnAtlasPlateItem>;
   plates: CnAtlasPlateItem[];
 }

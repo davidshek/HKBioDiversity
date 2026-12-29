@@ -1124,7 +1124,248 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
           ],
           bySci: { 'hylaeothemis clementia': 0 },
           aliasToSci: {},
-          chapters: [],
+          chapters: [
+            {
+              id: 'cndf-libellulidae',
+              issueNumber: 1,
+              issueLabel: '蜻科 Libellulidae',
+              dateLabel: '下冊 P.780',
+              filename: '中国蜻蜓大图鉴 下.pdf',
+              highlightTitle: '蜻科中國蜻蜓分種記述',
+              pageCount: 1,
+              mentionedSpeciesCount: 1,
+              mentionedSpecies: [
+                {
+                  k: 'hylaeothemis clementia',
+                  s: 'Hylaeothemis clementia',
+                  z: '沼蜻',
+                },
+              ],
+              pages: [
+                {
+                  p: 1,
+                  text: '沼蜻 Hylaeothemis clementia 體黑色具黃斑，棲息於熱帶雨林小型池塘。',
+                  mentions: [
+                    {
+                      k: 'hylaeothemis clementia',
+                      s: 'Hylaeothemis clementia',
+                      z: '沼蜻',
+                      t: ['Hylaeothemis clementia', '沼蜻'],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-cn-birds-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T14:00:00.000Z',
+          hkscMeta: {
+            sourceTitle: '《中國香港及華南鳥類野外手冊》',
+            authors: '尹璉、費嘉倫、林超英',
+            publisher: '香港觀鳥會',
+            totalSpecies: 1,
+          },
+          cnMeta: {
+            sourceTitle: '《中國鳥類觀察手冊》',
+            authors: '劉陽、陳水華',
+            publisher: '湖南科學技術出版社',
+            totalFamilies: 1,
+            totalGenera: 1,
+            totalSpecies: 1,
+            hkMatchedCount: 1,
+          },
+          hkscSpecies: [
+            {
+              id: 'hksc-demo-1',
+              scientificName: 'Avis spoonbillia',
+              zhName: '示例琵鷺',
+              enName: 'Sample Spoonbill',
+              observationNotesZh: '嘴呈匙狀，冬季常見於米埔泥灘。',
+              statusZh: '香港冬候鳥。',
+              distributionZh: '香港及華南沿海。',
+              bookPage: 62,
+              pdfPage: 62,
+              chapterId: 'hksc-ch-1',
+            },
+          ],
+          hkscBySci: { 'avis spoonbillia': 0 },
+          cnSpecies: [
+            {
+              id: 'cnbird-demo-1',
+              scientificName: 'Avis spoonbillia',
+              zhName: '示例琵鷺',
+              enName: 'Sample Spoonbill',
+              order: 'Pelecaniformes',
+              orderZh: '鵜形目',
+              family: 'Exampleidae',
+              familyZh: '示例科',
+              genus: 'Avis',
+              lengthCm: '74cm',
+              wingspanCm: '115cm',
+              habitatZh: '紅樹林及河口濕地。',
+              habitsZh: '涉水左右掃動覓食。',
+              distributionZh: '華東及華南越冬。',
+              voiceZh: '通常安靜。',
+              bookPage: 168,
+              pdfPage: 168,
+              chapterId: 'cnbird-ch-1',
+              inHK: true,
+            },
+          ],
+          cnBySci: { 'avis spoonbillia': 0 },
+          cnGeneraList: [],
+          hkscChapters: [
+            {
+              id: 'hksc-ch-1',
+              issueNumber: 1,
+              issueLabel: '香港觀鳥去處與物種記述',
+              dateLabel: 'P.62',
+              filename: '中国香港及华南鸟类野外手册.pdf',
+              highlightTitle: '示例琵鷺野外辨識要點',
+              pageCount: 1,
+              mentionedSpeciesCount: 1,
+              mentionedSpecies: [
+                { k: 'avis spoonbillia', s: 'Avis spoonbillia', z: '示例琵鷺' },
+              ],
+              pages: [
+                {
+                  p: 1,
+                  text: '示例琵鷺 Avis spoonbillia 觀察要點：嘴呈匙狀。',
+                  mentions: [],
+                },
+              ],
+            },
+          ],
+          cnChapters: [
+            {
+              id: 'cnbird-ch-1',
+              issueNumber: 1,
+              issueLabel: '鵜形目 Pelecaniformes',
+              dateLabel: 'P.168',
+              filename: '中国鸟类观察手册.pdf',
+              highlightTitle: '中國鳥類觀察手冊測試章節',
+              pageCount: 1,
+              mentionedSpeciesCount: 1,
+              mentionedSpecies: [
+                { k: 'avis spoonbillia', s: 'Avis spoonbillia', z: '示例琵鷺' },
+              ],
+              pages: [
+                {
+                  p: 1,
+                  text: '示例琵鷺 Avis spoonbillia 體長 74cm，棲息於紅樹林濕地。',
+                  mentions: [],
+                },
+              ],
+            },
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-cn-butterflies-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T14:00:00.000Z',
+          sourceTitle: '《中國蝴蝶分類與鑑定》',
+          sourceTitleEn: 'Classification and Identification of Chinese Butterflies',
+          authors: '周堯',
+          publisher: '河南科學技術出版社',
+          totalFamilies: 1,
+          totalGenera: 1,
+          totalKeys: 1,
+          familiesByName: {
+            papilionidae: {
+              family: 'Papilionidae',
+              modernFamily: 'Papilionidae',
+              zhName: '鳳蝶科',
+              descriptionZh: '中至大型蝶類，前足脛節具前脛突。',
+              bookPage: 96,
+              pdfPage: 104,
+              genusCount: 1,
+              hasVenationPlate: false,
+            },
+          },
+          generaByName: {
+            papiliona: {
+              genus: 'Papiliona',
+              zhName: '示例鳳蝶屬',
+              typeSpecies: 'Papiliona alpha',
+              traditionalFamily: 'Papilionidae',
+              traditionalFamilyZh: '鳳蝶科',
+              modernFamily: 'Papilionidae',
+              modernFamilyZh: '鳳蝶科',
+              diagnosisZh: '前翅 R4 與 R5 共柄，後翅具尾突。',
+              hostPlantsZh: '芸香科與馬兜鈴科。',
+              bookPage: 108,
+              pdfPage: 116,
+              chapterId: 'cnbutt-papilionidae',
+            },
+          },
+          generaList: [
+            {
+              genus: 'Papiliona',
+              genusZh: '示例鳳蝶屬',
+              family: 'Papilionidae',
+              familyZh: '鳳蝶科',
+            },
+          ],
+          keysByNodeKey: {
+            'family:papilionidae': [
+              {
+                id: 'key-cnbutt-papilionidae',
+                nodeKey: 'family:papilionidae',
+                rank: 'family',
+                taxonSciName: 'Papilionidae',
+                taxonZhName: '鳳蝶科',
+                bookId: 'cn-butterflies-1998',
+                bookPage: 98,
+                title: '鳳蝶科分屬檢索表（周堯）',
+                source: '《中國蝴蝶分類與鑑定》P.98',
+                updatedAt: '2026-12-29T14:00:00Z',
+                couplets: [
+                  {
+                    number: 1,
+                    leadA: {
+                      label: '1a',
+                      description: '前翅 R4 與 R5 共柄',
+                      resultTaxon: 'Papiliona',
+                    },
+                    leadB: {
+                      label: '1b',
+                      description: '前翅 R4 與 R5 分離',
+                      resultTaxon: 'Betaflora',
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          chapters: [
+            {
+              id: 'cnbutt-papilionidae',
+              issueNumber: 1,
+              issueLabel: '鳳蝶科 Papilionidae',
+              dateLabel: 'P.96',
+              filename: '中国蝴蝶分类与鉴定.pdf',
+              highlightTitle: '鳳蝶科分屬檢索表與形態記述',
+              pageCount: 1,
+              mentionedSpeciesCount: 0,
+              mentionedSpecies: [],
+              pages: [
+                {
+                  p: 1,
+                  text: '鳳蝶科 Papilionidae 中至大型蝶類，前翅 R4 與 R5 共柄。',
+                  mentions: [],
+                },
+              ],
+            },
+          ],
         },
         key,
         salt,
@@ -1434,9 +1675,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.19.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.20.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.19.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.20.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1561,6 +1802,31 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
+    // Verify LiteratureView 5-taxon-group switcher & v2.20.0 hotfix (spinner clears immediately when switching lazy books!)
+    fireEvent.click(screen.getByRole('tab', { name: '蜻蜓 (4)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '《中國蜻蜓大圖鑑》上・下冊' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/正在按需解密並載入專著全文文獻庫/)
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(/熱帶雨林小型池塘/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('tab', { name: '鳥類 (2)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '《中國鳥類觀察手冊》' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/正在按需解密並載入專著全文文獻庫/)
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(/體長 74cm/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('tab', { name: '蝴蝶' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/正在按需解密並載入專著全文文獻庫/)
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(/前翅 R4 與 R5 共柄/)).toBeInTheDocument();
+    });
+
     // Return to Species Guide -> expand 14-day eBird sightings drawer & open rare notable bird!
     fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
     await waitFor(() => {
@@ -1597,6 +1863,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         const ebCard = within(dialog).getByLabelText('eBird 香港官方檔案與近 14 日鳥訊');
         expect(within(ebCard).getByText('code: demospo1')).toBeInTheDocument();
         expect(within(ebCard).getByText(/eBird 香港 1–12 月清單出現頻率/)).toBeInTheDocument();
+        // Also verifies Books #12 & #13 dual bird handbook cards!
+        expect(within(dialog).getByLabelText('中國香港及華南鳥類野外手冊檔案')).toBeInTheDocument();
+        expect(within(dialog).getByLabelText('中國鳥類觀察手冊檔案')).toBeInTheDocument();
       },
       { timeout: 3500 }
     );
@@ -1757,9 +2026,12 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
     expect(within(childListSection).getByText('沼蜻屬')).toBeInTheDocument();
 
-    // 3) Jump to Family Papilionidae -> 1-click toggle Visual Photo Mode + Month/Place Filter!
+    // 3) Jump to Family Papilionidae -> verify #17 butterfly dichotomous key + 1-click toggle Visual Photo Mode!
     fireEvent.change(treeSearch, { target: { value: 'Papilionidae' } });
     fireEvent.click(await screen.findByRole('button', { name: /鳳蝶科/ }));
+    expect(
+      screen.getByText(/《中國蝴蝶分類與鑑定》（周堯）內建檢索表/)
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '切換成香港圖鑑（圖示）' }));
     await waitFor(
       () => {
