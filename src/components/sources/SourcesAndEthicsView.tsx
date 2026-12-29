@@ -89,6 +89,24 @@ export function SourcesAndEthicsView() {
               K.D.P. Wilson (1995) <em>Hong Kong Dragonflies</em>（香港市政局 Urban Council）；韋敬輝 Keith D.P. Wilson、譚子慧、關世平、胡嘉儀、黃兆輝、黃健 (2004)《香港蜻蜓圖鑑》（第二版，漁農自然護理署 AFCD）。已透過 2021 最新香港蜻蜓學名對照表銜接所有歷史舊名，並整合量度、形態詳述、成蟲二歧檢索表與解剖／翅脈術語圖解。
             </p>
           </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              IDF 香港蜻蜓保育評估與 33 處重點調查點（Reels 2019 &amp; 2020）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              Graham T. Reels (2019, 2020), <em>Faunistic Studies in South-east Asian and Pacific Island Odonata</em>（Journal of the International Dragonfly Fund, Nos. 30 &amp; 31, ISSN 2195-4534）。已完整收錄兩冊全文、Table 2 保育評估名錄與 33 個實測 GPS 生態調查景點（僅解鎖後加密顯示以保護敏感微生境）。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              世界蜘蛛科權威參考與分科檢索表（Jocqué &amp; Dippenaar-Schoeman 2007）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              R. Jocqué &amp; A.S. Dippenaar-Schoeman (2007), <em>Spider Families of the World</em>（2nd ed., Royal Museum for Central Africa, Belgium, ISBN 978-90-74752-11-4）。完整收錄全球 107 個蜘蛛科學習檔案、7 組互動二歧檢索表（含蛛網檢索表）、6 張形態術語總圖、181 條 Glossary 與 107 張科學形態線圖。
+            </p>
+          </div>
         </div>
       </section>
 

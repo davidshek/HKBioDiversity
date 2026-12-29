@@ -896,6 +896,131 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         salt,
         5000
       ),
+      'vault-jidf-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T04:00:00.000Z',
+          sourceTitle: 'IDF Report 30 & 31 (Reels 2019–2020)',
+          authors: 'Graham T. Reels',
+          totalSites: 1,
+          compositeRankings: [],
+          sites: [
+            {
+              siteNumber: 29,
+              siteCode: 'WKT',
+              enName: 'Wu Kau Tang',
+              zhName: '烏蛟騰',
+              districtZh: '大埔／新界東北',
+              region: 'NT',
+              coordinates: [22.5078, 114.2367],
+              elevationM: 60,
+              surveyDates: ['2017-06-10'],
+              gpsRaw: '22.5078°N, 114.2367°E',
+              primaryHabitat: 'stream',
+              speciesRichness: 54,
+              conservationRank: 4,
+              conservationScore: 42,
+              isNewKeySite: true,
+              summaryEn: 'Streams and marshes in north-eastern NT.',
+              recordedSpecies: [
+                {
+                  k: 'odonata examplei',
+                  s: 'Odonata examplei',
+                  z: '示例紅蜻',
+                  g: '蜻蛉目',
+                },
+              ],
+              pdfPage: 16,
+            },
+          ],
+          matchedSpeciesCount: 1,
+          bySci: {
+            'odonata examplei': {
+              canonicalSciName: 'Odonata examplei',
+              bookSciName: 'Odonata examplei',
+              zhName: '示例紅蜻',
+              redList: 'LC',
+              conservationStatus: 'Locally threatened',
+              notesEn: 'Test Reels 2019 local conservation summary.',
+              recordedSiteNumbers: [29],
+              table2Page: 25,
+            },
+          },
+          aliasToCanonical: {},
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-spiders-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T04:00:00.000Z',
+          sourceTitle: 'Spider Families of the World (2007)',
+          authors: 'R. Jocqué & A.S. Dippenaar-Schoeman',
+          publisher: 'Royal Museum for Central Africa',
+          totalFamilies: 1,
+          familiesList: [
+            {
+              family: 'Liphistiidae',
+              zhName: '節板蛛科',
+              enName: 'Segmented trapdoor spiders',
+              clade: 'Mesothelae（中紡亞目）',
+            },
+          ],
+          byFamily: {
+            liphistiidae: {
+              family: 'Liphistiidae',
+              zhName: '節板蛛科',
+              enName: 'Segmented trapdoor spiders',
+              authorYear: 'Thorell, 1869',
+              typeGenus: 'Liphistius',
+              generaSummary: '5 genera',
+              clade: 'Mesothelae（中紡亞目）',
+              diagnosticCharacters: 'Segmented abdomen with anterior spinnerets.',
+              descriptiveSections: [],
+              distribution: 'East and Southeast Asia.',
+              lifestyle: 'Burrowing trapdoor spiders.',
+              bookPage: 162,
+              pdfPage: 162,
+              hasPlate: false,
+            },
+          },
+          keys: [
+            {
+              id: 'spiders-2007-key-webs',
+              bookId: 'spiders-2007',
+              nodeKey: 'order:araneae',
+              title: '蜘蛛網檢索表（Key to Spider Webs）',
+              source: 'Jocqué & Dippenaar-Schoeman (2007), p.309',
+              couplets: [
+                {
+                  number: 1,
+                  leadA: {
+                    label: '1a',
+                    description: 'Orb web',
+                    resultTaxon: 'Araneidae',
+                  },
+                  leadB: {
+                    label: '1b',
+                    description: 'Burrow with trapdoor',
+                    resultTaxon: 'Liphistiidae',
+                  },
+                },
+              ],
+            },
+          ],
+          glossary: [
+            {
+              term: 'cribellum',
+              definition: 'Sieve-like silk-producing plate in front of spinnerets.',
+            },
+          ],
+          phylogenyClades: [],
+          morphologyDiagrams: [],
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -1157,6 +1282,22 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
             }),
           };
         }
+        if (u.includes('api.inaturalist.org/v1/taxa') && u.includes('Devadatta')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                {
+                  id: 149358,
+                  name: 'Devadatta cyanocephala',
+                  rank: 'species',
+                  iconic_taxon_name: 'Insecta',
+                  preferred_common_name: '藍頭迪蟌',
+                },
+              ],
+            }),
+          };
+        }
         if (u.includes('api.inaturalist.org/v1/taxa') && u.includes('Papiliona')) {
           return {
             ok: true,
@@ -1184,9 +1325,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.17.0) showing only Eco Map + Take Notes and hides all advanced bio modules & SSSI register', () => {
+  it('starts in Simple Mode (v2.18.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.17.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.18.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1199,9 +1340,11 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(screen.queryByRole('button', { name: /切換 eBird 香港觀鳥熱點圖層/ })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/快速搜尋精選物種/)).not.toBeInTheDocument();
 
-    // Open spot list & select Mai Po -> shows basic permit info, NO SSSI tab, NO featured species & NO iNat overlay
+    // Open spot list & select Mai Po -> shows basic permit info, NO SSSI tab, NO Reels filter, NO featured species & NO iNat overlay
     fireEvent.click(screen.getByRole('button', { name: /開啟或收合香港生態景點清單/ }));
     expect(screen.queryByRole('tab', { name: /SSSI/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reels 2020 蜻蜓調查點/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/烏蛟騰/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /米埔自然保護區/ }));
     expect(screen.getByText(/進入許可證須知/)).toBeInTheDocument();
     expect(screen.queryByText(/此景點代表物種/)).not.toBeInTheDocument();
@@ -1566,6 +1709,15 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(within(vnDialog).getByText(/IUCN LC/)).toBeInTheDocument();
     expect(within(vnDialog).getByText(/Hue \(Bach Ma\)/)).toBeInTheDocument();
     expect(within(vnDialog).getByText('藍頭迪蟌TW')).toBeInTheDocument();
+    // Verify Vietnam region-aware labels (zero hardcoded HK/7613/country=HK leak!)
+    expect(within(vnDialog).getByText(/place_id=6847/)).toBeInTheDocument();
+    expect(within(vnDialog).getByText(/country=VN/)).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(within(vnDialog).getByText(/越南全年季節分佈/)).toBeInTheDocument();
+      },
+      { timeout: 4000 }
+    );
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
     // Switch back to Hong Kong (HK) and return to Tree of Life
     fireEvent.change(screen.getByLabelText('切換探索國家或地區'), {
@@ -1647,12 +1799,19 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
       screen.getByLabelText('Mai Po eBird Hotspot 米埔觀鳥熱點 eBird 熱點詳情')
     ).toBeInTheDocument();
 
-    // Also test unlocked SSSI Register tab inside Spot List drawer -> opens SSSI detail sheet
+    // Also verify unlocked Reels (2020) Dragonfly Survey Site filter & merged site in Eco Spots drawer
     if (!screen.queryByRole('tab', { name: /SSSI/ })) {
       fireEvent.click(
         screen.getByRole('button', { name: /開啟或收合香港生態景點清單/ })
       );
     }
+    fireEvent.click(await screen.findByRole('tab', { name: /精選/ }));
+    expect(
+      screen.getByRole('button', { name: /Reels 2020 蜻蜓調查點/ })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/烏蛟騰/)).toBeInTheDocument();
+
+    // Also test unlocked SSSI Register tab inside Spot List drawer -> opens SSSI detail sheet
     fireEvent.click(await screen.findByRole('tab', { name: /SSSI/ }));
     fireEvent.click(screen.getByRole('button', { name: /沙羅洞/ }));
     expect(

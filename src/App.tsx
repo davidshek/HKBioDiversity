@@ -48,6 +48,7 @@ import {
 import {
   clearOfficialChecklistCache,
   loadInsectsChecklist,
+  loadJidfDragonflyIndex,
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
 } from './services/officialChecklist';
@@ -72,6 +73,7 @@ import type {
   EcoSpot,
   EcologyJumpRequest,
   HostRelationRecord,
+  JidfDragonflyIndexBundle,
   LiteratureJumpRequest,
   OfficialChecklistSpecies,
   Species,
@@ -102,6 +104,8 @@ export default function App() {
     null
   );
   const isUnlocked = vaultBundle !== null;
+  const [jidfIndex, setJidfIndex] =
+    useState<JidfDragonflyIndexBundle | null>(null);
 
   // User custom eco-spots (localStorage, available in both Simple & Unlocked modes)
   const [customSpots, setCustomSpots] = useState<EcoSpot[]>(() =>
@@ -214,20 +218,85 @@ export default function App() {
     savePhotoProgressMap(photoProgressMap);
   }, [photoProgressMap]);
 
-  // Combine 14 baseline spots (enriched with encrypted highlights/species when unlocked) + custom spots
+  // Load encrypted Reels (2019/2020) 33 HK dragonfly survey eco-spots ONLY when unlocked
+  useEffect(() => {
+    if (!isUnlocked) {
+      setJidfIndex(null);
+      return;
+    }
+    let cancelled = false;
+    loadJidfDragonflyIndex()
+      .then((idx) => {
+        if (!cancelled) setJidfIndex(idx);
+      })
+      .catch(() => {
+        if (!cancelled) setJidfIndex(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isUnlocked]);
+
+  // Combine 15 baseline spots (enriched with encrypted highlights/species & Reels 2020 survey data when unlocked)
+  // + encrypted Reels (2020) additional dragonfly survey eco-spots + user custom spots
   const allSpots = useMemo<EcoSpot[]>(() => {
     const enrichments = vaultBundle?.spotEnrichments;
+    const mergedBySpotId = new Map(
+      (isUnlocked && jidfIndex ? jidfIndex.sites : [])
+        .filter((s) => s.mergedEcoSpotId)
+        .map((s) => [s.mergedEcoSpotId!, s])
+    );
+
     const baseSpots = ECO_SPOTS.map((spot) => {
       const extra = enrichments?.[spot.id];
-      if (!extra) return spot;
+      const reels = mergedBySpotId.get(spot.id);
+      if (!extra && !reels) return spot;
       return {
         ...spot,
-        ecologicalHighlights: extra.ecologicalHighlights,
-        featuredSpeciesIds: extra.featuredSpeciesIds,
+        ...(extra
+          ? {
+              ecologicalHighlights: extra.ecologicalHighlights,
+              featuredSpeciesIds: extra.featuredSpeciesIds,
+            }
+          : {}),
+        ...(reels ? { reelsSurvey: reels } : {}),
       };
     });
-    return [...baseSpots, ...customSpots];
-  }, [vaultBundle, customSpots]);
+
+    const reelsExtraSpots: EcoSpot[] =
+      isUnlocked && jidfIndex
+        ? jidfIndex.sites
+            .filter((s) => !s.mergedEcoSpotId)
+            .map((s) => ({
+              id: `reels-site-${s.siteNumber}`,
+              zhName: s.zhName,
+              enName: s.enName,
+              region: s.region,
+              districtZh: s.districtZh,
+              coordinates: s.coordinates,
+              primaryHabitat: s.primaryHabitat,
+              habitats: [s.primaryHabitat],
+              conservationDesignation: s.isNewKeySite
+                ? 'Reels (2020) 新增蜻蜓重點保育熱點'
+                : 'Reels (2020) 香港蜻蜓重點調查點',
+              bestMonths: [4, 5, 6, 7, 8, 9],
+              ecologicalHighlights: `Reels (2020) 調查點 #${s.siteNumber}（代碼 ${s.siteCode}${s.conservationRank != null ? ` · 保育價值排名 #${s.conservationRank}，得分 ${s.conservationScore}` : ''}）。${s.summaryEn.slice(0, 260)}${s.summaryEn.length > 260 ? '…' : ''}`,
+              accessSummary: `${s.districtZh}${s.elevationM != null ? ` · 海拔約 ${s.elevationM} m` : ''} · 原文實測 GPS：${s.gpsRaw}`,
+              featuredSpeciesIds: [],
+              sources: [
+                {
+                  title: `Reels, G.T. (2020) IDF No. 31, Site #${s.siteNumber} (P.${s.pdfPage})`,
+                  publisher: 'International Dragonfly Fund',
+                  url: 'https://www.dragonflyfund.org/',
+                },
+              ],
+              isReelsSurveySite: true,
+              reelsSurvey: s,
+            }))
+        : [];
+
+    return [...baseSpots, ...reelsExtraSpots, ...customSpots];
+  }, [vaultBundle, isUnlocked, jidfIndex, customSpots]);
 
   const curatedSpeciesList = useMemo<Species[]>(
     () => vaultBundle?.speciesList ?? [],

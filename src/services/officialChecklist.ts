@@ -15,11 +15,17 @@ import type {
   HostCategory,
   HostRelationRecord,
   InsectReferenceRecord,
+  JidfDragonflyFullBundle,
+  JidfDragonflyIndexBundle,
+  JidfTablesVaultBundle,
   LiteratureFullBundle,
   LiteratureIndexBundle,
   OfficialChecklistSpecies,
+  ReelsSpeciesAssessment,
   Species,
   SpeciesLiteratureEntry,
+  SpiderBooksIndexBundle,
+  SpiderPlatesVaultBundle,
   SssiMapsVaultBundle,
   SssiVaultBundle,
   TaxonomyIndex,
@@ -81,6 +87,11 @@ let sssiBundlePromise: Promise<SssiVaultBundle> | null = null;
 let sssiMapsBundlePromise: Promise<SssiMapsVaultBundle> | null = null;
 let dragonflyBooksIndexPromise: Promise<DragonflyBooksIndexBundle> | null = null;
 let dragonflyBooksFullPromise: Promise<DragonflyBooksFullBundle> | null = null;
+let jidfIndexPromise: Promise<JidfDragonflyIndexBundle> | null = null;
+let jidfFullPromise: Promise<JidfDragonflyFullBundle> | null = null;
+let jidfTablesPromise: Promise<JidfTablesVaultBundle> | null = null;
+let spiderBooksIndexPromise: Promise<SpiderBooksIndexBundle> | null = null;
+let spiderPlatesPromise: Promise<SpiderPlatesVaultBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -106,6 +117,11 @@ export function clearOfficialChecklistCache(): void {
   sssiMapsBundlePromise = null;
   dragonflyBooksIndexPromise = null;
   dragonflyBooksFullPromise = null;
+  jidfIndexPromise = null;
+  jidfFullPromise = null;
+  jidfTablesPromise = null;
+  spiderBooksIndexPromise = null;
+  spiderPlatesPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -1041,6 +1057,101 @@ export function findDragonflyBookAccount(
     if (mapped && bundle.bySci[mapped]) return bundle.bySci[mapped];
   }
   return null;
+}
+
+export function loadJidfDragonflyIndex(): Promise<JidfDragonflyIndexBundle> {
+  if (!jidfIndexPromise) {
+    jidfIndexPromise = fetchDecryptedVaultShard<JidfDragonflyIndexBundle>(
+      'vault-jidf-index.enc.json'
+    ).catch((err) => {
+      jidfIndexPromise = null;
+      throw err;
+    });
+  }
+  return jidfIndexPromise;
+}
+
+export function loadJidfDragonflyFull(): Promise<JidfDragonflyFullBundle> {
+  if (!jidfFullPromise) {
+    jidfFullPromise = fetchDecryptedVaultShard<JidfDragonflyFullBundle>(
+      'vault-jidf-full.enc.json'
+    ).catch((err) => {
+      jidfFullPromise = null;
+      throw err;
+    });
+  }
+  return jidfFullPromise;
+}
+
+export function loadJidfTablePlates(): Promise<JidfTablesVaultBundle> {
+  if (!jidfTablesPromise) {
+    jidfTablesPromise = fetchDecryptedVaultShard<JidfTablesVaultBundle>(
+      'vault-jidf-tables.enc.json'
+    ).catch((err) => {
+      jidfTablesPromise = null;
+      throw err;
+    });
+  }
+  return jidfTablesPromise;
+}
+
+export function findReelsAssessmentForSpecies(
+  bundle: JidfDragonflyIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): ReelsSpeciesAssessment | null {
+  const candidates: string[] = [];
+  const push = (raw?: string) => {
+    if (!raw) return;
+    const cleaned = raw
+      .replace(/^[^A-Za-z]+/, '')
+      .replace(/（[^）]*）/g, '')
+      .replace(/\([^)]*\)/g, '')
+      .trim();
+    if (!cleaned) return;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    if (exact && !candidates.includes(exact)) candidates.push(exact);
+    if (bin && !candidates.includes(bin)) candidates.push(bin);
+  };
+  push(scientificName);
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+(?:\s+[a-z]+)?/);
+      if (m) push(m[0]);
+      else push(s);
+    }
+  }
+  for (const key of candidates) {
+    if (bundle.bySci[key]) return bundle.bySci[key];
+    const mapped = bundle.aliasToCanonical?.[key];
+    if (mapped && bundle.bySci[mapped]) return bundle.bySci[mapped];
+  }
+  return null;
+}
+
+export function loadSpiderBooksIndex(): Promise<SpiderBooksIndexBundle> {
+  if (!spiderBooksIndexPromise) {
+    spiderBooksIndexPromise = fetchDecryptedVaultShard<SpiderBooksIndexBundle>(
+      'vault-spiders-index.enc.json'
+    ).catch((err) => {
+      spiderBooksIndexPromise = null;
+      throw err;
+    });
+  }
+  return spiderBooksIndexPromise;
+}
+
+export function loadSpiderPlatesBundle(): Promise<SpiderPlatesVaultBundle> {
+  if (!spiderPlatesPromise) {
+    spiderPlatesPromise = fetchDecryptedVaultShard<SpiderPlatesVaultBundle>(
+      'vault-spiders-plates.enc.json'
+    ).catch((err) => {
+      spiderPlatesPromise = null;
+      throw err;
+    });
+  }
+  return spiderPlatesPromise;
 }
 
 export function resolveOfficialInsectForHostRow(

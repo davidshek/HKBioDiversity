@@ -87,6 +87,8 @@ export interface EcoSpot {
   sources: Citation[];
   isCustom?: boolean;
   createdAt?: string;
+  isReelsSurveySite?: boolean;
+  reelsSurvey?: ReelsDragonflySiteSurvey;
 }
 
 export type NoteTargetType = 'general' | 'spot' | 'species';
@@ -607,7 +609,11 @@ export interface LiteratureFullBundle {
 }
 
 export interface LiteratureJumpRequest {
-  collectionId?: 'hk-biodiversity' | 'dragonflies-1995' | 'dragonflies-2004';
+  collectionId?:
+    | 'hk-biodiversity'
+    | 'dragonflies-1995'
+    | 'dragonflies-2004'
+    | 'jidf-reels';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -919,7 +925,7 @@ export interface BuiltinDichotomousKey extends DichotomousKey {
   rank: TreeTaxonRank;
   taxonSciName: string;
   taxonZhName?: string;
-  bookId: 'dragonflies-2004' | 'dragonflies-1995';
+  bookId: 'dragonflies-2004' | 'dragonflies-1995' | 'spiders-2007';
   bookPage: number;
 }
 
@@ -963,4 +969,147 @@ export interface DragonflyBooksFullBundle {
     'dragonflies-1995': DragonflyBookFullCollection;
     'dragonflies-2004': DragonflyBookFullCollection;
   };
+}
+
+export interface ReelsDragonflySiteSurvey {
+  siteNumber: number;
+  siteCode: string;
+  enName: string;
+  zhName: string;
+  region: HKRegion;
+  districtZh: string;
+  primaryHabitat: HabitatType;
+  coordinates: [number, number];
+  elevationM: number | null;
+  surveyDates: string[];
+  gpsRaw: string;
+  speciesRichness?: number;
+  conservationRank?: number;
+  conservationScore?: number;
+  isNewKeySite?: boolean;
+  summaryEn: string;
+  recordedSpecies: LiteratureIssueMention[];
+  pdfPage: number;
+  mergedEcoSpotId?: string;
+}
+
+export interface ReelsSpeciesAssessment {
+  canonicalSciName: string;
+  bookSciName: string;
+  zhName: string;
+  redList?: string;
+  conservationStatus?: string;
+  notesEn?: string;
+  recordedSiteNumbers: number[];
+  table2Page?: number;
+}
+
+export interface JidfDragonflyIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  authors: string;
+  totalSites: number;
+  compositeRankings: Array<{
+    code: string;
+    zhName: string;
+    rank: number;
+    score: number;
+    memberSiteNumbers: number[];
+  }>;
+  sites: ReelsDragonflySiteSurvey[];
+  matchedSpeciesCount: number;
+  bySci: Record<string, ReelsSpeciesAssessment>;
+  aliasToCanonical: Record<string, string>;
+}
+
+export interface JidfDragonflyFullBundle {
+  generatedAt: string;
+  id: 'jidf-reels';
+  titleZh: string;
+  titleEn: string;
+  authors: string;
+  publisher: string;
+  totalChapters: number;
+  totalPages: number;
+  linkedSpeciesCount: number;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface JidfTablePlate {
+  id: string;
+  bookId: 'jidf2019' | 'jidf2020';
+  page: number;
+  title: string;
+  dataUri: string;
+}
+
+export interface JidfTablesVaultBundle {
+  generatedAt: string;
+  totalPlates: number;
+  plates: JidfTablePlate[];
+}
+
+export interface SpiderFamilyProfile {
+  family: string;
+  zhName: string;
+  enName: string;
+  authorYear: string;
+  typeGenus: string;
+  generaSummary: string;
+  speciesCountNote?: string;
+  clade: string;
+  diagnosticCharacters: string;
+  descriptiveSections: Array<{ part: string; detail: string }>;
+  taxonomicStatus?: string;
+  distribution: string;
+  lifestyle: string;
+  literature?: string;
+  bookPage: number;
+  pdfPage: number;
+  hasPlate: boolean;
+}
+
+export interface SpiderMorphologyDiagram {
+  id: string;
+  titleZh: string;
+  titleEn: string;
+  bookId: 'spiders-2007';
+  page: number;
+  dataUri: string;
+}
+
+export interface SpiderGlossaryEntry {
+  term: string;
+  definition: string;
+}
+
+export interface SpiderPhylogenyClade {
+  number: number;
+  name: string;
+  characters: string;
+}
+
+export interface SpiderBooksIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  authors: string;
+  publisher: string;
+  totalFamilies: number;
+  familiesList: Array<{
+    family: string;
+    zhName: string;
+    enName: string;
+    clade: string;
+  }>;
+  byFamily: Record<string, SpiderFamilyProfile>;
+  keys: BuiltinDichotomousKey[];
+  morphologyDiagrams: SpiderMorphologyDiagram[];
+  glossary: SpiderGlossaryEntry[];
+  phylogenyClades: SpiderPhylogenyClade[];
+}
+
+export interface SpiderPlatesVaultBundle {
+  generatedAt: string;
+  totalPlates: number;
+  byFamily: Record<string, { family: string; zhName: string; dataUri: string }>;
 }

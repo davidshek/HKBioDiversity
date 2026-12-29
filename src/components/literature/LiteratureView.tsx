@@ -17,12 +17,16 @@ import {
   loadAllOfficialBiodiversity,
   loadDragonflyBooksFull,
   loadDragonflyBooksIndex,
+  loadJidfDragonflyFull,
+  loadJidfTablePlates,
   loadLiteratureFull,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import type {
   DragonflyAnatomyDiagram,
   DragonflyBooksFullBundle,
+  JidfDragonflyFullBundle,
+  JidfTablePlate,
   LiteratureFullBundle,
   LiteratureIssueFull,
   LiteratureJumpRequest,
@@ -33,7 +37,8 @@ import type {
 type LiteratureCollectionId =
   | 'hk-biodiversity'
   | 'dragonflies-1995'
-  | 'dragonflies-2004';
+  | 'dragonflies-2004'
+  | 'jidf-reels';
 
 interface LiteratureViewProps {
   onOpenOfficialSpecies: (item: OfficialChecklistSpecies) => void;
@@ -119,6 +124,10 @@ export function LiteratureView({
     DragonflyAnatomyDiagram[]
   >([]);
   const [loadingDfBooks, setLoadingDfBooks] = useState(false);
+  const [jidfFull, setJidfFull] = useState<JidfDragonflyFullBundle | null>(null);
+  const [loadingJidfFull, setLoadingJidfFull] = useState(false);
+  const [jidfPlates, setJidfPlates] = useState<JidfTablePlate[]>([]);
+  const [loadingJidfPlates, setLoadingJidfPlates] = useState(false);
   const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +135,7 @@ export function LiteratureView({
   const [selectedIssueId, setSelectedIssueId] = useState<string>('issue-28');
   const [selectedPage, setSelectedPage] = useState<number>(1);
   const [viewMode, setViewMode] = useState<
-    'page' | 'all-pages' | 'supplements' | 'anatomy'
+    'page' | 'all-pages' | 'supplements' | 'anatomy' | 'jidf-tables'
   >('page');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAllIssueSpecies, setShowAllIssueSpecies] = useState(false);
@@ -176,7 +185,13 @@ export function LiteratureView({
 
   // Lazy-load 1995 & 2004 Dragonfly Books full bundle + anatomy diagrams when selected
   useEffect(() => {
-    if (activeCollection === 'hk-biodiversity' || dfBooksFull) return;
+    if (
+      (activeCollection !== 'dragonflies-1995' &&
+        activeCollection !== 'dragonflies-2004') ||
+      dfBooksFull
+    ) {
+      return;
+    }
     let cancelled = false;
     setLoadingDfBooks(true);
     Promise.all([loadDragonflyBooksFull(), loadDragonflyBooksIndex()])
@@ -194,12 +209,51 @@ export function LiteratureView({
     };
   }, [activeCollection, dfBooksFull]);
 
+  // Lazy-load Reels (2019 & 2020) IDF full text when 4th collection is selected
+  useEffect(() => {
+    if (activeCollection !== 'jidf-reels' || jidfFull) return;
+    let cancelled = false;
+    setLoadingJidfFull(true);
+    loadJidfDragonflyFull()
+      .then((full) => {
+        if (!cancelled) setJidfFull(full);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingJidfFull(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, jidfFull]);
+
+  // Lazy-load Reels original table reference plates ONLY when user opens the 'jidf-tables' view
+  useEffect(() => {
+    if (viewMode !== 'jidf-tables' || jidfPlates.length > 0) return;
+    let cancelled = false;
+    setLoadingJidfPlates(true);
+    loadJidfTablePlates()
+      .then((res) => {
+        if (!cancelled) setJidfPlates(res.plates || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingJidfPlates(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMode, jidfPlates.length]);
+
   const activeIssues = useMemo<LiteratureIssueFull[]>(() => {
     if (activeCollection === 'hk-biodiversity') {
       return bundle?.issues ?? [];
     }
+    if (activeCollection === 'jidf-reels') {
+      return jidfFull?.chapters ?? [];
+    }
     return dfBooksFull?.collections[activeCollection]?.chapters ?? [];
-  }, [activeCollection, bundle, dfBooksFull]);
+  }, [activeCollection, bundle, dfBooksFull, jidfFull]);
 
   // Apply incoming jump from SpeciesDetailModal or TreeOfLifeView
   useEffect(() => {
@@ -208,13 +262,20 @@ export function LiteratureView({
       jumpRequest.collectionId ?? 'hk-biodiversity';
     if (targetCol !== activeCollection) {
       setActiveCollection(targetCol);
-      // Wait for target collection to load before consuming jump
-      if (targetCol !== 'hk-biodiversity' && !dfBooksFull) return;
+      if (targetCol === 'jidf-reels' && !jidfFull) return;
+      if (
+        (targetCol === 'dragonflies-1995' || targetCol === 'dragonflies-2004') &&
+        !dfBooksFull
+      ) {
+        return;
+      }
     }
     const pool =
       targetCol === 'hk-biodiversity'
         ? bundle?.issues ?? []
-        : dfBooksFull?.collections[targetCol]?.chapters ?? [];
+        : targetCol === 'jidf-reels'
+          ? jidfFull?.chapters ?? []
+          : dfBooksFull?.collections[targetCol]?.chapters ?? [];
     if (pool.length === 0) return;
 
     const matchIssue =
@@ -241,7 +302,7 @@ export function LiteratureView({
       setSearchQuery('');
     }
     onConsumeJump?.();
-  }, [jumpRequest, bundle, dfBooksFull, activeCollection, onConsumeJump]);
+  }, [jumpRequest, bundle, dfBooksFull, jidfFull, activeCollection, onConsumeJump]);
 
   // Fast species lookup index for opening SpeciesDetailModal on any mention click
   const speciesLookup = useMemo(() => {
@@ -383,7 +444,13 @@ export function LiteratureView({
     if (col === 'hk-biodiversity' && bundle?.issues.length) {
       setSelectedIssueId(bundle.issues[bundle.issues.length - 1].id);
       setSelectedPage(1);
-    } else if (col !== 'hk-biodiversity' && dfBooksFull) {
+    } else if (col === 'jidf-reels' && jidfFull?.chapters.length) {
+      setSelectedIssueId(jidfFull.chapters[0].id);
+      setSelectedPage(jidfFull.chapters[0].pages[0]?.p || 1);
+    } else if (
+      (col === 'dragonflies-1995' || col === 'dragonflies-2004') &&
+      dfBooksFull
+    ) {
       const firstChap = dfBooksFull.collections[col]?.chapters[0];
       if (firstChap) {
         setSelectedIssueId(firstChap.id);
@@ -516,6 +583,19 @@ export function LiteratureView({
           >
             Hong Kong Dragonflies (1995)
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCollection === 'jidf-reels'}
+            onClick={() => switchCollection('jidf-reels')}
+            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+              activeCollection === 'jidf-reels'
+                ? 'bg-emerald-700 text-white'
+                : 'border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300'
+            }`}
+          >
+            《IDF 香港蜻蜓》Reels 2019–20
+          </button>
         </div>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -524,9 +604,11 @@ export function LiteratureView({
               <BookOpen className="h-5 w-5 shrink-0 text-[var(--accent-primary)]" />
               {activeCollection === 'hk-biodiversity'
                 ? '《香港物種探索》文獻庫（第 1–28 期）'
-                : activeCollection === 'dragonflies-2004'
-                  ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
-                  : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
+                : activeCollection === 'jidf-reels'
+                  ? '《IDF 香港蜻蜓調查專刊》（Reels 2019 No.30 & 2020 No.31）'
+                  : activeCollection === 'dragonflies-2004'
+                    ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
+                    : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
               {activeCollection === 'hk-biodiversity' ? (
@@ -537,6 +619,18 @@ export function LiteratureView({
                   </strong>{' '}
                   物種雙向連結（點擊內文物種名即開詳情）
                 </>
+              ) : activeCollection === 'jidf-reels' ? (
+                jidfFull ? (
+                  <>
+                    原整收錄 IDF No.30 &amp; No.31 共 {jidfFull.totalPages} 頁（含 Table 2 保育評估名錄與 33 調查點報告）· 已連結{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-300">
+                      {jidfFull.linkedSpeciesCount} 種
+                    </strong>{' '}
+                    香港蜻蜓並附 36 張原文表格附圖
+                  </>
+                ) : (
+                  '正在按需解密 Reels (2019 & 2020) IDF 專刊全文…'
+                )
               ) : dfBooksFull ? (
                 <>
                   收錄 {dfBooksFull.collections[activeCollection].totalChapters}{' '}
@@ -624,7 +718,10 @@ export function LiteratureView({
         )}
       </section>
 
-      {loadingDfBooks && activeCollection !== 'hk-biodiversity' ? (
+      {(loadingDfBooks &&
+        (activeCollection === 'dragonflies-1995' ||
+          activeCollection === 'dragonflies-2004')) ||
+      (loadingJidfFull && activeCollection === 'jidf-reels') ? (
         <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-14 text-sm text-[var(--text-muted)]">
           <Loader2 className="h-5 w-5 animate-spin text-amber-600" />
           正在按需解密並載入香港蜻蜓經典專著全文…
@@ -772,7 +869,8 @@ export function LiteratureView({
                       <FileSpreadsheet className="h-3.5 w-3.5" /> 附表與附圖
                     </button>
                   )}
-                  {activeCollection !== 'hk-biodiversity' &&
+                  {(activeCollection === 'dragonflies-1995' ||
+                    activeCollection === 'dragonflies-2004') &&
                     dfAnatomyDiagrams.length > 0 && (
                       <button
                         type="button"
@@ -787,6 +885,19 @@ export function LiteratureView({
                         {dfAnatomyDiagrams.length})
                       </button>
                     )}
+                  {activeCollection === 'jidf-reels' && (
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('jidf-tables')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                        viewMode === 'jidf-tables'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      <Table2 className="h-3.5 w-3.5" /> 原文表格附圖 (36)
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1149,6 +1260,59 @@ export function LiteratureView({
                   </div>
                 </section>
               )}
+            {/* VIEW 5: Reels (2019 & 2020) Original Published Table Plates (Lazy-Loaded) */}
+            {viewMode === 'jidf-tables' && activeCollection === 'jidf-reels' && (
+              <section
+                aria-label="Reels 2019 2020 原文表格附圖"
+                className="rounded-xl border border-emerald-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+              >
+                <div>
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <Table2 className="h-4 w-4 text-emerald-600" />
+                    Reels (2019 &amp; 2020) 原文核心表格高清晰附圖（點擊放大核對）
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                    包含 IDF No.30 Table 2（香港蜻蜓保育評估全表）與 Figure 3，以及 IDF No.31 Table 1–2（地點保育排名）與 Appendix 1.1–1.3（33 點×物種矩陣）。
+                  </p>
+                </div>
+                {loadingJidfPlates ? (
+                  <div className="flex items-center justify-center gap-2 py-12 text-xs text-[var(--text-muted)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+                    正在按需解密 36 張原文表格附圖…
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {jidfPlates.map((plt) => (
+                      <figure
+                        key={plt.id}
+                        className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomedFigure({
+                              title: plt.title,
+                              dataUri: plt.dataUri,
+                            })
+                          }
+                          className="block w-full overflow-hidden rounded-lg bg-white"
+                        >
+                          <img
+                            src={plt.dataUri}
+                            alt={plt.title}
+                            loading="lazy"
+                            className="h-auto w-full object-contain"
+                          />
+                        </button>
+                        <figcaption className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
+                          {plt.title}
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         )}
       </div>

@@ -55,12 +55,14 @@ import {
   findHkbihProfile,
   findLiteratureEntryForSpecies,
   findOfficialSpeciesForCurated,
+  findReelsAssessmentForSpecies,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
   loadDragonflyBooksIndex,
   loadDragonflyGuide,
   loadEBirdHKBundle,
   loadHkbihProfiles,
+  loadJidfDragonflyIndex,
   loadLiteratureIndex,
 } from '../../services/officialChecklist';
 import {
@@ -85,8 +87,10 @@ import type {
   HostCategory,
   HostRelationRecord,
   INatObservationRecord,
+  JidfDragonflyIndexBundle,
   LiteratureJumpRequest,
   OfficialChecklistSpecies,
+  ReelsSpeciesAssessment,
   Species,
   SpeciesLiteratureEntry,
   SpeciesMapFocusRequest,
@@ -217,6 +221,10 @@ export function SpeciesDetailModal({
   >([]);
   const [dragonflyBookAccount, setDragonflyBookAccount] =
     useState<DragonflyBookSpeciesAccount | null>(null);
+  const [jidfIndex, setJidfIndex] =
+    useState<JidfDragonflyIndexBundle | null>(null);
+  const [reelsAssessment, setReelsAssessment] =
+    useState<ReelsSpeciesAssessment | null>(null);
 
   // HKBIH (bih.gov.hk) official structured species profile (for all 15 groups)
   const [hkbihBundle, setHkbihBundle] = useState<HkbihProfilesBundle | null>(
@@ -550,6 +558,7 @@ export function SpeciesDetailModal({
       setDragonflyProfile(null);
       setDragonflyComparisons([]);
       setDragonflyBookAccount(null);
+      setReelsAssessment(null);
       return;
     }
     let cancelled = false;
@@ -583,6 +592,22 @@ export function SpeciesDetailModal({
       })
       .catch(() => {
         if (!cancelled) setDragonflyBookAccount(null);
+      });
+
+    loadJidfDragonflyIndex()
+      .then((jidf) => {
+        if (cancelled) return;
+        setJidfIndex(jidf);
+        setReelsAssessment(
+          findReelsAssessmentForSpecies(
+            jidf,
+            scientificName,
+            activeOfficial?.synonyms
+          )
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setReelsAssessment(null);
       });
     return () => {
       cancelled = true;
@@ -1788,6 +1813,118 @@ export function SpeciesDetailModal({
             </section>
           )}
 
+          {/* Reels (2019 / 2020) IDF Hong Kong Conservation Value & 33-Site Survey Occurrence Card */}
+          {reelsAssessment && jidfIndex && (
+            <section
+              aria-label="Reels 2019 2020 香港蜻蜓保育評估與調查點實錄"
+              className="rounded-xl border border-emerald-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    Reels (2019 / 2020) 本地保育評估與 33 調查點實錄
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    Graham T. Reels · Journal of the International Dragonfly Fund (IDF Nos. 30–31)
+                  </p>
+                </div>
+                {onJumpToLiterature && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {reelsAssessment.table2Page && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onJumpToLiterature({
+                            collectionId: 'jidf-reels',
+                            issueId: 'jidf2019-table2',
+                            page: reelsAssessment.table2Page,
+                            highlightTerm: reelsAssessment.bookSciName,
+                            speciesLabel: primaryTitle,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                      >
+                        IDF No.30 P.{reelsAssessment.table2Page}
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToLiterature({
+                          collectionId: 'jidf-reels',
+                          issueId: 'jidf2020-sites',
+                          page: 6,
+                          highlightTerm: reelsAssessment.bookSciName,
+                          speciesLabel: primaryTitle,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-emerald-500"
+                    >
+                      IDF No.31 調查報告 <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {reelsAssessment.conservationStatus && (
+                  <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-bold text-emerald-800 dark:text-emerald-300">
+                    Reels 2019 本地現況：{reelsAssessment.conservationStatus}
+                  </span>
+                )}
+                {reelsAssessment.redList && (
+                  <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Red List: {reelsAssessment.redList}
+                  </span>
+                )}
+              </div>
+
+              {reelsAssessment.notesEn && (
+                <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {reelsAssessment.notesEn}
+                </p>
+              )}
+
+              {reelsAssessment.recordedSiteNumbers.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                    2016–2017 全港 33 點重點調查實錄地點（共{' '}
+                    {reelsAssessment.recordedSiteNumbers.length} 處，點擊直達生態地圖）：
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {reelsAssessment.recordedSiteNumbers.map((num) => {
+                      const st = jidfIndex.sites.find((s) => s.siteNumber === num);
+                      if (!st) return null;
+                      const targetSpotId =
+                        st.mergedEcoSpotId || `reels-site-${st.siteNumber}`;
+                      return (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onJumpToSpot(targetSpotId);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-900 transition-colors hover:bg-emerald-500/20 dark:text-emerald-200"
+                        >
+                          <MapPin className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span>{st.zhName}</span>
+                          {st.conservationRank != null && (
+                            <span className="font-mono-sci text-[10px] opacity-75">
+                              #{st.conservationRank}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* HKBIH (bih.gov.hk) Official Structured Species Profile */}
           {hkbihProfile && (
             <section
@@ -2761,18 +2898,18 @@ export function SpeciesDetailModal({
             </section>
           )}
 
-          {/* 12-Month HK Seasonality Chart */}
+          {/* 12-Month Regional Seasonality Chart */}
           {(species || histogram) && (
             <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
                   <Calendar className="h-4 w-4 text-[var(--accent-primary)]" />
-                  香港全年季節分佈（1–12月）
+                  {regionMeta.zhName}全年季節分佈（1–12月）
                 </h3>
                 <span className="text-[11px] text-[var(--text-muted)]">
                   {histogram
-                    ? '長條高度＝iNaturalist 香港歷年可查證月度記錄比例'
-                    : '底點＝香港文獻主要活躍月份'}
+                    ? `長條高度＝iNaturalist ${regionMeta.zhName}歷年可查證月度記錄比例`
+                    : `底點＝${regionMeta.zhName}文獻主要活躍月份`}
                 </span>
               </div>
               {species && (
@@ -2804,7 +2941,7 @@ export function SpeciesDetailModal({
                       className="flex min-w-0 flex-col items-center gap-1.5"
                       title={
                         obsCount !== null
-                          ? `${label}：iNaturalist 香港記錄 ${obsCount} 筆`
+                          ? `${label}：iNaturalist ${regionMeta.zhName}記錄 ${obsCount} 筆`
                           : `${label}`
                       }
                     >
@@ -2908,7 +3045,7 @@ export function SpeciesDetailModal({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
                 <Database className="h-4 w-4 text-[var(--accent-primary)]" />
-                即時公開生物多樣性資料庫（iNaturalist & GBIF 香港記錄）
+                即時公開生物多樣性資料庫（iNaturalist &amp; GBIF {regionMeta.zhName}記錄）
               </h3>
               {loadingLive && (
                 <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
@@ -2928,12 +3065,12 @@ export function SpeciesDetailModal({
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    iNaturalist 香港研究級觀察
+                    iNaturalist {regionMeta.zhName}研究級觀察
                   </span>
                   <a
                     href={
                       effectiveINatId
-                        ? `https://www.inaturalist.org/observations?place_id=7613&taxon_id=${effectiveINatId}&verifiable=any`
+                        ? `https://www.inaturalist.org/observations?place_id=${regionMeta.inatPlaceId ?? 7613}&taxon_id=${effectiveINatId}&verifiable=any`
                         : `https://www.inaturalist.org/search?q=${encodeURIComponent(scientificName)}`
                     }
                     target="_blank"
@@ -2951,7 +3088,7 @@ export function SpeciesDetailModal({
                       : '暫無記錄'}
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  place_id=7613
+                  place_id={regionMeta.inatPlaceId ?? 7613}
                   {effectiveINatId ? ` · taxon_id=${effectiveINatId}` : ''}
                 </p>
               </div>
@@ -2959,12 +3096,12 @@ export function SpeciesDetailModal({
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    GBIF 香港公開出現記錄 (country=HK)
+                    GBIF {regionMeta.zhName}公開出現記錄 (country={regionMeta.gbifCountryCode})
                   </span>
                   <a
                     href={
                       effectiveGbifKey
-                        ? `https://www.gbif.org/occurrence/search?taxon_key=${effectiveGbifKey}&country=HK`
+                        ? `https://www.gbif.org/occurrence/search?taxon_key=${effectiveGbifKey}&country=${regionMeta.gbifCountryCode}`
                         : `https://www.gbif.org/species/search?q=${encodeURIComponent(scientificName)}`
                     }
                     target="_blank"
@@ -3005,7 +3142,7 @@ export function SpeciesDetailModal({
             {recentObs.length > 0 && (
               <div className="mt-4">
                 <p className="mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-                  香港近期研究級實拍觀察（iNaturalist 即時載入）
+                  {regionMeta.zhName}近期研究級實拍觀察（iNaturalist 即時載入）
                 </p>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {recentObs.map((obs) => (

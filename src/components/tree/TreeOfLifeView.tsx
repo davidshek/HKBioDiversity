@@ -37,6 +37,8 @@ import {
   loadBiodiversityForRegion,
   loadDragonflyBooksIndex,
   loadEBirdHKBundle,
+  loadSpiderBooksIndex,
+  loadSpiderPlatesBundle,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import {
@@ -87,6 +89,8 @@ import type {
   OfficialChecklistSpecies,
   PersonalTaxonNotesMap,
   SpeciesMapFocusRequest,
+  SpiderBooksIndexBundle,
+  SpiderFamilyProfile,
   TaxonAuthoritativeSummary,
   TaxonHKGalleryResult,
   TaxonomyFilterJumpRequest,
@@ -250,6 +254,26 @@ export function TreeOfLifeView({
   const [zoomedAnatomyDiagram, setZoomedAnatomyDiagram] =
     useState<DragonflyAnatomyDiagram | null>(null);
 
+  // World Spider Families Study Reference (Jocqué & Dippenaar-Schoeman 2007, 107 families + 7 keys + 181 glossary)
+  const [spiderBooksIndex, setSpiderBooksIndex] =
+    useState<SpiderBooksIndexBundle | null>(null);
+  const [spiderPlatesBySlug, setSpiderPlatesBySlug] = useState<Record<
+    string,
+    string
+  > | null>(null);
+  const [loadingSpiderPlates, setLoadingSpiderPlates] = useState(false);
+  const [showSpiderFamilyPlate, setShowSpiderFamilyPlate] = useState(false);
+  const [showSpiderMorphologyDrawer, setShowSpiderMorphologyDrawer] =
+    useState(false);
+  const [showSpiderGlossaryDrawer, setShowSpiderGlossaryDrawer] =
+    useState(false);
+  const [spiderGlossaryQuery, setSpiderGlossaryQuery] = useState('');
+  const [zoomedSpiderImage, setZoomedSpiderImage] = useState<{
+    title: string;
+    subtitle?: string;
+    dataUri: string;
+  } | null>(null);
+
   // Visual HK Field-Guide (Order / Family / Genus via iNaturalist HK place_id=7613)
   const [taxonGallery, setTaxonGallery] = useState<TaxonHKGalleryResult | null>(
     null
@@ -312,9 +336,13 @@ export function TreeOfLifeView({
       activeRegion === 'HK'
         ? loadEBirdHKBundle().catch(() => null)
         : Promise.resolve(null),
+      activeRegion === 'HK'
+        ? loadSpiderBooksIndex().catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([all, ebirdBundle]) => {
+      .then(([all, ebirdBundle, spiderIdx]) => {
         if (cancelled) return;
+        setSpiderBooksIndex(spiderIdx);
         const ebirdOrderBySci: Record<string, number> = {};
         if (ebirdBundle?.bySci) {
           for (const [sci, meta] of Object.entries(ebirdBundle.bySci)) {
@@ -323,7 +351,10 @@ export function TreeOfLifeView({
             }
           }
         }
-        const built = buildTreeOfLife(all, { ebirdOrderBySci });
+        const built = buildTreeOfLife(all, {
+          ebirdOrderBySci,
+          extraSpiderFamilies: spiderIdx?.familiesList,
+        });
         setTreeIndex(built);
         setSelectedKey((prev) => {
           if (prev && built.byKey[prev]) return prev;
@@ -428,6 +459,57 @@ export function TreeOfLifeView({
     [breadcrumbNodes]
   );
 
+  const isInsideAraneae = useMemo(
+    () =>
+      breadcrumbNodes.some(
+        (n) => n.scientificName.toLowerCase() === 'araneae'
+      ),
+    [breadcrumbNodes]
+  );
+
+  const currentSpiderFamilyProfile = useMemo<SpiderFamilyProfile | null>(() => {
+    if (!selectedNode || selectedNode.rank !== 'family' || !spiderBooksIndex) {
+      return null;
+    }
+    return (
+      spiderBooksIndex.byFamily[selectedNode.scientificName.toLowerCase()] ??
+      null
+    );
+  }, [selectedNode, spiderBooksIndex]);
+
+  const filteredSpiderGlossary = useMemo(() => {
+    if (!spiderBooksIndex?.glossary) return [];
+    const q = spiderGlossaryQuery.trim().toLowerCase();
+    if (!q) return spiderBooksIndex.glossary.slice(0, 40);
+    return spiderBooksIndex.glossary.filter(
+      (g) =>
+        g.term.toLowerCase().includes(q) ||
+        g.definition.toLowerCase().includes(q)
+    );
+  }, [spiderBooksIndex, spiderGlossaryQuery]);
+
+  async function handleToggleSpiderFamilyPlate() {
+    if (showSpiderFamilyPlate) {
+      setShowSpiderFamilyPlate(false);
+      return;
+    }
+    setShowSpiderFamilyPlate(true);
+    if (spiderPlatesBySlug || loadingSpiderPlates) return;
+    setLoadingSpiderPlates(true);
+    try {
+      const bundle = await loadSpiderPlatesBundle();
+      const map: Record<string, string> = {};
+      for (const [k, v] of Object.entries(bundle.byFamily)) {
+        map[k.toLowerCase()] = v.dataUri;
+      }
+      setSpiderPlatesBySlug(map);
+    } catch {
+      // ignore; UI shows fallback message
+    } finally {
+      setLoadingSpiderPlates(false);
+    }
+  }
+
   // Lazy-load built-in Odonata Dichotomous Keys & Anatomy diagrams when browsing Odonata
   useEffect(() => {
     if (!isInsideOdonata || dfBooksIndex) return;
@@ -443,13 +525,22 @@ export function TreeOfLifeView({
   }, [isInsideOdonata, dfBooksIndex]);
 
   const builtinKeysForSelectedNode = useMemo<BuiltinDichotomousKey[]>(() => {
-    if (!selectedNode || !dfBooksIndex) return [];
+    if (!selectedNode) return [];
+    const out: BuiltinDichotomousKey[] = [];
     const baseKey = selectedNode.key.split('@@')[0].toLowerCase();
-    const direct = dfBooksIndex.keysByNodeKey[baseKey];
-    if (direct && direct.length > 0) return direct;
     const sciLookup = `${selectedNode.rank}:${selectedNode.scientificName.toLowerCase()}`;
-    return dfBooksIndex.keysByNodeKey[sciLookup] ?? [];
-  }, [selectedNode, dfBooksIndex]);
+    if (dfBooksIndex) {
+      const direct = dfBooksIndex.keysByNodeKey[baseKey];
+      if (direct && direct.length > 0) out.push(...direct);
+      else if (dfBooksIndex.keysByNodeKey[sciLookup]) {
+        out.push(...dfBooksIndex.keysByNodeKey[sciLookup]);
+      }
+    }
+    if (spiderBooksIndex && (baseKey === 'order:araneae' || sciLookup === 'order:araneae')) {
+      out.push(...spiderBooksIndex.keys);
+    }
+    return out;
+  }, [selectedNode, dfBooksIndex, spiderBooksIndex]);
 
   const activeBuiltinKey = useMemo<BuiltinDichotomousKey | null>(() => {
     if (builtinKeysForSelectedNode.length === 0) return null;
@@ -519,6 +610,7 @@ export function TreeOfLifeView({
   useEffect(() => {
     setIsEditingNote(false);
     setIsAddingKey(false);
+    setShowSpiderFamilyPlate(false);
     setTaxonGallery(null);
     setGalleryError(null);
 
@@ -597,7 +689,7 @@ export function TreeOfLifeView({
       radiusKm: galleryRadiusKm,
       placeLabel: activePlaceLabel,
       placeId: regionMeta.inatPlaceId,
-      perPage: 100,
+      perPage: selectedNode.rank === 'genus' ? 100 : 500,
     })
       .then((res) => {
         if (!cancelled) setTaxonGallery(res);
@@ -607,7 +699,7 @@ export function TreeOfLifeView({
           setGalleryError(
             err instanceof Error
               ? err.message
-              : 'iNaturalist 香港圖鑑暫未能連線，以下仍完整列出本地官方名錄物種。'
+              : `iNaturalist ${regionMeta.zhName}圖鑑暫未能連線，以下仍完整列出本地官方名錄物種。`
           );
         }
       })
@@ -1499,10 +1591,13 @@ export function TreeOfLifeView({
                         {TREE_RANK_META[selectedNode.rank].en}
                       </span>
                       <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] text-[var(--text-secondary)]">
-                        香港收錄 {selectedNode.speciesCount.toLocaleString()} 種
-                        {selectedNode.rank !== 'genus'
-                          ? ` · ${selectedNode.genusCount.toLocaleString()} 屬`
-                          : ''}
+                        {selectedNode.isStudyReferenceOnly
+                          ? '世界蜘蛛學習科（香港官方名錄暫無紀錄）'
+                          : `${regionMeta.zhName}收錄 ${selectedNode.speciesCount.toLocaleString()} 種${
+                              selectedNode.rank !== 'genus'
+                                ? ` · ${selectedNode.genusCount.toLocaleString()} 屬`
+                                : ''
+                            }`}
                       </span>
                     </div>
                     <h3 className="mt-1.5 break-words font-serif-editorial text-xl font-bold text-[var(--text-primary)]">
@@ -1531,7 +1626,8 @@ export function TreeOfLifeView({
                           </>
                         ) : (
                           <>
-                            <LayoutGrid className="h-3.5 w-3.5" /> 切換成香港圖鑑（圖示）
+                            <LayoutGrid className="h-3.5 w-3.5" /> 切換成
+                            {regionMeta.zhName}圖鑑（圖示）
                           </>
                         )}
                       </button>
@@ -1581,12 +1677,12 @@ export function TreeOfLifeView({
                         </a>
                       )}
                       <a
-                        href={`https://www.inaturalist.org/observations?place_id=7613&q=${encodeURIComponent(selectedNode.scientificName)}`}
+                        href={`https://www.inaturalist.org/observations?place_id=${regionMeta.inatPlaceId}&q=${encodeURIComponent(selectedNode.scientificName)}`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
                       >
-                        iNat 香港 <ExternalLink className="h-3 w-3" />
+                        iNat {regionMeta.zhName} <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>
                   </div>
@@ -1616,6 +1712,172 @@ export function TreeOfLifeView({
                     </p>
                   )}
                 </div>
+
+                {/* 1b. World Spider Families Authoritative Study Card (Jocqué & Dippenaar-Schoeman 2007) */}
+                {currentSpiderFamilyProfile && (
+                  <div
+                    aria-label="世界蜘蛛科權威學習檔案"
+                    className="min-w-0 rounded-lg border border-violet-500/30 bg-violet-500/5 p-3 text-xs space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-violet-600/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 dark:text-violet-300">
+                            《Spider Families of the World》(2007)
+                          </span>
+                          <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono-sci text-[10px] text-[var(--text-secondary)]">
+                            {currentSpiderFamilyProfile.clade}
+                          </span>
+                          <span className="font-mono-sci text-[10px] text-[var(--text-muted)]">
+                            p.{currentSpiderFamilyProfile.bookPage}
+                          </span>
+                        </div>
+                        <p className="mt-1 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                          {currentSpiderFamilyProfile.zhName}{' '}
+                          <span className="font-mono-sci text-xs font-normal text-[var(--text-secondary)]">
+                            {currentSpiderFamilyProfile.family}{' '}
+                            {currentSpiderFamilyProfile.authorYear}
+                          </span>
+                        </p>
+                        {(currentSpiderFamilyProfile.enName ||
+                          currentSpiderFamilyProfile.typeGenus) && (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            {currentSpiderFamilyProfile.enName
+                              ? `英文俗名：${currentSpiderFamilyProfile.enName}`
+                              : ''}
+                            {currentSpiderFamilyProfile.typeGenus
+                              ? `${currentSpiderFamilyProfile.enName ? ' · ' : ''}模式屬：${currentSpiderFamilyProfile.typeGenus}`
+                              : ''}
+                          </p>
+                        )}
+                      </div>
+                      {currentSpiderFamilyProfile.hasPlate && (
+                        <button
+                          type="button"
+                          onClick={handleToggleSpiderFamilyPlate}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/12 px-2.5 py-1 text-[11px] font-semibold text-violet-800 hover:bg-violet-500/20 dark:text-violet-200"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" />
+                          {showSpiderFamilyPlate
+                            ? '收合科學線描圖版'
+                            : `檢視科學線描圖版 (p.${currentSpiderFamilyProfile.bookPage + 1})`}
+                        </button>
+                      )}
+                    </div>
+
+                    {showSpiderFamilyPlate && (
+                      <div className="rounded-lg border border-violet-500/25 bg-[var(--bg-surface)] p-2">
+                        {loadingSpiderPlates ? (
+                          <p className="flex items-center gap-1.5 py-4 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            正在解密載入世界蜘蛛科科學線描圖版…
+                          </p>
+                        ) : spiderPlatesBySlug?.[
+                            currentSpiderFamilyProfile.family.toLowerCase()
+                          ] ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setZoomedSpiderImage({
+                                title: `${currentSpiderFamilyProfile.zhName} ${currentSpiderFamilyProfile.family} 科學線描圖版`,
+                                subtitle: `Jocqué & Dippenaar-Schoeman (2007), p.${currentSpiderFamilyProfile.bookPage + 1}`,
+                                dataUri:
+                                  spiderPlatesBySlug[
+                                    currentSpiderFamilyProfile.family.toLowerCase()
+                                  ],
+                              })
+                            }
+                            className="block w-full text-left"
+                          >
+                            <img
+                              src={
+                                spiderPlatesBySlug[
+                                  currentSpiderFamilyProfile.family.toLowerCase()
+                                ]
+                              }
+                              alt={`${currentSpiderFamilyProfile.family} scientific plate`}
+                              loading="lazy"
+                              className="mx-auto max-h-72 rounded bg-white object-contain"
+                            />
+                            <p className="mt-1 text-center text-[10px] text-violet-700 dark:text-violet-300">
+                              點擊放大檢視完整科學線描圖版（Jocqué &amp; Dippenaar-Schoeman 2007）
+                            </p>
+                          </button>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            暫未載入此科圖版。
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {currentSpiderFamilyProfile.diagnosticCharacters && (
+                      <div className="rounded-md bg-[var(--bg-surface)] p-2.5">
+                        <p className="text-[10px] font-bold uppercase tracking-wide text-violet-700 dark:text-violet-300">
+                          鑑別特徵（Diagnostic characters）
+                        </p>
+                        <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                          {currentSpiderFamilyProfile.diagnosticCharacters}
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {currentSpiderFamilyProfile.distribution && (
+                        <div className="rounded-md bg-[var(--bg-surface)] p-2">
+                          <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                            全球分佈（Distribution）
+                          </p>
+                          <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                            {currentSpiderFamilyProfile.distribution}
+                          </p>
+                        </div>
+                      )}
+                      {currentSpiderFamilyProfile.lifestyle && (
+                        <div className="rounded-md bg-[var(--bg-surface)] p-2">
+                          <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                            生態習性與結網（Lifestyle）
+                          </p>
+                          <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                            {currentSpiderFamilyProfile.lifestyle}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {currentSpiderFamilyProfile.descriptiveSections.length >
+                      0 && (
+                      <details className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <summary className="cursor-pointer font-semibold text-violet-800 dark:text-violet-300">
+                          完整形態描述（Body size / Eyes / Legs / Genitalia 等{' '}
+                          {
+                            currentSpiderFamilyProfile.descriptiveSections
+                              .length
+                          }{' '}
+                          項）
+                        </summary>
+                        <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                          {currentSpiderFamilyProfile.descriptiveSections.map(
+                            (sec, idx) => (
+                              <li key={idx}>
+                                <strong className="text-[var(--text-primary)]">
+                                  {sec.part}：
+                                </strong>
+                                {sec.detail}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      </details>
+                    )}
+
+                    <p className="text-[10px] text-[var(--text-muted)]">
+                      出處：R. Jocqué &amp; A.S. Dippenaar-Schoeman (2007),{' '}
+                      <em>Spider Families of the World</em>, Royal Museum for
+                      Central Africa, p.{currentSpiderFamilyProfile.bookPage}。
+                    </p>
+                  </div>
+                )}
 
                 {/* 2. Personal Taxon Notes Viewer / Editor */}
                 {(currentPersonalNote || isEditingNote) && (
@@ -1771,6 +2033,38 @@ export function TreeOfLifeView({
                                 : `解剖／翅脈圖解 (${dfBooksIndex.anatomyDiagrams.length})`}
                             </button>
                           )}
+                        {isInsideAraneae &&
+                          spiderBooksIndex &&
+                          spiderBooksIndex.morphologyDiagrams.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowSpiderMorphologyDrawer((v) => !v)
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-800 hover:bg-violet-500/20 dark:text-violet-300"
+                            >
+                              <ImageIcon className="h-3 w-3" />
+                              {showSpiderMorphologyDrawer
+                                ? '收合形態圖解'
+                                : `蜘蛛形態圖解 (${spiderBooksIndex.morphologyDiagrams.length})`}
+                            </button>
+                          )}
+                        {isInsideAraneae &&
+                          spiderBooksIndex &&
+                          spiderBooksIndex.glossary.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowSpiderGlossaryDrawer((v) => !v)
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-teal-500/40 bg-teal-500/10 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-500/20 dark:text-teal-300"
+                            >
+                              <BookOpen className="h-3 w-3" />
+                              {showSpiderGlossaryDrawer
+                                ? '收合術語表'
+                                : `術語速查 (${spiderBooksIndex.glossary.length})`}
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => setIsAddingKey((v) => !v)}
@@ -1812,7 +2106,89 @@ export function TreeOfLifeView({
                         </div>
                       )}
 
-                    {/* Builtin Monograph Interactive Dichotomous Keys (AFCD 2004 / Wilson 1995) */}
+                    {/* Spider Morphology Reference Strip (Jocqué & Dippenaar-Schoeman 2007, p.14-19) */}
+                    {isInsideAraneae &&
+                      showSpiderMorphologyDrawer &&
+                      spiderBooksIndex &&
+                      spiderBooksIndex.morphologyDiagrams.length > 0 && (
+                        <div className="rounded-lg border border-violet-500/35 bg-[var(--bg-surface)] p-2.5 space-y-2">
+                          <p className="text-[11px] font-semibold text-violet-800 dark:text-violet-300">
+                            《Spider Families of the World》2007 蜘蛛形態解剖圖解（p.14–19，點擊放大）
+                          </p>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            {spiderBooksIndex.morphologyDiagrams.map((diag) => (
+                              <button
+                                key={diag.id}
+                                type="button"
+                                onClick={() =>
+                                  setZoomedSpiderImage({
+                                    title: diag.titleZh,
+                                    subtitle: `${diag.titleEn} · p.${diag.page}`,
+                                    dataUri: diag.dataUri,
+                                  })
+                                }
+                                className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 text-left transition-colors hover:border-violet-500"
+                              >
+                                <img
+                                  src={diag.dataUri}
+                                  alt={diag.titleZh}
+                                  loading="lazy"
+                                  className="h-24 w-full rounded bg-white object-contain"
+                                />
+                                <p className="mt-1 line-clamp-2 text-[10px] font-semibold text-[var(--text-primary)]">
+                                  {diag.titleZh}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Searchable Spider Morphology Glossary (181 terms) */}
+                    {isInsideAraneae &&
+                      showSpiderGlossaryDrawer &&
+                      spiderBooksIndex && (
+                        <div className="rounded-lg border border-teal-500/35 bg-[var(--bg-surface)] p-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] font-semibold text-teal-800 dark:text-teal-300">
+                              蜘蛛形態術語速查 Glossary（共{' '}
+                              {spiderBooksIndex.glossary.length} 條）
+                            </p>
+                            <input
+                              type="search"
+                              aria-label="搜尋蜘蛛術語"
+                              value={spiderGlossaryQuery}
+                              onChange={(e) =>
+                                setSpiderGlossaryQuery(e.target.value)
+                              }
+                              placeholder="例：cribellum / epigyne / calamistrum…"
+                              className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] sm:w-64"
+                            />
+                          </div>
+                          <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-[11px]">
+                            {filteredSpiderGlossary.map((g, idx) => (
+                              <div
+                                key={`${g.term}-${idx}`}
+                                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5"
+                              >
+                                <span className="font-mono-sci font-bold text-teal-800 dark:text-teal-300">
+                                  {g.term}
+                                </span>
+                                <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                                  {g.definition}
+                                </p>
+                              </div>
+                            ))}
+                            {filteredSpiderGlossary.length === 0 && (
+                              <p className="py-3 text-center text-[var(--text-muted)]">
+                                未見符合「{spiderGlossaryQuery}」嘅術語。
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Builtin Monograph Interactive Dichotomous Keys (AFCD 2004 / Wilson 1995 / Spiders 2007) */}
                     {builtinKeysForSelectedNode.length > 0 &&
                       activeBuiltinKey && (
                         <div
@@ -1822,7 +2198,9 @@ export function TreeOfLifeView({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="min-w-0">
                               <span className="inline-block rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                                專著內建檢索表（AFCD 2004 / Wilson 1995）
+                                {activeBuiltinKey.bookId === 'spiders-2007'
+                                  ? '世界蜘蛛科專著內建檢索表（Jocqué & Dippenaar-Schoeman 2007）'
+                                  : '專著內建檢索表（AFCD 2004 / Wilson 1995）'}
                               </span>
                               <p className="mt-1 break-words font-bold text-[var(--text-primary)]">
                                 {activeBuiltinKey.title}
@@ -2227,10 +2605,10 @@ export function TreeOfLifeView({
               </section>
             )}
 
-            {/* ==================== VISUAL HK FIELD-GUIDE (Genus default OR Order/Family toggled) ==================== */}
+            {/* ==================== VISUAL REGION FIELD-GUIDE (Genus default OR Order/Family toggled) ==================== */}
             {selectedNode && isVisualGalleryActive ? (
               <section
-                aria-label={`${selectedNode.scientificName} 香港實拍圖鑑`}
+                aria-label={`${selectedNode.scientificName} ${regionMeta.zhName}實拍圖鑑`}
                 className="min-w-0 max-w-full space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs sm:p-4"
               >
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -2242,13 +2620,15 @@ export function TreeOfLifeView({
                         <span className="font-mono-sci italic">
                           {selectedNode.scientificName}
                         </span>{' '}
-                        香港物種圖鑑
+                        {regionMeta.zhName}物種圖鑑
                       </span>
                     </h3>
                     <p className="mt-0.5 break-words text-[11px] leading-relaxed text-[var(--text-muted)]">
-                      預設依生命樹親緣關係排列全數 {galleryStats.official.toLocaleString()} 種香港官方名錄（含無圖物種），由 iNaturalist 香港補償實拍圖與觀察次數
+                      預設依生命樹親緣關係排列全數 {galleryStats.official.toLocaleString()} 種
+                      {regionMeta.zhName}官方名錄（含無圖物種），由 iNaturalist{' '}
+                      {regionMeta.zhName}補償實拍圖與觀察次數
                       {galleryStats.inatAux > 0
-                        ? `；並按同屬親緣併入 ${galleryStats.inatAux} 種標記「iNat」之香港補充紀錄（點擊皆可開物種詳細頁）`
+                        ? `；並按同屬親緣併入 ${galleryStats.inatAux} 種標記「iNat」之${regionMeta.zhName}補充紀錄（點擊皆可開物種詳細頁）`
                         : ''}
                     </p>
                   </div>
@@ -2257,7 +2637,7 @@ export function TreeOfLifeView({
                     {loadingGallery && (
                       <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent-primary)]" />
-                        載入 iNat 香港圖片…
+                        載入 iNat {regionMeta.zhName}圖片…
                       </span>
                     )}
                     {taxonGallery && (
@@ -2267,21 +2647,23 @@ export function TreeOfLifeView({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)]"
                       >
-                        iNaturalist 香港原頁 <ExternalLink className="h-3 w-3" />
+                        iNaturalist {regionMeta.zhName}原頁{' '}
+                        <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
                   </div>
                 </div>
 
-                {/* Month (1-12) + Location (14 HK Spots + Custom Spots + GPS 1-10km) Spatio-Temporal Filter Bar */}
+                {/* Month (1-12) + Location (HK Spots + Custom Spots + GPS 1-10km) Spatio-Temporal Filter Bar */}
                 <div
-                  aria-label="出現月份與香港地點篩選"
+                  aria-label={`出現月份與${regionMeta.zhName}地點篩選`}
                   className="min-w-0 space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--text-primary)]">
                       <Calendar className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                      按出現月份與香港地點即時篩選（iNaturalist HK）
+                      按出現月份與{regionMeta.zhName}地點即時篩選（iNaturalist{' '}
+                      {regionMeta.code}）
                     </span>
                     {hasSpatioTemporalFilter && (
                       <button
@@ -2341,20 +2723,24 @@ export function TreeOfLifeView({
                     {/* Place / Spot / GPS Select + Radius */}
                     <div className="flex min-w-0 items-center gap-1.5 sm:col-span-7">
                       <select
-                        aria-label="按香港地點篩選"
+                        aria-label={`按${regionMeta.zhName}地點篩選`}
                         value={galleryPlaceId}
                         onChange={(e) => handleSelectPlaceFilter(e.target.value)}
                         className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
                       >
-                        <option value="all">全香港 (place_id=7613)</option>
+                        <option value="all">
+                          全{regionMeta.zhName} (place_id={regionMeta.inatPlaceId})
+                        </option>
                         <option value="gps">
                           {locatingGps ? '正在取得 GPS 定位…' : '📍 我的 GPS 附近'}
                         </option>
-                        {spots.map((sp) => (
-                          <option key={sp.id} value={sp.id}>
-                            {sp.isCustom ? `★ ${sp.zhName}` : sp.zhName} ({sp.districtZh})
-                          </option>
-                        ))}
+                        {activeRegion === 'HK' &&
+                          spots.map((sp) => (
+                            <option key={sp.id} value={sp.id}>
+                              {sp.isCustom ? `★ ${sp.zhName}` : sp.zhName} (
+                              {sp.districtZh})
+                            </option>
+                          ))}
                       </select>
 
                       {activeGeoCoords && (
@@ -2419,7 +2805,7 @@ export function TreeOfLifeView({
                         },
                         {
                           id: 'official',
-                          label: `香港官方名錄 (${galleryStats.official})`,
+                          label: `${regionMeta.zhName}官方名錄 (${galleryStats.official})`,
                         },
                         ...(galleryStats.inatAux > 0
                           ? [
@@ -2467,7 +2853,9 @@ export function TreeOfLifeView({
                   >
                     <option value="phylo">排序：親緣系統序</option>
                     <option value="photo_first">排序：有圖優先</option>
-                    <option value="obs_desc">排序：香港觀察次數多至少</option>
+                    <option value="obs_desc">
+                      排序：{regionMeta.zhName}觀察次數多至少
+                    </option>
                     <option value="alpha">排序：學名 A–Z</option>
                   </select>
                 </div>
@@ -2497,7 +2885,7 @@ export function TreeOfLifeView({
 
                           {card.hkObsCount > 0 && (
                             <span className="absolute right-1.5 top-1.5 rounded-full bg-black/65 px-1.5 py-0.5 font-mono-sci text-[9px] font-semibold text-white sm:px-2 sm:text-[10px]">
-                              香港 {card.hkObsCount.toLocaleString()} 筆
+                              {regionMeta.zhName} {card.hkObsCount.toLocaleString()} 筆
                             </span>
                           )}
                           {card.isInatOnly && (
@@ -2578,7 +2966,9 @@ export function TreeOfLifeView({
                                 ? 'HKBIH'
                                 : card.official.sourceKind === 'ebird'
                                   ? 'eBird HK'
-                                  : 'AFCD 名錄'
+                                  : activeRegion === 'HK'
+                                    ? 'AFCD 名錄'
+                                    : `${regionMeta.zhName}名錄`
                               : 'iNat'}
                           </span>
                           {onShowSpeciesOnMap && (
@@ -2683,7 +3073,13 @@ export function TreeOfLifeView({
                             </span>
                             {isGenus && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/12 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                <Sparkles className="h-2.5 w-2.5" /> 點開香港圖鑑
+                                <Sparkles className="h-2.5 w-2.5" /> 點開
+                                {regionMeta.zhName}圖鑑
+                              </span>
+                            )}
+                            {child.isStudyReferenceOnly && (
+                              <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-violet-700 dark:text-violet-300">
+                                世界蜘蛛科
                               </span>
                             )}
                             {(child.subcladeZh || child.subcladeName) && (
@@ -2718,13 +3114,26 @@ export function TreeOfLifeView({
                         </div>
 
                         <div className="shrink-0 text-right">
-                          <span className="inline-block rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-mono-sci text-[11px] font-bold text-[var(--text-primary)]">
-                            {child.speciesCount.toLocaleString()} 種
-                          </span>
-                          {!isGenus && (
-                            <p className="mt-1 font-mono-sci text-[10px] text-[var(--text-muted)]">
-                              {child.childrenKeys.length} 子類群
-                            </p>
+                          {child.isStudyReferenceOnly ? (
+                            <>
+                              <span className="inline-block rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-800 dark:text-violet-300">
+                                學習專著
+                              </span>
+                              <p className="mt-1 text-[10px] text-[var(--text-muted)]">
+                                點開查特徵
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <span className="inline-block rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-mono-sci text-[11px] font-bold text-[var(--text-primary)]">
+                                {child.speciesCount.toLocaleString()} 種
+                              </span>
+                              {!isGenus && (
+                                <p className="mt-1 font-mono-sci text-[10px] text-[var(--text-muted)]">
+                                  {child.childrenKeys.length} 子類群
+                                </p>
+                              )}
+                            </>
                           )}
                         </div>
                       </button>
@@ -2780,6 +3189,49 @@ export function TreeOfLifeView({
               <img
                 src={zoomedAnatomyDiagram.dataUri}
                 alt={zoomedAnatomyDiagram.titleZh}
+                className="mx-auto max-h-[78dvh] w-auto object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Zoomed Spider Plate / Morphology Diagram Lightbox */}
+      {zoomedSpiderImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedSpiderImage.title}
+          onClick={() => setZoomedSpiderImage(null)}
+          className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/80 p-3 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[var(--text-primary)]">
+                  {zoomedSpiderImage.title}
+                </p>
+                {zoomedSpiderImage.subtitle && (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {zoomedSpiderImage.subtitle}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedSpiderImage(null)}
+                aria-label="關閉蜘蛛圖版預覽"
+                className="shrink-0 rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto rounded-lg bg-white p-2">
+              <img
+                src={zoomedSpiderImage.dataUri}
+                alt={zoomedSpiderImage.title}
                 className="mx-auto max-h-[78dvh] w-auto object-contain"
               />
             </div>

@@ -1022,10 +1022,14 @@ export function SpeciesGuideView({
           <div className="min-w-0">
             <h2 className="flex items-center gap-1.5 font-serif-editorial text-base font-bold text-[var(--text-primary)] sm:text-lg">
               <Layers className="h-4 w-4 shrink-0 text-[var(--accent-primary)] sm:h-5 sm:w-5" />
-              香港官方物種名錄與圖鑑
+              {activeRegion === 'HK'
+                ? '香港官方物種名錄與圖鑑'
+                : `${regionMeta.flag} ${regionMeta.zhName}物種名錄與圖鑑`}
             </h2>
             <p className="mt-0.5 hidden text-xs text-[var(--text-muted)] sm:block">
-              整合漁護署官方名錄、《香港昆蟲名錄 第二版》、HKBIH 全 15 大多界物種資料庫及 eBird 香港鳥類資料
+              {activeRegion === 'HK'
+                ? '整合漁護署官方名錄、《香港昆蟲名錄 第二版》、HKBIH 全 15 大多界物種資料庫及 eBird 香港鳥類資料'
+                : `目前顯示 ${regionMeta.zhName}（${regionMeta.code}）收錄名錄，並即時接駁 iNaturalist（place_id=${regionMeta.inatPlaceId ?? '全球'}）與 GBIF（country=${regionMeta.gbifCountryCode}）`}
             </p>
           </div>
 

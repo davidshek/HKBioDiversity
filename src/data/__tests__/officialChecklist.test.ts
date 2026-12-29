@@ -4,13 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   findDragonflyBookAccount,
+  findReelsAssessmentForSpecies,
   matchCuratedSpeciesId,
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
 } from '../../services/officialChecklist';
+import { buildTreeOfLife } from '../../services/treeOfLifeBuilder';
 import type {
   DragonflyBooksIndexBundle,
   HostRelationRecord,
+  JidfDragonflyIndexBundle,
   OfficialChecklistSpecies,
 } from '../../types/biodiversity';
 
@@ -192,16 +195,21 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
 
-    // Verify all 18 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    // Verify all 23 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
     const encFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'data'))
       .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
-    expect(encFiles.length).toBe(18);
+    expect(encFiles.length).toBe(23);
     expect(encFiles).toContain('vault-vn-odonata.enc.json');
     expect(encFiles).toContain('vault-sssi.enc.json');
     expect(encFiles).toContain('vault-sssi-maps.enc.json');
     expect(encFiles).toContain('vault-dragonfly-books-index.enc.json');
     expect(encFiles).toContain('vault-dragonfly-books-full.enc.json');
+    expect(encFiles).toContain('vault-jidf-index.enc.json');
+    expect(encFiles).toContain('vault-jidf-full.enc.json');
+    expect(encFiles).toContain('vault-jidf-tables.enc.json');
+    expect(encFiles).toContain('vault-spiders-index.enc.json');
+    expect(encFiles).toContain('vault-spiders-plates.enc.json');
     const salts = new Set(
       encFiles.map((f) => {
         const parsed = JSON.parse(
@@ -254,5 +262,63 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
         '舊學名（香港蜻蜓書 AFCD 2011）：Rhinocypha perforata perforata',
       ])?.canonicalSciName
     ).toBe('Heliocypha perforata');
+  });
+
+  it('resolves Reels (2019/2020) IDF dragonfly assessments and injects World Spider Families into Tree of Life', () => {
+    const mockJidf: JidfDragonflyIndexBundle = {
+      generatedAt: '2026-12-29T04:00:00Z',
+      sourceTitle: 'IDF Report 30 & 31',
+      authors: 'Graham T. Reels',
+      totalSites: 0,
+      compositeRankings: [],
+      sites: [],
+      matchedSpeciesCount: 1,
+      bySci: {
+        'macromia berube': {
+          canonicalSciName: 'Macromia berube',
+          bookSciName: 'Macromia berube',
+          zhName: '伯魯貝大蜻',
+          redList: 'LC',
+          conservationStatus: 'Locally threatened',
+          notesEn: 'Recorded only at Tai Po Kau and Wu Kau Tang.',
+          recordedSiteNumbers: [24, 29],
+          table2Page: 37,
+        },
+      },
+      aliasToCanonical: {
+        'macromia urania': 'macromia berube',
+      },
+    };
+
+    expect(
+      findReelsAssessmentForSpecies(mockJidf, 'Macromia berube')?.table2Page
+    ).toBe(37);
+    expect(
+      findReelsAssessmentForSpecies(mockJidf, 'Macromia urania')
+        ?.canonicalSciName
+    ).toBe('Macromia berube');
+
+    const extraSpiders = [
+      {
+        family: 'Liphistiidae',
+        zhName: '節板蛛科',
+        enName: 'Segmented trapdoor spiders',
+        clade: 'Mesothelae（中紡亞目）',
+      },
+      {
+        family: 'Araneidae',
+        zhName: '園蛛科',
+        enName: 'Orb-web spiders',
+        clade: 'Araneomorphae（新蛛亞目）',
+      },
+    ];
+
+    const tree = buildTreeOfLife([], { extraSpiderFamilies: extraSpiders });
+    const araneae = tree.byKey['order:Araneae'];
+    expect(araneae).toBeDefined();
+    expect(araneae.childrenKeys).toContain('family:Liphistiidae');
+    expect(araneae.childrenKeys).toContain('family:Araneidae');
+    expect(tree.byKey['family:Liphistiidae'].isStudyReferenceOnly).toBe(true);
+    expect(tree.byKey['family:Liphistiidae'].zhName).toBe('節板蛛科');
   });
 });

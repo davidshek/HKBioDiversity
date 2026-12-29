@@ -23,6 +23,8 @@ export interface TreeTaxonNode {
   /** Optional phylogenetic subclade label (e.g. Subfamily under Family, Suborder/Superfamily under Order) */
   subcladeName?: string;
   subcladeZh?: string;
+  /** True for reference study families added from authoritative monographs (e.g. world spider families not yet in HKBIH) */
+  isStudyReferenceOnly?: boolean;
   /** Populated only for rank === 'genus' */
   species: OfficialChecklistSpecies[];
 }
@@ -38,6 +40,12 @@ export interface TreeOfLifeIndex {
 export interface BuildTreeOfLifeOptions {
   /** Optional map of normalized scientific name (lowercase exact or binomial) -> Clements/eBird taxonOrder */
   ebirdOrderBySci?: Record<string, number>;
+  /** Optional world spider families (Jocqué & Dippenaar-Schoeman 2007) injected under Arachnida -> Araneae for learning */
+  extraSpiderFamilies?: Array<{
+    family: string;
+    zhName: string;
+    clade: string;
+  }>;
 }
 
 export type TreeChildSortMode = 'phylo' | 'alpha' | 'count';
@@ -469,6 +477,87 @@ export function buildTreeOfLife(
     }
 
     gNode.species.push(sp);
+  }
+
+  // Inject authoritative world spider families (Jocqué & Dippenaar-Schoeman 2007) under Animalia -> Arthropoda -> Arachnida -> Araneae
+  const extraSpiders = options?.extraSpiderFamilies;
+  if (extraSpiders && extraSpiders.length > 0) {
+    const kKey = 'kingdom:Animalia';
+    const kNode = ensureNode({
+      key: kKey,
+      rank: 'kingdom',
+      scientificName: 'Animalia',
+      zhName: '動物界',
+      kingdom: 'Animalia',
+      parentKey: null,
+      ancestorKeys: [],
+    });
+    const pKey = resolveScopedNodeKey('phylum', 'Arthropoda', 'Animalia', kKey);
+    ensureNode({
+      key: pKey,
+      rank: 'phylum',
+      scientificName: 'Arthropoda',
+      zhName: '節肢動物門',
+      kingdom: 'Animalia',
+      parentKey: kKey,
+      ancestorKeys: [kKey],
+    });
+    const cKey = resolveScopedNodeKey('class', 'Arachnida', 'Animalia', pKey);
+    ensureNode({
+      key: cKey,
+      rank: 'class',
+      scientificName: 'Arachnida',
+      zhName: '蛛形綱',
+      kingdom: 'Animalia',
+      parentKey: pKey,
+      ancestorKeys: [kKey, pKey],
+    });
+    const oKey = resolveScopedNodeKey('order', 'Araneae', 'Animalia', cKey);
+    ensureNode({
+      key: oKey,
+      rank: 'order',
+      scientificName: 'Araneae',
+      zhName: '蜘蛛目',
+      kingdom: 'Animalia',
+      parentKey: cKey,
+      ancestorKeys: [kKey, pKey, cKey],
+    });
+    void kNode;
+
+    const cladeRank = (clade: string): number => {
+      if (clade.startsWith('Mesothelae')) return 1;
+      if (clade.startsWith('Mygalomorphae')) return 2;
+      return 3;
+    };
+
+    extraSpiders.forEach((sf, sIdx) => {
+      const fKey = resolveScopedNodeKey('family', sf.family, 'Animalia', oKey);
+      const existed = Boolean(byKey[fKey]);
+      const cladeShort = sf.clade.split('（')[0].trim();
+      const fNode = ensureNode({
+        key: fKey,
+        rank: 'family',
+        scientificName: sf.family,
+        zhName: sf.zhName,
+        kingdom: 'Animalia',
+        parentKey: oKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey],
+        subcladeName: cladeShort,
+        subcladeZh: sf.clade,
+      });
+      if (!existed) {
+        fNode.isStudyReferenceOnly = true;
+      }
+      // Give Mesothelae -> Mygalomorphae -> Araneomorphae clean basal-to-derived ordering
+      const seq = 800_000_000 + cladeRank(sf.clade) * 10_000 + sIdx;
+      if (!minSpeciesSeqByNode.has(fKey)) {
+        minSpeciesSeqByNode.set(fKey, seq);
+      }
+      const scKey = `${oKey}::${cladeShort.toLowerCase()}`;
+      if (!minSubcladeSeq.has(scKey)) {
+        minSubcladeSeq.set(scKey, cladeRank(sf.clade) * 100);
+      }
+    });
   }
 
   // Assign authoritative phylogenetic rank order to every node

@@ -120,6 +120,7 @@ export function MapExplorerView({
 }: MapExplorerViewProps) {
   const [regionFilter, setRegionFilter] = useState<HKRegion | 'all'>('all');
   const [habitatFilter, setHabitatFilter] = useState<HabitatType | 'all'>('all');
+  const [onlyReelsSpots, setOnlyReelsSpots] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [layerId, setLayerId] = useState<MapLayerId>('topo');
   const [isListOpen, setIsListOpen] = useState(false);
@@ -240,8 +241,17 @@ export function MapExplorerView({
     [speciesList]
   );
 
+  const reelsSpotsCount = useMemo(
+    () => spots.filter((s) => Boolean(s.reelsSurvey)).length,
+    [spots]
+  );
+
   const filteredSpots = useMemo(() => {
-    const base = filterEcoSpots(spots, {
+    const preFiltered =
+      isUnlocked && onlyReelsSpots
+        ? spots.filter((s) => Boolean(s.reelsSurvey))
+        : spots;
+    const base = filterEcoSpots(preFiltered, {
       query: searchQuery,
       region: regionFilter,
       habitat: habitatFilter,
@@ -252,7 +262,15 @@ export function MapExplorerView({
         haversineDistanceKm(userCoords, a.coordinates) -
         haversineDistanceKm(userCoords, b.coordinates)
     );
-  }, [spots, searchQuery, regionFilter, habitatFilter, userCoords]);
+  }, [
+    spots,
+    isUnlocked,
+    onlyReelsSpots,
+    searchQuery,
+    regionFilter,
+    habitatFilter,
+    userCoords,
+  ]);
 
   const selectedSpot = useMemo(
     () => spots.find((s) => s.id === selectedSpotId) ?? null,
@@ -317,6 +335,7 @@ export function MapExplorerView({
       if (showLiveOverlay) setShowLiveOverlay(false);
       if (showEBirdHotspots) setShowEBirdHotspots(false);
       if (showSssiLayer) setShowSssiLayer(false);
+      if (onlyReelsSpots) setOnlyReelsSpots(false);
       setDrawerTab('eco');
       setEBirdSearchQuery('');
       setEBirdBundle(null);
@@ -2553,6 +2572,20 @@ export function MapExplorerView({
                       {r === 'all' ? '全港區域' : REGION_META[r].zh}
                     </button>
                   ))}
+                  {isUnlocked && reelsSpotsCount > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={onlyReelsSpots}
+                      onClick={() => setOnlyReelsSpots((v) => !v)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        onlyReelsSpots
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300'
+                      }`}
+                    >
+                      Reels 2020 蜻蜓調查點 ({reelsSpotsCount})
+                    </button>
+                  )}
                 </div>
 
                 <select
@@ -2790,6 +2823,67 @@ export function MapExplorerView({
                   .join('、')}
               </p>
             </div>
+
+            {/* Reels (2020) IDF No. 31 Dragonfly Survey Site Profile (Unlocked Mode only) */}
+            {isUnlocked && selectedSpot.reelsSurvey && (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/8 p-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1 font-bold text-emerald-900 dark:text-emerald-200">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Reels (2020) 蜻蜓重點調查點 #{selectedSpot.reelsSurvey.siteNumber}（
+                    {selectedSpot.reelsSurvey.siteCode}）
+                  </span>
+                  {selectedSpot.reelsSurvey.conservationRank != null && (
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 font-mono-sci text-[10px] font-bold text-white">
+                      保育排名 #{selectedSpot.reelsSurvey.conservationRank} ·{' '}
+                      {selectedSpot.reelsSurvey.conservationScore} 分
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2 font-mono-sci text-[10px] text-[var(--text-muted)]">
+                  {selectedSpot.reelsSurvey.elevationM != null && (
+                    <span>海拔：{selectedSpot.reelsSurvey.elevationM} m</span>
+                  )}
+                  <span>GPS：{selectedSpot.reelsSurvey.gpsRaw}</span>
+                  {selectedSpot.reelsSurvey.surveyDates.length > 0 && (
+                    <span>
+                      調查日期：{selectedSpot.reelsSurvey.surveyDates.join(', ')}
+                    </span>
+                  )}
+                </div>
+
+                <p className="leading-relaxed text-[11px] text-[var(--text-secondary)]">
+                  {selectedSpot.reelsSurvey.summaryEn}
+                </p>
+
+                {selectedSpot.reelsSurvey.recordedSpecies.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10px] font-semibold text-[var(--text-muted)]">
+                      Reels (2020) 報告重點記錄蜻蜓（
+                      {selectedSpot.reelsSurvey.recordedSpecies.length} 種，點擊查看檔案）：
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedSpot.reelsSurvey.recordedSpecies.map((m) => (
+                        <button
+                          key={m.k}
+                          type="button"
+                          onClick={() => handleOpenSssiMentionedSpecies(m.s)}
+                          className="rounded-md border border-emerald-500/35 bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-emerald-900 hover:bg-emerald-500/15 dark:text-emerald-200"
+                        >
+                          <span className="font-semibold">{m.z || m.s}</span>
+                          {m.z && (
+                            <span className="ml-1 font-mono-sci text-[10px] italic opacity-75">
+                              {m.s}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {isUnlocked && selectedSpot.featuredSpeciesIds.length > 0 && (
               <div>

@@ -485,7 +485,7 @@ export async function fetchTaxonHKSpeciesGallery(params: {
     taxonName: cleanName,
     rank: params.rank,
     inatTaxonId: matchedTaxonId,
-    inatUrl: `https://www.inaturalist.org/observations?place_id=${INAT_HONG_KONG_PLACE_ID}&taxon_id=${matchedTaxonId}${webMonth}${webGeo}&view=species`,
+    inatUrl: `https://www.inaturalist.org/observations?place_id=${targetPlaceId}&taxon_id=${matchedTaxonId}${webMonth}${webGeo}&view=species`,
     hkTotalSpeciesCount: countsData.total_results ?? species.length,
     species,
     month: monthVal,

@@ -44,6 +44,11 @@ const VAULT_FILES = [
   { src: 'sssi-maps.json', out: 'vault-sssi-maps.enc.json' },
   { src: 'dragonfly-books-index.json', out: 'vault-dragonfly-books-index.enc.json' },
   { src: 'dragonfly-books-full.json', out: 'vault-dragonfly-books-full.enc.json' },
+  { src: 'jidf-index.json', out: 'vault-jidf-index.enc.json' },
+  { src: 'jidf-full.json', out: 'vault-jidf-full.enc.json' },
+  { src: 'jidf-tables.json', out: 'vault-jidf-tables.enc.json' },
+  { src: 'spiders-index.json', out: 'vault-spiders-index.enc.json' },
+  { src: 'spiders-plates.json', out: 'vault-spiders-plates.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [
