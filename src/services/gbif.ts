@@ -43,12 +43,16 @@ async function resolveDatasetTitle(datasetKey: string): Promise<string> {
   }
 }
 
-export async function fetchGbifHKStats(taxonKey: number): Promise<GbifHKStats> {
-  const cacheKey = `gbif:hk-stats:${taxonKey}`;
+export async function fetchGbifHKStats(
+  taxonKey: number,
+  countryCode = 'HK'
+): Promise<GbifHKStats> {
+  const cc = String(countryCode || 'HK').trim().toUpperCase();
+  const cacheKey = `gbif:country-stats:${cc}:${taxonKey}`;
   const cached = getCached<GbifHKStats>(cacheKey);
   if (cached) return cached;
 
-  const url = `${GBIF_BASE_URL}/occurrence/search?taxonKey=${taxonKey}&country=HK&limit=0&facet=datasetKey&facetLimit=5`;
+  const url = `${GBIF_BASE_URL}/occurrence/search?taxonKey=${taxonKey}&country=${encodeURIComponent(cc)}&limit=0&facet=datasetKey&facetLimit=5`;
   const data = await fetchGbifJson<RawGbifSearchResponse>(url);
 
   const facetCounts =
@@ -70,7 +74,7 @@ export async function fetchGbifHKStats(taxonKey: number): Promise<GbifHKStats> {
     taxonKey,
     datasets,
     gbifSpeciesUrl: `https://www.gbif.org/species/${taxonKey}`,
-    gbifHkSearchUrl: `https://www.gbif.org/occurrence/search?taxon_key=${taxonKey}&country=HK`,
+    gbifHkSearchUrl: `https://www.gbif.org/occurrence/search?taxon_key=${taxonKey}&country=${encodeURIComponent(cc)}`,
   };
 
   setCached(cacheKey, stats);

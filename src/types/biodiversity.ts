@@ -274,13 +274,39 @@ export interface OfficialChecklistSpecies {
   checklistZh?: string;
   pdfPage?: number;
   synonyms?: string[];
-  sourceKind: 'afcd_csv' | 'afcd_insects_2nd_ed' | 'hkbih' | 'ebird' | 'inat_hk';
+  sourceKind:
+    | 'afcd_csv'
+    | 'afcd_insects_2nd_ed'
+    | 'hkbih'
+    | 'ebird'
+    | 'inat_hk'
+    | 'vn_odonata_checklist'
+    | 'gbif_country';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
   ebirdSpeciesCode?: string;
   ebirdTaxonOrder?: number;
   inatTaxonId?: number;
   inatUrl?: string;
+  /** Optional ISO-3166-1 alpha-2 region code (default 'HK') */
+  regionCode?: string;
+  /** Optional Taiwan Chinese common name (from Excel / iNaturalist zh-TW) */
+  zhNameTw?: string;
+  /** Optional IUCN Red List category (e.g. CR, EN, VU, NT, LC, DD, NE) */
+  iucnCategory?: string;
+  /** Regional geographic distribution details (e.g. Northern / Central / Southern Vietnam provinces) */
+  regionDistribution?: {
+    north?: string;
+    central?: string;
+    south?: string;
+  };
+  /** Availability of COI DNA barcode sequence */
+  coiBarcodeAvailable?: boolean | null;
+  /** Whether this overseas checklist species also occurs in the Hong Kong official catalog */
+  sharedWithHK?: boolean;
+  /** Optional GBIF usageKey & occurrence count for GBIF-imported country checklists */
+  gbifTaxonKey?: number;
+  gbifOccurrenceCount?: number;
   hkbihSpeciesId?: number;
   hkbihGroupId?: number;
   hkbihGroupZh?: string;

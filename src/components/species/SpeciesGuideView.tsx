@@ -37,6 +37,7 @@ import {
   buildOfficialRecordForEBirdSighting,
   findDragonflyProfile,
   findHkbihProfile,
+  loadBiodiversityForRegion,
   loadChordataChecklist,
   loadDragonflyGuide,
   loadEBirdHKBundle,
@@ -47,6 +48,10 @@ import {
   mapEBirdAddedBirds,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
+import {
+  lookupCountryMeta,
+  type CustomGbifRegionBatch,
+} from '../../services/regionRegistry';
 import {
   getAllTagStats,
   getTagsForSpecies,
@@ -87,6 +92,8 @@ import {
 } from '../common/Badges';
 
 interface SpeciesGuideViewProps {
+  activeRegion?: string;
+  customRegionBatches?: CustomGbifRegionBatch[];
   speciesList: Species[];
   spots: EcoSpot[];
   speciesTagsMap: SpeciesTagsMap;
@@ -107,6 +114,8 @@ const PAGE_SIZE = 60;
 type PhotoFilterStatus = 'all' | 'started' | 'complete' | 'unstarted';
 
 export function SpeciesGuideView({
+  activeRegion = 'HK',
+  customRegionBatches = [],
   speciesList,
   spots,
   speciesTagsMap,
@@ -176,7 +185,57 @@ export function SpeciesGuideView({
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragonflyGuide, setDragonflyGuide] =
     useState<DragonflyGuideBundle | null>(null);
+  const [regionSpeciesList, setRegionSpeciesList] = useState<
+    OfficialChecklistSpecies[]
+  >([]);
+  const [loadingRegionSpecies, setLoadingRegionSpecies] = useState(false);
   const [page, setPage] = useState(1);
+
+  const regionMeta = useMemo(
+    () => lookupCountryMeta(activeRegion, customRegionBatches),
+    [activeRegion, customRegionBatches]
+  );
+
+  const customSpeciesForRegion = useMemo(() => {
+    const code = activeRegion.toUpperCase();
+    return customRegionBatches
+      .filter((b) => b.countryCode === code)
+      .flatMap((b) => b.species);
+  }, [activeRegion, customRegionBatches]);
+
+  // Load non-HK region checklist (e.g., Vietnam 499 Odonata + GBIF imports) when activeRegion changes
+  useEffect(() => {
+    if (activeRegion === 'HK') {
+      setRegionSpeciesList([]);
+      setLoadingRegionSpecies(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingRegionSpecies(true);
+    setMode('official');
+    setSelectedKingdom('all');
+    setSelectedPhylum('all');
+    setSelectedClass('all');
+    setSelectedOrder('all');
+    setSelectedSuborder('all');
+    setSelectedFamily('all');
+    setSelectedSubfamily('all');
+    setSelectedGenus('all');
+    setPage(1);
+    loadBiodiversityForRegion(activeRegion, customSpeciesForRegion)
+      .then((list) => {
+        if (!cancelled) setRegionSpeciesList(list);
+      })
+      .catch(() => {
+        if (!cancelled) setRegionSpeciesList([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRegionSpecies(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRegion, customSpeciesForRegion]);
 
   // Apply incoming taxonomic jump from SpeciesDetailModal taxonomic tree
   useEffect(() => {
@@ -261,24 +320,45 @@ export function SpeciesGuideView({
     };
   }, []);
 
-  // Combined official multi-kingdom biodiversity list (AFCD Animalia + HKBIH + eBird HK diff additions)
-  const rawAllOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(
-    () => [
+  // Combined official multi-kingdom biodiversity list for the active region (HK or VN / GBIF country)
+  const rawAllOfficialSpecies = useMemo<OfficialChecklistSpecies[]>(() => {
+    if (activeRegion !== 'HK') {
+      return regionSpeciesList;
+    }
+    const base: OfficialChecklistSpecies[] = [
       ...chordataList.map((c) => ({
         ...c,
         kingdom: 'Animalia' as BioKingdom,
         kingdomZh: '動物界',
+        regionCode: 'HK',
       })),
       ...insectsList.map((i) => ({
         ...i,
         kingdom: 'Animalia' as BioKingdom,
         kingdomZh: '動物界',
+        regionCode: 'HK',
       })),
-      ...hkbihAddedList,
-      ...ebirdAddedList,
-    ],
-    [chordataList, insectsList, hkbihAddedList, ebirdAddedList]
-  );
+      ...hkbihAddedList.map((h) => ({ ...h, regionCode: 'HK' })),
+      ...ebirdAddedList.map((e) => ({ ...e, regionCode: 'HK' })),
+    ];
+    if (customSpeciesForRegion.length === 0) return base;
+    const seen = new Set(base.map((s) => normalizeBinomialKey(s.scientificName)));
+    const extras = customSpeciesForRegion.filter((s) => {
+      const b = normalizeBinomialKey(s.scientificName);
+      if (!b || seen.has(b)) return false;
+      seen.add(b);
+      return true;
+    });
+    return [...base, ...extras];
+  }, [
+    activeRegion,
+    regionSpeciesList,
+    chordataList,
+    insectsList,
+    hkbihAddedList,
+    ebirdAddedList,
+    customSpeciesForRegion,
+  ]);
 
   // Shared Tree of Life phylogenetic order maps across all 15,815+ HK species (Clements/eBird + Misof 2014 + AFCD + APG IV)
   const phyloMaps = useMemo(() => {
@@ -740,7 +820,11 @@ export function SpeciesGuideView({
 
       if (q) {
         const tags = getTagsForSpecies(speciesTagsMap, item.scientificName);
-        const hay = `${item.scientificName} ${item.zhName} ${item.enName} ${item.kingdomZh || ''} ${item.hkbihGroupZh || ''} ${item.plantTypeZh || ''} ${item.order} ${item.orderZh} ${item.suborder || ''} ${item.suborderZh || ''} ${item.superfamily || ''} ${item.superfamilyZh || ''} ${item.family} ${item.familyZh} ${item.subfamily || ''} ${item.subfamilyZh || ''} ${item.genus} ${item.genusZh} ${item.authority || ''} ${tags.join(' ')}`.toLowerCase();
+        const synText = (item.synonyms ?? []).join(' ');
+        const vnDistText = item.regionDistribution
+          ? `${item.regionDistribution.north || ''} ${item.regionDistribution.central || ''} ${item.regionDistribution.south || ''}`
+          : '';
+        const hay = `${item.scientificName} ${item.zhName} ${item.zhNameTw || ''} ${item.enName} ${synText} ${vnDistText} ${item.iucnCategory || ''} ${item.kingdomZh || ''} ${item.hkbihGroupZh || ''} ${item.plantTypeZh || ''} ${item.order} ${item.orderZh} ${item.suborder || ''} ${item.suborderZh || ''} ${item.superfamily || ''} ${item.superfamilyZh || ''} ${item.family} ${item.familyZh} ${item.subfamily || ''} ${item.subfamilyZh || ''} ${item.genus} ${item.genusZh} ${item.authority || ''} ${tags.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1250,7 +1334,12 @@ export function SpeciesGuideView({
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-mono-sci font-semibold text-[var(--accent-primary)]">
-                  符合 {filteredOfficial.length.toLocaleString()} 種
+                  {activeRegion !== 'HK'
+                    ? `${regionMeta.flag} ${regionMeta.zhName} · `
+                    : ''}
+                  {loadingRegionSpecies
+                    ? '載入地區名錄中…'
+                    : `符合 ${filteredOfficial.length.toLocaleString()} 種`}
                 </span>
                 {photographedInFilteredCount > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 font-mono-sci font-semibold text-emerald-700 dark:text-emerald-300">

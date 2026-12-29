@@ -53,6 +53,16 @@ import {
 } from './services/officialChecklist';
 import { clearTreeNavState } from './services/treeNavigationStorage';
 import {
+  clearActiveRegionCode,
+  deleteCustomRegionBatch,
+  getAvailableRegions,
+  loadActiveRegionCode,
+  loadCustomRegionBatches,
+  saveActiveRegionCode,
+  upsertCustomRegionBatch,
+  type CustomGbifRegionBatch,
+} from './services/regionRegistry';
+import {
   lockVault,
   tryRestoreSavedVault,
   unlockVaultWithPassphrase,
@@ -104,6 +114,44 @@ export default function App() {
   );
   const [photoProgressMap, setPhotoProgressMap] =
     useState<SpeciesPhotoProgressMap>(() => loadPhotoProgressMap());
+
+  // Multi-country exploration region ('HK' default, 'VN' Vietnam Odonata, or any GBIF-imported country)
+  const [activeRegion, setActiveRegion] = useState<string>(() =>
+    loadActiveRegionCode()
+  );
+  const [customRegionBatches, setCustomRegionBatches] = useState<
+    CustomGbifRegionBatch[]
+  >(() => loadCustomRegionBatches());
+
+  const availableRegions = useMemo(
+    () => getAvailableRegions(customRegionBatches),
+    [customRegionBatches]
+  );
+
+  function handleSelectRegion(code: string) {
+    const clean = code.trim().toUpperCase() || 'HK';
+    setActiveRegion(clean);
+    saveActiveRegionCode(clean);
+  }
+
+  function handleSaveCustomRegionBatch(batch: CustomGbifRegionBatch) {
+    setCustomRegionBatches((prev) => upsertCustomRegionBatch(prev, batch));
+    handleSelectRegion(batch.countryCode);
+  }
+
+  function handleDeleteCustomRegionBatch(batchId: string) {
+    setCustomRegionBatches((prev) => {
+      const next = deleteCustomRegionBatch(prev, batchId);
+      const stillExists = getAvailableRegions(next).some(
+        (r) => r.code === activeRegion
+      );
+      if (!stillExists) {
+        setActiveRegion('HK');
+        saveActiveRegionCode('HK');
+      }
+      return next;
+    });
+  }
 
   // Default null so opening the Eco Map reveals a pure unobstructed full map
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
@@ -260,6 +308,8 @@ export default function App() {
     lockVault();
     clearOfficialChecklistCache();
     clearTreeNavState();
+    clearActiveRegionCode();
+    setActiveRegion('HK');
     setVaultBundle(null);
     setSelectedModalState(null);
     setGlobalQuery('');
@@ -625,8 +675,23 @@ export default function App() {
             </div>
           )}
 
-          {/* Header Utility Controls: Lock (when unlocked) + Night/Day Theme */}
+          {/* Header Utility Controls: Region Switcher + Lock (when unlocked) + Night/Day Theme */}
           <div className="order-2 flex shrink-0 items-center gap-1.5 sm:order-3">
+            {isUnlocked && (
+              <select
+                aria-label="切換探索國家或地區"
+                title="切換探索國家或地區（香港／越南／GBIF 導入國家）"
+                value={activeRegion}
+                onChange={(e) => handleSelectRegion(e.target.value)}
+                className="max-w-[96px] rounded-lg border border-[var(--accent-primary)]/35 bg-[var(--accent-soft)] px-1.5 py-1.5 text-xs font-semibold text-[var(--accent-primary)] focus:border-[var(--accent-primary)] focus:outline-none sm:max-w-[132px] sm:px-2"
+              >
+                {availableRegions.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.flag} {r.zhName}
+                  </option>
+                ))}
+              </select>
+            )}
             {isUnlocked && (
               <button
                 type="button"
@@ -736,6 +801,8 @@ export default function App() {
 
         {isUnlocked && activeTab === 'guide' && (
           <SpeciesGuideView
+            activeRegion={activeRegion}
+            customRegionBatches={customRegionBatches}
             speciesList={curatedSpeciesList}
             spots={allSpots}
             speciesTagsMap={speciesTagsMap}
@@ -751,6 +818,11 @@ export default function App() {
 
         {isUnlocked && activeTab === 'tree' && (
           <TreeOfLifeView
+            activeRegion={activeRegion}
+            customRegionBatches={customRegionBatches}
+            onSelectRegion={handleSelectRegion}
+            onSaveCustomRegionBatch={handleSaveCustomRegionBatch}
+            onDeleteCustomRegionBatch={handleDeleteCustomRegionBatch}
             spots={allSpots}
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
             onJumpToTaxonomy={handleJumpToTaxonomy}
@@ -836,6 +908,8 @@ export default function App() {
           <SpeciesDetailModal
             species={activeCuratedSpecies}
             officialSpecies={selectedModalState.official}
+            activeRegion={activeRegion}
+            customRegionBatches={customRegionBatches}
             spots={allSpots}
             allSpecies={curatedSpeciesList}
             speciesTagsMap={speciesTagsMap}

@@ -37,9 +37,14 @@ import {
 import {
   fetchSpeciesRecentHK,
   fetchSpeciesSeasonalityHK,
+  fetchTaiwanCommonName,
   resolveINatTaxonByScientificName,
   type ResolvedINatTaxon,
 } from '../../services/inaturalist';
+import {
+  lookupCountryMeta,
+  type CustomGbifRegionBatch,
+} from '../../services/regionRegistry';
 import {
   buildOfficialRecordForDragonflyProfile,
   findDragonflyComparisonsForSpecies,
@@ -100,6 +105,8 @@ import { SpeciesAudioSection } from '../common/SpeciesAudioSection';
 interface SpeciesDetailModalProps {
   species?: Species | null;
   officialSpecies?: OfficialChecklistSpecies | null;
+  activeRegion?: string;
+  customRegionBatches?: CustomGbifRegionBatch[];
   spots: EcoSpot[];
   allSpecies: Species[];
   speciesTagsMap?: SpeciesTagsMap;
@@ -135,6 +142,8 @@ type TaxonRankKey = 'phylum' | 'class' | 'order' | 'family' | 'genus';
 export function SpeciesDetailModal({
   species,
   officialSpecies,
+  activeRegion = 'HK',
+  customRegionBatches = [],
   spots,
   allSpecies,
   speciesTagsMap = {},
@@ -166,6 +175,11 @@ export function SpeciesDetailModal({
     null
   );
   const [gbifStats, setGbifStats] = useState<GbifHKStats | null>(null);
+  const [twNameInfo, setTwNameInfo] = useState<{
+    name: string;
+    source: string;
+  } | null>(null);
+  const [loadingTwName, setLoadingTwName] = useState(false);
   const [loadingLive, setLoadingLive] = useState(true);
   const [liveError, setLiveError] = useState<string | null>(null);
 
@@ -235,6 +249,24 @@ export function SpeciesDetailModal({
     species?.taxonGroup === 'birds' ||
     activeOfficial?.className === 'Aves' ||
     activeOfficial?.sourceKind === 'ebird';
+
+  const effectiveRegionCode = (
+    activeOfficial?.regionCode ||
+    activeRegion ||
+    'HK'
+  ).toUpperCase();
+  const regionMeta = useMemo(
+    () => lookupCountryMeta(effectiveRegionCode, customRegionBatches),
+    [effectiveRegionCode, customRegionBatches]
+  );
+
+  // Extract structured former/historical name references (e.g. AFCD 2011 Hong Kong Dragonfly book)
+  const formerNameNotes = useMemo(() => {
+    const syns = activeOfficial?.synonyms ?? [];
+    return syns.filter((s) =>
+      /^(舊中文名|舊學名|舊科名|原表拼寫)/.test(s.trim())
+    );
+  }, [activeOfficial?.synonyms]);
 
   const linkedSpots = species
     ? spots.filter((s) => species.hotspotIds.includes(s.id))
@@ -368,7 +400,8 @@ export function SpeciesDetailModal({
     async function loadLive() {
       const errors: string[] = [];
 
-      // 1) Resolve / fetch iNaturalist
+      // 1) Resolve / fetch iNaturalist (region-aware place_id: HK=7613, VN=6847, or imported country)
+      let resolvedInatIdForTw: number | null = null;
       try {
         let inatId =
           species?.inatTaxonId ?? activeOfficial?.inatTaxonId ?? null;
@@ -378,17 +411,19 @@ export function SpeciesDetailModal({
           setResolvedINat(resolved);
           inatId = resolved?.id ?? null;
         }
+        resolvedInatIdForTw = inatId;
         if (inatId) {
+          const targetPlaceId = regionMeta.inatPlaceId ?? 7613;
           const [recentRes, histRes] = await Promise.allSettled([
-            fetchSpeciesRecentHK(inatId, 8),
-            fetchSpeciesSeasonalityHK(inatId),
+            fetchSpeciesRecentHK(inatId, 8, targetPlaceId),
+            fetchSpeciesSeasonalityHK(inatId, targetPlaceId),
           ]);
           if (!cancelled) {
             if (recentRes.status === 'fulfilled') {
               setRecentObs(recentRes.value.observations);
               setTotalINatHK(recentRes.value.totalResults);
             } else {
-              errors.push('iNaturalist 近期觀察暫未能連線');
+              errors.push(`iNaturalist ${regionMeta.zhName}近期觀察暫未能連線`);
             }
             if (histRes.status === 'fulfilled') {
               setHistogram(histRes.value);
@@ -399,18 +434,48 @@ export function SpeciesDetailModal({
         errors.push('iNaturalist 學名查詢暫未能連線');
       }
 
-      // 2) Resolve / fetch GBIF
+      // 1b) Fetch authoritative Taiwan Chinese common name (applies to ALL species across all regions)
+      if (!cancelled) {
+        if (activeOfficial?.zhNameTw) {
+          setTwNameInfo({
+            name: activeOfficial.zhNameTw,
+            source:
+              activeOfficial.sourceKind === 'vn_odonata_checklist'
+                ? '越南蜻蜓名錄 (TW) / iNaturalist'
+                : '名錄紀錄 (TW)',
+          });
+          setLoadingTwName(false);
+        } else {
+          setLoadingTwName(true);
+          fetchTaiwanCommonName(scientificName, resolvedInatIdForTw)
+            .then((res) => {
+              if (!cancelled) setTwNameInfo(res);
+            })
+            .catch(() => {
+              if (!cancelled) setTwNameInfo(null);
+            })
+            .finally(() => {
+              if (!cancelled) setLoadingTwName(false);
+            });
+        }
+      }
+
+      // 2) Resolve / fetch GBIF (region-aware country code)
       try {
-        let gbifKey = species?.gbifTaxonKey ?? null;
+        let gbifKey =
+          species?.gbifTaxonKey ?? activeOfficial?.gbifTaxonKey ?? null;
         if (!gbifKey) {
           gbifKey = await resolveGbifTaxonKeyByScientificName(scientificName);
         }
         if (gbifKey && !cancelled) {
-          const stats = await fetchGbifHKStats(gbifKey);
+          const stats = await fetchGbifHKStats(
+            gbifKey,
+            regionMeta.gbifCountryCode
+          );
           if (!cancelled) setGbifStats(stats);
         }
       } catch {
-        errors.push('GBIF 香港統計暫未能連線');
+        errors.push(`GBIF ${regionMeta.zhName}統計暫未能連線`);
       }
 
       if (!cancelled) {
@@ -419,11 +484,33 @@ export function SpeciesDetailModal({
       }
     }
 
+    setTwNameInfo(
+      activeOfficial?.zhNameTw
+        ? {
+            name: activeOfficial.zhNameTw,
+            source:
+              activeOfficial.sourceKind === 'vn_odonata_checklist'
+                ? '越南蜻蜓名錄 (TW) / iNaturalist'
+                : '名錄紀錄 (TW)',
+          }
+        : null
+    );
     loadLive();
     return () => {
       cancelled = true;
     };
-  }, [species?.inatTaxonId, species?.gbifTaxonKey, scientificName]);
+  }, [
+    species?.inatTaxonId,
+    species?.gbifTaxonKey,
+    activeOfficial?.inatTaxonId,
+    activeOfficial?.gbifTaxonKey,
+    activeOfficial?.zhNameTw,
+    activeOfficial?.sourceKind,
+    scientificName,
+    regionMeta.inatPlaceId,
+    regionMeta.gbifCountryCode,
+    regionMeta.zhName,
+  ]);
 
   // Load Part II Ecological Relations for insects
   useEffect(() => {
@@ -564,13 +651,29 @@ export function SpeciesDetailModal({
     });
   } else if (activeOfficial?.sourceKind === 'inat_hk') {
     officialCitations.push({
-      title: `iNaturalist 香港（place_id=7613）物種檔案（${scientificName}）`,
+      title: `iNaturalist ${regionMeta.zhName}物種檔案（${scientificName}）`,
       publisher: 'iNaturalist',
       url:
         activeOfficial.inatUrl ||
         (activeOfficial.inatTaxonId
           ? `https://www.inaturalist.org/taxa/${activeOfficial.inatTaxonId}`
-          : `https://www.inaturalist.org/observations?place_id=7613&q=${encodeURIComponent(scientificName)}`),
+          : `https://www.inaturalist.org/observations?place_id=${regionMeta.inatPlaceId ?? 7613}&q=${encodeURIComponent(scientificName)}`),
+    });
+  } else if (activeOfficial?.sourceKind === 'vn_odonata_checklist') {
+    officialCitations.push({
+      title: `Checklist of Vietnam Odonata (Table S1.1 · 2026-07-12, 499 species)`,
+      publisher: 'Vietnam Odonata Checklist Reference',
+      url:
+        'https://www.gbif.org/occurrence/search?country=VN&q=' +
+        encodeURIComponent(scientificName),
+    });
+  } else if (activeOfficial?.sourceKind === 'gbif_country') {
+    officialCitations.push({
+      title: `${activeOfficial.checklistZh || `GBIF ${regionMeta.zhName}名錄`}（${scientificName}）`,
+      publisher: 'GBIF Backbone Taxonomy',
+      url: activeOfficial.gbifTaxonKey
+        ? `https://www.gbif.org/species/${activeOfficial.gbifTaxonKey}`
+        : `https://www.gbif.org/occurrence/search?country=${regionMeta.gbifCountryCode}&q=${encodeURIComponent(scientificName)}`,
     });
   }
   if (ebirdTaxon && activeOfficial?.sourceKind !== 'ebird') {
@@ -761,8 +864,12 @@ export function SpeciesDetailModal({
                         : activeOfficial.sourceKind === 'ebird'
                           ? `eBird 香港鳥類名錄${activeOfficial.ebirdSpeciesCode ? ` · ${activeOfficial.ebirdSpeciesCode}` : ''}`
                           : activeOfficial.sourceKind === 'inat_hk'
-                            ? 'iNat 香港補充紀錄'
-                            : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
+                            ? `iNat ${regionMeta.zhName}補充紀錄`
+                            : activeOfficial.sourceKind === 'vn_odonata_checklist'
+                              ? '🇻🇳 越南蜻蜓名錄 (2026)'
+                              : activeOfficial.sourceKind === 'gbif_country'
+                                ? `${regionMeta.flag} ${activeOfficial.checklistZh || `GBIF ${regionMeta.zhName}`}`
+                                : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
                   </span>
                 </span>
               )}
@@ -778,6 +885,30 @@ export function SpeciesDetailModal({
             <h2 className="mt-1.5 break-words font-serif-editorial text-xl font-bold leading-snug text-[var(--text-primary)] sm:text-2xl">
               {primaryTitle}
             </h2>
+            {/* Universal Taiwan Chinese Common Name Row (applies to all species across all kingdoms & countries) */}
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="inline-flex items-center rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                台灣名
+              </span>
+              {twNameInfo ? (
+                <>
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {twNameInfo.name}
+                  </span>
+                  <span className="text-[10px] text-[var(--text-muted)]">
+                    （{twNameInfo.source}）
+                  </span>
+                </>
+              ) : loadingTwName ? (
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  查詢台灣俗名中…
+                </span>
+              ) : (
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  暫無台灣俗名紀錄
+                </span>
+              )}
+            </div>
             {secondaryEn && (
               <p className="mt-0.5 break-words text-sm text-[var(--text-secondary)]">
                 {secondaryEn}
@@ -861,6 +992,104 @@ export function SpeciesDetailModal({
         {/* Scrollable Content */}
         <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
           {species?.locationSensitivity === 'high' && <SensitivityNotice />}
+
+          {/* Former Names & Taxonomic Changes Reference (e.g. AFCD 2011 HK Dragonfly Book old names) */}
+          {formerNameNotes.length > 0 && (
+            <section className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3.5 text-xs space-y-1.5">
+              <h3 className="font-bold text-amber-900 dark:text-amber-200">
+                舊名與分類變遷參考（保留對照）
+              </h3>
+              <ul className="space-y-1 text-[var(--text-secondary)]">
+                {formerNameNotes.map((note) => (
+                  <li key={note} className="leading-relaxed">
+                    • {note}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* Vietnam / Regional Detailed Checklist Profile (IUCN, North/Central/South Provinces, COI Barcode, HK Overlap) */}
+          {(activeOfficial?.regionDistribution ||
+            activeOfficial?.iucnCategory ||
+            activeOfficial?.coiBarcodeAvailable != null ||
+            activeOfficial?.sharedWithHK ||
+            activeOfficial?.gbifOccurrenceCount != null) && (
+            <section
+              aria-label="地區物種詳細檔案"
+              className="rounded-xl border border-teal-500/35 bg-teal-500/6 p-3.5 text-xs space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-teal-900 dark:text-teal-200">
+                  {regionMeta.flag} {regionMeta.zhName}（{regionMeta.enName}）地區詳細檔案
+                </h3>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeOfficial.iucnCategory && (
+                    <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                      IUCN {activeOfficial.iucnCategory}
+                    </span>
+                  )}
+                  {activeOfficial.coiBarcodeAvailable != null && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        activeOfficial.coiBarcodeAvailable
+                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                          : 'bg-[var(--bg-muted)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      COI 條碼：
+                      {activeOfficial.coiBarcodeAvailable ? '已有序列 (Yes)' : '暫無 (No)'}
+                    </span>
+                  )}
+                  {activeOfficial.sharedWithHK && (
+                    <span className="rounded-full border border-[var(--accent-primary)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
+                      🇭🇰 港越共有種
+                    </span>
+                  )}
+                  {typeof activeOfficial.gbifOccurrenceCount === 'number' && (
+                    <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
+                      GBIF {regionMeta.code}：{activeOfficial.gbifOccurrenceCount.toLocaleString()} 筆
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {activeOfficial.regionDistribution && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {activeOfficial.regionDistribution.north && (
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                        北越分佈（Northern）
+                      </p>
+                      <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                        {activeOfficial.regionDistribution.north}
+                      </p>
+                    </div>
+                  )}
+                  {activeOfficial.regionDistribution.central && (
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                        中越分佈（Central）
+                      </p>
+                      <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                        {activeOfficial.regionDistribution.central}
+                      </p>
+                    </div>
+                  )}
+                  {activeOfficial.regionDistribution.south && (
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                        南越分佈（Southern）
+                      </p>
+                      <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                        {activeOfficial.regionDistribution.south}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Personal Species Tags & Order-Specific Photo Recording Progress */}
           {(onToggleSpeciesTag || onTogglePhotoTrait) && scientificName && (

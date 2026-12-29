@@ -10,6 +10,7 @@ import {
   Edit3,
   ExternalLink,
   GitFork,
+  Globe2,
   ImageOff,
   KeyRound,
   Layers,
@@ -31,10 +32,18 @@ import { MONTH_LABELS } from '../../data/constants';
 import { fetchTaxonHKSpeciesGallery } from '../../services/inaturalist';
 import {
   extractGenusName,
-  loadAllOfficialBiodiversity,
+  loadBiodiversityForRegion,
   loadEBirdHKBundle,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
+import {
+  importGbifCountryTaxonChecklist,
+} from '../../services/gbifRegionImporter';
+import {
+  lookupCountryMeta,
+  PRESET_COUNTRY_CATALOG,
+  type CustomGbifRegionBatch,
+} from '../../services/regionRegistry';
 import { fetchTaxonAuthoritativeSummary } from '../../services/taxonEncyclopedia';
 import {
   deletePersonalTaxonNote,
@@ -78,6 +87,11 @@ import type {
 } from '../../types/biodiversity';
 
 interface TreeOfLifeViewProps {
+  activeRegion?: string;
+  customRegionBatches?: CustomGbifRegionBatch[];
+  onSelectRegion?: (code: string) => void;
+  onSaveCustomRegionBatch?: (batch: CustomGbifRegionBatch) => void;
+  onDeleteCustomRegionBatch?: (batchId: string) => void;
   spots: EcoSpot[];
   onSelectOfficialSpecies: (item: OfficialChecklistSpecies) => void;
   onJumpToTaxonomy?: (req: TaxonomyFilterJumpRequest) => void;
@@ -113,6 +127,11 @@ function triggerFileDownload(filename: string, content: string, mime: string) {
 }
 
 export function TreeOfLifeView({
+  activeRegion = 'HK',
+  customRegionBatches = [],
+  onSelectRegion,
+  onSaveCustomRegionBatch,
+  onDeleteCustomRegionBatch,
   spots,
   onSelectOfficialSpecies,
   onJumpToTaxonomy,
@@ -123,6 +142,30 @@ export function TreeOfLifeView({
   const [treeIndex, setTreeIndex] = useState<TreeOfLifeIndex | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [treeError, setTreeError] = useState<string | null>(null);
+
+  // In-app GBIF Country + Class/Order/Family/Genus Tree Importer state
+  const [showGbifImporter, setShowGbifImporter] = useState(false);
+  const [gbifCountryInput, setGbifCountryInput] = useState('TW');
+  const [gbifTaxonInput, setGbifTaxonInput] = useState('Odonata');
+  const [gbifRankInput, setGbifRankInput] = useState<
+    '' | 'CLASS' | 'ORDER' | 'FAMILY' | 'GENUS'
+  >('ORDER');
+  const [gbifMaxSpecies, setGbifMaxSpecies] = useState<number>(200);
+  const [gbifImporting, setGbifImporting] = useState(false);
+  const [gbifProgress, setGbifProgress] = useState<string | null>(null);
+  const [gbifImportError, setGbifImportError] = useState<string | null>(null);
+
+  const regionMeta = useMemo(
+    () => lookupCountryMeta(activeRegion, customRegionBatches),
+    [activeRegion, customRegionBatches]
+  );
+
+  const customSpeciesForRegion = useMemo(() => {
+    const code = activeRegion.toUpperCase();
+    return customRegionBatches
+      .filter((b) => b.countryCode === code)
+      .flatMap((b) => b.species);
+  }, [activeRegion, customRegionBatches]);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(
     initialNav.selectedKey
@@ -241,8 +284,10 @@ export function TreeOfLifeView({
     setLoadingTree(true);
     setTreeError(null);
     Promise.all([
-      loadAllOfficialBiodiversity(),
-      loadEBirdHKBundle().catch(() => null),
+      loadBiodiversityForRegion(activeRegion, customSpeciesForRegion),
+      activeRegion === 'HK'
+        ? loadEBirdHKBundle().catch(() => null)
+        : Promise.resolve(null),
     ])
       .then(([all, ebirdBundle]) => {
         if (cancelled) return;
@@ -254,7 +299,15 @@ export function TreeOfLifeView({
             }
           }
         }
-        setTreeIndex(buildTreeOfLife(all, { ebirdOrderBySci }));
+        const built = buildTreeOfLife(all, { ebirdOrderBySci });
+        setTreeIndex(built);
+        setSelectedKey((prev) => {
+          if (prev && built.byKey[prev]) return prev;
+          if (activeRegion === 'VN' && built.byKey['order:Odonata']) {
+            return 'order:Odonata';
+          }
+          return null;
+        });
       })
       .catch((err) => {
         if (!cancelled) {
@@ -269,7 +322,34 @@ export function TreeOfLifeView({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeRegion, customSpeciesForRegion]);
+
+  async function handleRunGbifImport() {
+    if (!gbifTaxonInput.trim() || !gbifCountryInput.trim()) return;
+    setGbifImporting(true);
+    setGbifImportError(null);
+    setGbifProgress('正在連接 GBIF API…');
+    try {
+      const batch = await importGbifCountryTaxonChecklist({
+        countryCode: gbifCountryInput,
+        taxonName: gbifTaxonInput,
+        rank: gbifRankInput || undefined,
+        maxSpecies: gbifMaxSpecies,
+        onProgress: (msg) => setGbifProgress(msg),
+      });
+      onSaveCustomRegionBatch?.(batch);
+      setGbifProgress(
+        `已完成導入：${batch.countryZh}（${batch.countryCode}）· ${batch.taxonQuery} 共 ${batch.species.length} 種！`
+      );
+    } catch (err) {
+      setGbifImportError(
+        err instanceof Error ? err.message : '未能從 GBIF 導入該國家分類名單'
+      );
+      setGbifProgress(null);
+    } finally {
+      setGbifImporting(false);
+    }
+  }
 
   const selectedNode: TreeTaxonNode | null = useMemo(() => {
     if (!treeIndex || !selectedKey) return null;
@@ -300,8 +380,8 @@ export function TreeOfLifeView({
     if (galleryPlaceId === 'gps') return `我的附近 ${galleryRadiusKm} km`;
     if (selectedSpotForFilter)
       return `${selectedSpotForFilter.zhName} (${galleryRadiusKm} km)`;
-    return '全香港';
-  }, [galleryPlaceId, selectedSpotForFilter, galleryRadiusKm]);
+    return activeRegion === 'HK' ? '全香港' : `全${regionMeta.zhName}`;
+  }, [galleryPlaceId, selectedSpotForFilter, galleryRadiusKm, activeRegion, regionMeta.zhName]);
 
   const hasSpatioTemporalFilter =
     galleryMonth !== 'all' || activeGeoCoords !== null;
@@ -402,6 +482,7 @@ export function TreeOfLifeView({
       lng: activeGeoCoords?.[1],
       radiusKm: galleryRadiusKm,
       placeLabel: activePlaceLabel,
+      placeId: regionMeta.inatPlaceId,
       perPage: 100,
     })
       .then((res) => {
@@ -430,6 +511,7 @@ export function TreeOfLifeView({
     activeGeoCoords,
     galleryRadiusKm,
     activePlaceLabel,
+    regionMeta.inatPlaceId,
   ]);
 
   function handleSelectPlaceFilter(val: string) {
@@ -875,17 +957,43 @@ export function TreeOfLifeView({
             <h2 className="flex items-center gap-1.5 font-serif-editorial text-base font-bold text-[var(--text-primary)] sm:text-lg">
               <GitFork className="h-4 w-4 shrink-0 text-[var(--accent-primary)] sm:h-5 sm:w-5" />
               <span className="min-w-0 break-words">
-                香港生命樹（Tree of Life）與香港圖鑑
+                {activeRegion === 'HK'
+                  ? '香港生命樹（Tree of Life）與香港圖鑑'
+                  : `${regionMeta.flag} ${regionMeta.zhName}生命樹（Tree of Life）與當地圖鑑`}
               </span>
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-muted)]">
-              以香港官方名錄（AFCD ＋ HKBIH ＋ eBird 共{' '}
-              {treeIndex ? treeIndex.totalSpecies.toLocaleString() : '…'} 種 ·{' '}
-              {treeIndex ? treeIndex.totalGenera.toLocaleString() : '…'} 屬）為主幹，iNaturalist 觀察作實拍圖片與紀錄輔助補償；自動記憶你目前瀏覽層級
+              {activeRegion === 'HK' ? (
+                <>
+                  以香港官方名錄（AFCD ＋ HKBIH ＋ eBird 共{' '}
+                  {treeIndex ? treeIndex.totalSpecies.toLocaleString() : '…'} 種 ·{' '}
+                  {treeIndex ? treeIndex.totalGenera.toLocaleString() : '…'} 屬）為主幹，iNaturalist 觀察作實拍圖片與紀錄輔助補償；自動記憶你目前瀏覽層級
+                </>
+              ) : (
+                <>
+                  目前探索地區：<strong>{regionMeta.zhName}（{regionMeta.enName}）</strong> · 已收錄{' '}
+                  {treeIndex ? treeIndex.totalSpecies.toLocaleString() : '…'} 種 ·{' '}
+                  {treeIndex ? treeIndex.totalGenera.toLocaleString() : '…'} 屬（按生命樹親緣排序，即時對應當地 iNaturalist／GBIF 數據）
+                </>
+              )}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:shrink-0">
+            {onSaveCustomRegionBatch && (
+              <button
+                type="button"
+                onClick={() => setShowGbifImporter((v) => !v)}
+                aria-expanded={showGbifImporter}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-semibold transition-colors ${
+                  showGbifImporter
+                    ? 'border-teal-600 bg-teal-600 text-white'
+                    : 'border-teal-500/40 bg-teal-500/10 text-teal-800 hover:bg-teal-500/20 dark:text-teal-300'
+                }`}
+              >
+                <Globe2 className="h-3 w-3" /> GBIF 導入國家類群
+              </button>
+            )}
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-1 font-medium text-amber-800 dark:text-amber-300">
               <NotebookPen className="h-3 w-3" /> 分類筆記 {totalPersonalNotes}
             </span>
@@ -940,6 +1048,203 @@ export function TreeOfLifeView({
           <p className="mt-2 rounded-lg bg-[var(--accent-soft)] px-3 py-1.5 text-xs text-[var(--accent-primary)]">
             {backupNotice}
           </p>
+        )}
+
+        {/* Collapsible GBIF Country + Class/Order/Family/Genus Tree-of-Life Importer */}
+        {showGbifImporter && onSaveCustomRegionBatch && (
+          <div
+            aria-label="從 GBIF 導入其他國家類群生命樹"
+            className="mt-3 rounded-xl border border-teal-500/35 bg-teal-500/6 p-3 space-y-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 font-bold text-teal-900 dark:text-teal-200">
+                <Globe2 className="h-4 w-4" /> 從 GBIF 導入指定國家與綱／目／科／屬生命樹
+              </h3>
+              <span className="text-[10px] text-[var(--text-muted)]">
+                資料來源：公開 GBIF Backbone ＋ Occurrence Facets（存於本機瀏覽器）
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+              <label className="space-y-1">
+                <span className="block text-[10px] font-semibold text-[var(--text-secondary)]">
+                  目標國家（ISO 2碼）
+                </span>
+                <div className="flex gap-1">
+                  <select
+                    aria-label="選擇常用國家"
+                    value={
+                      PRESET_COUNTRY_CATALOG.some(
+                        (c) => c.code === gbifCountryInput.toUpperCase()
+                      )
+                        ? gbifCountryInput.toUpperCase()
+                        : ''
+                    }
+                    onChange={(e) => {
+                      if (e.target.value) setGbifCountryInput(e.target.value);
+                    }}
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+                  >
+                    <option value="">自訂代碼…</option>
+                    {PRESET_COUNTRY_CATALOG.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {c.zhName} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    aria-label="國家 ISO 代碼"
+                    value={gbifCountryInput}
+                    onChange={(e) =>
+                      setGbifCountryInput(e.target.value.toUpperCase())
+                    }
+                    className="w-12 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-1 text-center font-mono-sci text-xs uppercase"
+                  />
+                </div>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-[10px] font-semibold text-[var(--text-secondary)]">
+                  分類群拉丁名（綱／目／科／屬）
+                </span>
+                <input
+                  type="text"
+                  aria-label="GBIF 分類拉丁名"
+                  value={gbifTaxonInput}
+                  onChange={(e) => setGbifTaxonInput(e.target.value)}
+                  placeholder="例如 Odonata、Papilionidae、Aves"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-mono-sci text-xs"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-[10px] font-semibold text-[var(--text-secondary)]">
+                  階層（可選）
+                </span>
+                <select
+                  aria-label="GBIF 分類階層"
+                  value={gbifRankInput}
+                  onChange={(e) =>
+                    setGbifRankInput(
+                      e.target.value as '' | 'CLASS' | 'ORDER' | 'FAMILY' | 'GENUS'
+                    )
+                  }
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+                >
+                  <option value="">自動判定</option>
+                  <option value="CLASS">綱 Class</option>
+                  <option value="ORDER">目 Order</option>
+                  <option value="FAMILY">科 Family</option>
+                  <option value="GENUS">屬 Genus</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="block text-[10px] font-semibold text-[var(--text-secondary)]">
+                  單次上限
+                </span>
+                <div className="flex gap-1.5">
+                  <select
+                    aria-label="GBIF 導入物種上限"
+                    value={gbifMaxSpecies}
+                    onChange={(e) => setGbifMaxSpecies(Number(e.target.value))}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+                  >
+                    <option value={100}>100 種</option>
+                    <option value={200}>200 種</option>
+                    <option value={400}>400 種</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={gbifImporting}
+                    onClick={() => void handleRunGbifImport()}
+                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-50"
+                  >
+                    {gbifImporting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    導入
+                  </button>
+                </div>
+              </label>
+            </div>
+
+            {/* Quick Clade Chips */}
+            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+              <span className="text-[var(--text-muted)]">常用類群：</span>
+              {(
+                [
+                  { label: '蜻蛉目 Odonata', name: 'Odonata', rank: 'ORDER' },
+                  { label: '鳳蝶科 Papilionidae', name: 'Papilionidae', rank: 'FAMILY' },
+                  { label: '鱗翅目 Lepidoptera', name: 'Lepidoptera', rank: 'ORDER' },
+                  { label: '鳥綱 Aves', name: 'Aves', rank: 'CLASS' },
+                  { label: '兩棲綱 Amphibia', name: 'Amphibia', rank: 'CLASS' },
+                ] as const
+              ).map((c) => (
+                <button
+                  key={c.name}
+                  type="button"
+                  onClick={() => {
+                    setGbifTaxonInput(c.name);
+                    setGbifRankInput(c.rank);
+                  }}
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--text-secondary)] hover:border-teal-500"
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            {gbifProgress && (
+              <p className="rounded-lg bg-teal-500/12 px-2.5 py-1.5 text-[11px] font-medium text-teal-900 dark:text-teal-200">
+                {gbifProgress}
+              </p>
+            )}
+            {gbifImportError && (
+              <p className="rounded-lg bg-[var(--danger-soft)] px-2.5 py-1.5 text-[11px] text-[var(--danger)]">
+                {gbifImportError}
+              </p>
+            )}
+
+            {customRegionBatches.length > 0 && (
+              <div className="space-y-1 border-t border-teal-500/20 pt-2">
+                <p className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                  已導入之 GBIF 國家類群（{customRegionBatches.length} 批）：
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {customRegionBatches.map((b) => (
+                    <div
+                      key={b.id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectRegion?.(b.countryCode)}
+                        className="font-semibold text-[var(--accent-primary)] hover:underline"
+                      >
+                        {b.countryZh} ({b.countryCode}) · {b.taxonQuery} (
+                        {b.species.length} 種)
+                      </button>
+                      {onDeleteCustomRegionBatch && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCustomRegionBatch(b.id)}
+                          aria-label={`移除 ${b.countryZh} ${b.taxonQuery} 導入批次`}
+                          className="text-[var(--text-muted)] hover:text-[var(--danger)]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Cross-rank Search Bar */}

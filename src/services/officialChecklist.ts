@@ -71,6 +71,7 @@ let hkbihProfilesPromise: Promise<HkbihProfilesBundle> | null = null;
 let literatureIndexPromise: Promise<LiteratureIndexBundle> | null = null;
 let literatureFullPromise: Promise<LiteratureFullBundle> | null = null;
 let ebirdBundlePromise: Promise<EBirdHKBundle> | null = null;
+let vietnamOdonataPromise: Promise<OfficialChecklistSpecies[]> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -91,6 +92,7 @@ export function clearOfficialChecklistCache(): void {
   literatureIndexPromise = null;
   literatureFullPromise = null;
   ebirdBundlePromise = null;
+  vietnamOdonataPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -649,14 +651,16 @@ export function loadAllOfficialBiodiversity(): Promise<
           ...c,
           kingdom: 'Animalia' as BioKingdom,
           kingdomZh: '動物界',
+          regionCode: 'HK',
         })),
         ...insects.map((i) => ({
           ...i,
           kingdom: 'Animalia' as BioKingdom,
           kingdomZh: '動物界',
+          regionCode: 'HK',
         })),
-        ...hkbihAdded,
-        ...ebirdAdded,
+        ...hkbihAdded.map((h) => ({ ...h, regionCode: 'HK' })),
+        ...ebirdAdded.map((e) => ({ ...e, regionCode: 'HK' })),
       ])
       .catch((err) => {
         allBiodiversityPromise = null;
@@ -664,6 +668,128 @@ export function loadAllOfficialBiodiversity(): Promise<
       });
   }
   return allBiodiversityPromise;
+}
+
+type VietnamOdonataTuple = [
+  string, // 0: id
+  string, // 1: scientificName
+  string, // 2: authority
+  string, // 3: zhName
+  string, // 4: zhNameSource
+  string, // 5: zhNameTw
+  string, // 6: enName
+  string, // 7: suborder
+  string, // 8: suborderZh
+  string, // 9: family
+  string, // 10: familyZh
+  string, // 11: genus
+  string, // 12: genusZh
+  string, // 13: iucn
+  string, // 14: north
+  string, // 15: central
+  string, // 16: south
+  number, // 17: coiFlag (1/0/-1)
+  number, // 18: sharedWithHK (0/1)
+  number, // 19: inatTaxonId (0 if unknown)
+  number, // 20: checklistNo
+  string[], // 21: synonyms
+];
+
+interface VietnamOdonataVaultPayload {
+  generatedAt: string;
+  regionCode: string;
+  sourceTitle: string;
+  totalSpecies: number;
+  species: VietnamOdonataTuple[];
+}
+
+export function loadVietnamOdonataChecklist(): Promise<
+  OfficialChecklistSpecies[]
+> {
+  if (!vietnamOdonataPromise) {
+    vietnamOdonataPromise = fetchDecryptedVaultShard<VietnamOdonataVaultPayload>(
+      'vault-vn-odonata.enc.json'
+    )
+      .then((payload) =>
+        (payload.species || []).map((t) => ({
+          id: t[0],
+          scientificName: t[1],
+          authority: t[2] || undefined,
+          zhName: t[3] || '',
+          zhNameSource: t[4] || undefined,
+          zhNameTw: t[5] || undefined,
+          enName: t[6] || '',
+          kingdom: 'Animalia' as BioKingdom,
+          kingdomZh: '動物界',
+          phylum: 'Arthropoda',
+          phylumZh: '節肢動物門',
+          className: 'Insecta',
+          classZh: '昆蟲綱',
+          order: 'Odonata',
+          orderZh: '蜻蛉目',
+          suborder: t[7] || '',
+          suborderZh: t[8] || '',
+          family: t[9] || '',
+          familyZh: t[10] || '',
+          genus: t[11] || extractGenusName(t[1]),
+          genusZh: t[12] || '',
+          iucnCategory: t[13] || undefined,
+          regionDistribution:
+            t[14] || t[15] || t[16]
+              ? {
+                  north: t[14] || undefined,
+                  central: t[15] || undefined,
+                  south: t[16] || undefined,
+                }
+              : undefined,
+          coiBarcodeAvailable: t[17] === 1 ? true : t[17] === 0 ? false : null,
+          sharedWithHK: t[18] === 1,
+          inatTaxonId: t[19] > 0 ? t[19] : undefined,
+          synonyms: Array.isArray(t[21]) && t[21].length > 0 ? t[21] : undefined,
+          checklistEn: 'Checklist of Vietnam Odonata (2026)',
+          checklistZh: '越南蜻蜓名錄（2026 · 499 種）',
+          sourceKind: 'vn_odonata_checklist' as const,
+          regionCode: 'VN',
+        }))
+      )
+      .catch((err) => {
+        vietnamOdonataPromise = null;
+        throw err;
+      });
+  }
+  return vietnamOdonataPromise;
+}
+
+/**
+ * Loads the complete species catalog for any selected country/region:
+ *  - 'HK': Official Hong Kong multi-kingdom catalog (15,815 spp.) + any custom GBIF HK batches
+ *  - 'VN': Built-in Vietnam Odonata checklist (499 spp.) + any custom GBIF VN batches
+ *  - Any other 2-letter ISO code: Custom GBIF-imported batches for that country
+ */
+export async function loadBiodiversityForRegion(
+  regionCode: string,
+  customSpeciesForRegion: OfficialChecklistSpecies[] = []
+): Promise<OfficialChecklistSpecies[]> {
+  const code = String(regionCode || 'HK').trim().toUpperCase();
+  let base: OfficialChecklistSpecies[] = [];
+  if (code === 'HK') {
+    base = await loadAllOfficialBiodiversity();
+  } else if (code === 'VN') {
+    base = await loadVietnamOdonataChecklist().catch(
+      () => [] as OfficialChecklistSpecies[]
+    );
+  }
+  if (customSpeciesForRegion.length === 0) return base;
+
+  const seenBins = new Set(base.map((s) => normalizeBinomialKey(s.scientificName)));
+  const extras: OfficialChecklistSpecies[] = [];
+  for (const sp of customSpeciesForRegion) {
+    const bin = normalizeBinomialKey(sp.scientificName);
+    if (bin && seenBins.has(bin)) continue;
+    if (bin) seenBins.add(bin);
+    extras.push(sp);
+  }
+  return [...base, ...extras];
 }
 
 export function loadEBirdHKBundle(): Promise<EBirdHKBundle> {

@@ -39,6 +39,7 @@ const VAULT_FILES = [
   { src: 'literature-index.json', out: 'vault-literature-index.enc.json' },
   { src: 'literature-full.json', out: 'vault-literature-full.enc.json' },
   { src: 'ebird-hk.json', out: 'vault-ebird.enc.json' },
+  { src: 'vietnam-odonata.json', out: 'vault-vn-odonata.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [

@@ -4,8 +4,16 @@ import {
   exploreINatAreaObservations,
   fetchGenusHKSpeciesGallery,
   fetchSpeciesHKMapPoints,
+  fetchTaiwanCommonName,
   fetchTaxonHKSpeciesGallery,
 } from '../inaturalist';
+import { importGbifCountryTaxonChecklist } from '../gbifRegionImporter';
+import {
+  deleteCustomRegionBatch,
+  getAvailableRegions,
+  loadCustomRegionBatches,
+  upsertCustomRegionBatch,
+} from '../regionRegistry';
 import {
   clearTreeNavState,
   loadTreeNavState,
@@ -764,5 +772,92 @@ describe('Tree of Life Builder, Personal Taxon Notes & Authoritative Lookup', ()
     expect(res.species).toHaveLength(0);
     // Must NEVER issue an unfiltered /observations or /species_counts query!
     expect(called.some((u) => u.includes('/observations'))).toBe(false);
+  });
+
+  it('fetches authoritative Taiwan Chinese common name (locale=zh-TW, preferred_place_id=7887) and imports country checklists from GBIF', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        if (u.includes('locale=zh-TW') && u.includes('preferred_place_id=7887')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [{ name: 'Trithemis festiva', preferred_common_name: '樂仙蜻蜓' }],
+            }),
+          };
+        }
+        if (u.includes('api.gbif.org/v1/species/match')) {
+          return {
+            ok: true,
+            json: async () => ({
+              matchType: 'EXACT',
+              usageKey: 789,
+              scientificName: 'Odonata',
+              canonicalName: 'Odonata',
+              rank: 'ORDER',
+              kingdom: 'Animalia',
+              phylum: 'Arthropoda',
+              class: 'Insecta',
+              order: 'Odonata',
+            }),
+          };
+        }
+        if (u.includes('api.gbif.org/v1/occurrence/search')) {
+          return {
+            ok: true,
+            json: async () => ({
+              count: 420,
+              facets: [
+                {
+                  field: 'SPECIES_KEY',
+                  counts: [{ name: '1428645', count: 120 }],
+                },
+              ],
+            }),
+          };
+        }
+        if (u.includes('api.gbif.org/v1/species/1428645')) {
+          return {
+            ok: true,
+            json: async () => ({
+              key: 1428645,
+              canonicalName: 'Orthetrum sabina',
+              authorship: '(Drury, 1773)',
+              kingdom: 'Animalia',
+              phylum: 'Arthropoda',
+              class: 'Insecta',
+              order: 'Odonata',
+              family: 'Libellulidae',
+              genus: 'Orthetrum',
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      })
+    );
+
+    const tw = await fetchTaiwanCommonName('Trithemis festiva', 114476);
+    expect(tw).toEqual({ name: '樂仙蜻蜓', source: 'iNaturalist (zh-TW)' });
+
+    const batch = await importGbifCountryTaxonChecklist({
+      countryCode: 'TW',
+      taxonName: 'Odonata',
+      rank: 'ORDER',
+      maxSpecies: 50,
+    });
+    expect(batch.countryCode).toBe('TW');
+    expect(batch.inatPlaceId).toBe(7887);
+    expect(batch.species).toHaveLength(1);
+    expect(batch.species[0].scientificName).toBe('Orthetrum sabina');
+    expect(batch.species[0].sourceKind).toBe('gbif_country');
+
+    const saved = upsertCustomRegionBatch([], batch);
+    expect(loadCustomRegionBatches()).toHaveLength(1);
+    expect(getAvailableRegions(saved).map((r) => r.code)).toEqual(['HK', 'VN', 'TW']);
+
+    const afterDelete = deleteCustomRegionBatch(saved, batch.id);
+    expect(afterDelete).toHaveLength(0);
+    expect(getAvailableRegions(afterDelete).map((r) => r.code)).toEqual(['HK', 'VN']);
   });
 });

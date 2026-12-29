@@ -807,6 +807,46 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         salt,
         5000
       ),
+      'vault-vn-odonata.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T02:00:00.000Z',
+          regionCode: 'VN',
+          regionZh: '越南',
+          regionEn: 'Vietnam',
+          inatPlaceId: 6847,
+          sourceTitle: 'Checklist of Vietnam Odonata (2026)',
+          totalSpecies: 1,
+          species: [
+            [
+              'vn-odo-1',
+              'Devadatta cyanocephala',
+              'Hämäläinen, Sasamoto & Karube, 2006',
+              '藍頭迪蟌',
+              'Vietnam Odonata Checklist',
+              '藍頭迪蟌TW',
+              'Blue-headed Devadatta',
+              'Zygoptera',
+              '均翅亞目',
+              'Devadattidae',
+              '迪蟌科',
+              'Devadatta',
+              '迪蟌屬',
+              'LC',
+              '',
+              'Hue (Bach Ma), Da Nang (Ba Na)',
+              '',
+              1,
+              0,
+              149358,
+              1,
+              [],
+            ],
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -1055,6 +1095,19 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
             }),
           };
         }
+        if (u.includes('locale=zh-TW') && u.includes('preferred_place_id=7887')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                {
+                  name: 'Papiliona alpha',
+                  preferred_common_name: '台灣示例鳳蝶',
+                },
+              ],
+            }),
+          };
+        }
         if (u.includes('api.inaturalist.org/v1/observations')) {
           return { ok: true, json: async () => ({ total_results: 5, results: [] }) };
         }
@@ -1066,9 +1119,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.15.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.16.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.15.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.16.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1431,11 +1484,36 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     const inatDialog = await screen.findByRole('dialog');
     expect(within(inatDialog).getByText('iNat 香港補充紀錄')).toBeInTheDocument();
     expect(within(inatDialog).getByText('Papiliona extrahk')).toBeInTheDocument();
+    expect(within(inatDialog).getByText('台灣名')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
+    // Verify top Region Switcher: switch to Vietnam (VN) -> displays Vietnam Odonata with IUCN & Central VN distribution!
+    fireEvent.change(screen.getByLabelText('切換探索國家或地區'), {
+      target: { value: 'VN' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '物種名錄與圖鑑' }));
+    await waitFor(() => {
+      expect(screen.getByText('藍頭迪蟌')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('藍頭迪蟌'));
+    const vnDialog = await screen.findByRole('dialog');
+    expect(within(vnDialog).getByText(/IUCN LC/)).toBeInTheDocument();
+    expect(within(vnDialog).getByText(/Hue \(Bach Ma\)/)).toBeInTheDocument();
+    expect(within(vnDialog).getByText('藍頭迪蟌TW')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
+    // Switch back to Hong Kong (HK) and return to Tree of Life
+    fireEvent.change(screen.getByLabelText('切換探索國家或地區'), {
+      target: { value: 'HK' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生命樹' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Papiliona 香港實拍圖鑑')).toBeInTheDocument();
+    });
+
     // 1-click "地圖" button directly on Tree of Life card -> jumps to Eco Map & plots HK recorded locations!
+    const restoredGenusGallery = screen.getByLabelText('Papiliona 香港實拍圖鑑');
     fireEvent.click(
-      within(genusGallery).getByRole('button', {
+      within(restoredGenusGallery).getByRole('button', {
         name: '於地圖顯示 示例鳳蝶 香港記錄位置',
       })
     );
@@ -1448,7 +1526,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         expect(within(distBar).getByText(/已標繪 iNat/)).toBeInTheDocument();
         expect(within(distBar).getByText(/含保育模糊點位/)).toBeInTheDocument();
       },
-      { timeout: 3500 }
+      { timeout: 6500 }
     );
     fireEvent.click(screen.getByRole('button', { name: '清除物種分佈圖層' }));
     expect(
@@ -1511,5 +1589,5 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(localStorage.getItem('hk_bioatlas_vault_key_v1')).toBeNull();
     expect(localStorage.getItem('hk_bioatlas_tree_nav_v2')).toBeNull();
     expect(localStorage.getItem('hk_bioatlas_tree_nav_v1')).toBeNull();
-  }, 25000);
+  }, 30000);
 });

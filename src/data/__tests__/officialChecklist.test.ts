@@ -97,6 +97,7 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       'hkdragonfly_species_guide.csv',
       'ebird_hk_hotspots.csv',
       'ebird_hk_species_codes.csv',
+      'vietnam_odonata_checklist.csv',
     ];
 
     for (const file of expectedFiles) {
@@ -188,5 +189,21 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
         `scripts/${file} must not hardcode UUID API keys`
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
+
+    // Verify all 14 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    const encFiles = fs
+      .readdirSync(path.join(PUBLIC_DIR, 'data'))
+      .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
+    expect(encFiles.length).toBe(14);
+    expect(encFiles).toContain('vault-vn-odonata.enc.json');
+    const salts = new Set(
+      encFiles.map((f) => {
+        const parsed = JSON.parse(
+          fs.readFileSync(path.join(PUBLIC_DIR, 'data', f), 'utf8')
+        );
+        return parsed.salt;
+      })
+    );
+    expect(salts.size).toBe(1);
   });
 });
