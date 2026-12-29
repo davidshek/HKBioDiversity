@@ -283,7 +283,9 @@ export interface OfficialChecklistSpecies {
     | 'ebird'
     | 'inat_hk'
     | 'vn_odonata_checklist'
-    | 'gbif_country';
+    | 'gbif_country'
+    | 'cn_spiders_atlas'
+    | 'cn_dragonflies_atlas';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
   ebirdSpeciesCode?: string;
@@ -613,7 +615,9 @@ export interface LiteratureJumpRequest {
     | 'hk-biodiversity'
     | 'dragonflies-1995'
     | 'dragonflies-2004'
-    | 'jidf-reels';
+    | 'jidf-reels'
+    | 'cn-spiders-2017'
+    | 'cn-dragonflies-2019';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -797,7 +801,7 @@ export interface GenusHKGalleryResult {
 
 export interface TaxonHKGalleryResult {
   taxonName: string;
-  rank: 'order' | 'family' | 'genus';
+  rank: 'class' | 'order' | 'family' | 'genus';
   inatTaxonId: number | null;
   inatUrl: string;
   hkTotalSpeciesCount: number;
@@ -1112,4 +1116,148 @@ export interface SpiderPlatesVaultBundle {
   generatedAt: string;
   totalPlates: number;
   byFamily: Record<string, { family: string; zhName: string; dataUri: string }>;
+}
+
+export interface CnSpiderFamilyProfile {
+  family: string;
+  zhName: string;
+  bookPage: number;
+  pdfPage: number;
+  descriptionZh: string;
+  speciesCount: number;
+  hasPlate: boolean;
+  platePdfPage?: number;
+}
+
+export interface CnSpiderSpeciesAccount {
+  id: string;
+  scientificName: string;
+  zhName: string;
+  zhNameSimplified?: string;
+  family: string;
+  familyZh: string;
+  genus: string;
+  genusZh?: string;
+  diagnosisZh: string;
+  habitsZh: string;
+  distributionZh: string;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+  inHK?: boolean;
+}
+
+export interface CnSpidersIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceTitleEn: string;
+  authors: string;
+  publisher: string;
+  totalFamilies: number;
+  totalSpecies: number;
+  hkMatchedCount: number;
+  familiesByName: Record<string, CnSpiderFamilyProfile>;
+  generaList: Array<{
+    genus: string;
+    genusZh: string;
+    family: string;
+    familyZh: string;
+    speciesCount: number;
+  }>;
+  species: CnSpiderSpeciesAccount[];
+  bySci: Record<string, number>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface CnAtlasPlateItem {
+  id: string;
+  key: string;
+  titleZh: string;
+  subtitleZh?: string;
+  bookPage?: number;
+  pdfPage: number;
+  dataUri: string;
+}
+
+export interface CnSpidersPlatesBundle {
+  generatedAt: string;
+  totalPlates: number;
+  byFamily: Record<string, CnAtlasPlateItem>;
+  plates: CnAtlasPlateItem[];
+}
+
+export interface CnDragonflyTaxonProfile {
+  rank: 'family' | 'genus';
+  name: string;
+  zhName: string;
+  authorYear?: string;
+  suborder?: string;
+  suborderZh?: string;
+  family?: string;
+  familyZh?: string;
+  descriptionZh: string;
+  descriptionEn?: string;
+  volume: 1 | 2;
+  bookPage: number;
+  pdfPage: number;
+}
+
+export interface CnDragonflySpeciesAccount {
+  id: string;
+  scientificName: string;
+  authority?: string;
+  zhName: string;
+  zhNameSimplified?: string;
+  suborder: string;
+  suborderZh: string;
+  family: string;
+  familyZh: string;
+  genus: string;
+  genusZh: string;
+  morphologyZh: string;
+  measurementsZh: string;
+  habitatZh: string;
+  distributionZh: string;
+  flightSeasonZh: string;
+  identificationEn?: string;
+  volume: 1 | 2;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+  inHK?: boolean;
+  inVN?: boolean;
+}
+
+export interface CnDragonfliesIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceTitleEn: string;
+  authors: string;
+  publisher: string;
+  totalFamilies: number;
+  totalGenera: number;
+  totalSpecies: number;
+  hkMatchedCount: number;
+  vnMatchedCount: number;
+  familiesByName: Record<string, CnDragonflyTaxonProfile>;
+  generaByName: Record<string, CnDragonflyTaxonProfile>;
+  generaList: Array<{
+    genus: string;
+    genusZh: string;
+    family: string;
+    familyZh: string;
+    suborder: string;
+    suborderZh: string;
+    speciesCount: number;
+  }>;
+  species: CnDragonflySpeciesAccount[];
+  bySci: Record<string, number>;
+  aliasToSci: Record<string, string>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface CnDragonfliesPlatesBundle {
+  generatedAt: string;
+  totalPlates: number;
+  plates: CnAtlasPlateItem[];
 }

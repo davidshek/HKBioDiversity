@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  findCnDragonflyAccount,
+  findCnSpiderAccount,
   findDragonflyBookAccount,
   findReelsAssessmentForSpecies,
   matchCuratedSpeciesId,
@@ -11,6 +13,8 @@ import {
 } from '../../services/officialChecklist';
 import { buildTreeOfLife } from '../../services/treeOfLifeBuilder';
 import type {
+  CnDragonfliesIndexBundle,
+  CnSpidersIndexBundle,
   DragonflyBooksIndexBundle,
   HostRelationRecord,
   JidfDragonflyIndexBundle,
@@ -195,11 +199,11 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
 
-    // Verify all 23 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    // Verify all 27 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
     const encFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'data'))
       .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
-    expect(encFiles.length).toBe(23);
+    expect(encFiles.length).toBe(27);
     expect(encFiles).toContain('vault-vn-odonata.enc.json');
     expect(encFiles).toContain('vault-sssi.enc.json');
     expect(encFiles).toContain('vault-sssi-maps.enc.json');
@@ -210,6 +214,10 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(encFiles).toContain('vault-jidf-tables.enc.json');
     expect(encFiles).toContain('vault-spiders-index.enc.json');
     expect(encFiles).toContain('vault-spiders-plates.enc.json');
+    expect(encFiles).toContain('vault-cn-spiders-index.enc.json');
+    expect(encFiles).toContain('vault-cn-spiders-plates.enc.json');
+    expect(encFiles).toContain('vault-cn-dragonflies-index.enc.json');
+    expect(encFiles).toContain('vault-cn-dragonflies-plates.enc.json');
     const salts = new Set(
       encFiles.map((f) => {
         const parsed = JSON.parse(
@@ -313,12 +321,118 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       },
     ];
 
-    const tree = buildTreeOfLife([], { extraSpiderFamilies: extraSpiders });
+    const tree = buildTreeOfLife([], {
+      extraSpiderFamilies: extraSpiders,
+      extraCnSpiderGenera: [
+        {
+          genus: 'Draconarius',
+          genusZh: '龍隙蛛屬',
+          family: 'Agelenidae',
+          familyZh: '漏斗蛛科',
+          speciesCount: 5,
+        },
+      ],
+      extraCnDragonflyGenera: [
+        {
+          genus: 'Hylaeothemis',
+          genusZh: '沼蜻屬',
+          family: 'Libellulidae',
+          familyZh: '蜻科',
+          suborder: 'Anisoptera',
+          suborderZh: '差翅亞目',
+          speciesCount: 1,
+        },
+      ],
+    });
     const araneae = tree.byKey['order:Araneae'];
     expect(araneae).toBeDefined();
     expect(araneae.childrenKeys).toContain('family:Liphistiidae');
     expect(araneae.childrenKeys).toContain('family:Araneidae');
     expect(tree.byKey['family:Liphistiidae'].isStudyReferenceOnly).toBe(true);
     expect(tree.byKey['family:Liphistiidae'].zhName).toBe('節板蛛科');
+    expect(tree.byKey['genus:Draconarius'].isStudyReferenceOnly).toBe(true);
+    expect(tree.byKey['genus:Draconarius'].speciesCount).toBe(0);
+    expect(tree.byKey['genus:Draconarius'].cnStudySpeciesCount).toBe(5);
+    expect(tree.byKey['genus:Hylaeothemis'].isStudyReferenceOnly).toBe(true);
+    expect(tree.byKey['genus:Hylaeothemis'].cnStudySpeciesCount).toBe(1);
+
+    const mockCnSpiders: CnSpidersIndexBundle = {
+      generatedAt: '2026-12-29T08:00:00Z',
+      sourceTitle: '《中國蜘蛛生態大圖鑑》',
+      sourceTitleEn: 'Chinese Spiders Illustrated',
+      authors: '張志升、王露雨',
+      publisher: '重慶大學出版社',
+      totalFamilies: 1,
+      totalSpecies: 1,
+      hkMatchedCount: 0,
+      familiesByName: {},
+      generaList: [],
+      species: [
+        {
+          id: 'cnsp-1',
+          scientificName: 'Draconarius exiguus',
+          zhName: '小腔龍隙蛛',
+          family: 'Agelenidae',
+          familyZh: '漏斗蛛科',
+          genus: 'Draconarius',
+          diagnosisZh: '雄蛛體長 4–6 mm。',
+          habitsZh: '落葉層結漏斗網。',
+          distributionZh: '重慶。',
+          bookPage: 32,
+          pdfPage: 50,
+          chapterId: 'cnsp-agelenidae',
+        },
+      ],
+      bySci: { 'draconarius exiguus': 0 },
+      chapters: [],
+    };
+    expect(
+      findCnSpiderAccount(mockCnSpiders, 'Draconarius exiguus')?.zhName
+    ).toBe('小腔龍隙蛛');
+
+    const mockCnDf: CnDragonfliesIndexBundle = {
+      generatedAt: '2026-12-29T08:00:00Z',
+      sourceTitle: '《中國蜻蜓大圖鑑》',
+      sourceTitleEn: 'Dragonflies and Damselflies of China',
+      authors: '張浩淼',
+      publisher: '重慶大學出版社',
+      totalFamilies: 1,
+      totalGenera: 1,
+      totalSpecies: 1,
+      hkMatchedCount: 1,
+      vnMatchedCount: 1,
+      familiesByName: {},
+      generaByName: {},
+      generaList: [],
+      species: [
+        {
+          id: 'cndf-1',
+          scientificName: 'Acisoma panorpoides',
+          zhName: '錐腹蜻',
+          suborder: 'Anisoptera',
+          suborderZh: '差翅亞目',
+          family: 'Libellulidae',
+          familyZh: '蜻科',
+          genus: 'Acisoma',
+          genusZh: '錐腹蜻屬',
+          morphologyZh: '雄性複眼藍色。',
+          measurementsZh: '體長 25–28 mm。',
+          habitatZh: '沼澤、池塘。',
+          distributionZh: '中國南方；亞洲廣布。',
+          flightSeasonZh: '全年可見。',
+          volume: 2,
+          bookPage: 747,
+          pdfPage: 8,
+          chapterId: 'cndf-libellulidae',
+          inHK: true,
+        },
+      ],
+      bySci: { 'acisoma panorpoides': 0 },
+      aliasToSci: {},
+      chapters: [],
+    };
+    expect(
+      findCnDragonflyAccount(mockCnDf, 'Acisoma panorpoides')?.measurementsZh
+    ).toContain('25–28 mm');
   });
 });

@@ -1021,6 +1021,115 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         salt,
         5000
       ),
+      'vault-cn-spiders-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T08:00:00.000Z',
+          sourceTitle: '《中國蜘蛛生態大圖鑑》',
+          sourceTitleEn: 'Chinese Spiders Illustrated',
+          authors: '張志升、王露雨',
+          publisher: '重慶大學出版社',
+          totalFamilies: 1,
+          totalSpecies: 1,
+          hkMatchedCount: 0,
+          familiesByName: {
+            agelenidae: {
+              family: 'Agelenidae',
+              zhName: '漏斗蛛科',
+              bookPage: 25,
+              pdfPage: 43,
+              descriptionZh: '漏斗蛛科多於落葉與灌叢結漏斗狀網。',
+              speciesCount: 1,
+              hasPlate: false,
+            },
+          },
+          generaList: [
+            {
+              genus: 'Draconarius',
+              genusZh: '龍隙蛛屬',
+              family: 'Agelenidae',
+              familyZh: '漏斗蛛科',
+              speciesCount: 1,
+            },
+          ],
+          species: [
+            {
+              id: 'cnsp-test-1',
+              scientificName: 'Draconarius exiguus',
+              zhName: '小腔龍隙蛛',
+              family: 'Agelenidae',
+              familyZh: '漏斗蛛科',
+              genus: 'Draconarius',
+              genusZh: '龍隙蛛屬',
+              diagnosisZh: '雄蛛體長 4–6 mm，腹部具人字形斑紋。',
+              habitsZh: '於落葉層結漏斗網。',
+              distributionZh: '重慶、貴州。',
+              bookPage: 32,
+              pdfPage: 50,
+              chapterId: 'cnsp-agelenidae',
+            },
+          ],
+          bySci: { 'draconarius exiguus': 0 },
+          chapters: [],
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-cn-dragonflies-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T08:00:00.000Z',
+          sourceTitle: '《中國蜻蜓大圖鑑》',
+          sourceTitleEn: 'Dragonflies and Damselflies of China',
+          authors: '張浩淼',
+          publisher: '重慶大學出版社',
+          totalFamilies: 1,
+          totalGenera: 1,
+          totalSpecies: 1,
+          hkMatchedCount: 1,
+          vnMatchedCount: 0,
+          familiesByName: {},
+          generaByName: {},
+          generaList: [
+            {
+              genus: 'Hylaeothemis',
+              genusZh: '沼蜻屬',
+              family: 'Libellulidae',
+              familyZh: '蜻科',
+              suborder: 'Anisoptera',
+              suborderZh: '差翅亞目',
+              speciesCount: 1,
+            },
+          ],
+          species: [
+            {
+              id: 'cndf-test-1',
+              scientificName: 'Hylaeothemis clementia',
+              zhName: '沼蜻',
+              suborder: 'Anisoptera',
+              suborderZh: '差翅亞目',
+              family: 'Libellulidae',
+              familyZh: '蜻科',
+              genus: 'Hylaeothemis',
+              genusZh: '沼蜻屬',
+              morphologyZh: '體黑色具黃斑。',
+              measurementsZh: '體長 32 mm。',
+              habitatZh: '熱帶雨林小型池塘。',
+              distributionZh: '雲南、海南。',
+              flightSeasonZh: '5–8 月。',
+              volume: 2,
+              bookPage: 780,
+              pdfPage: 50,
+              chapterId: 'cndf-libellulidae',
+            },
+          ],
+          bySci: { 'hylaeothemis clementia': 0 },
+          aliasToSci: {},
+          chapters: [],
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -1325,9 +1434,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.18.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.19.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.18.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.19.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1623,9 +1732,32 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     });
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Verify new Tree of Life tab: jump to Family Papilionidae -> 1-click toggle Visual Photo Mode + Month/Place Filter!
+    // Verify new Tree of Life tab: Class-level visual gallery toggle + 1-click hide/show non-HK study genera!
     fireEvent.click(screen.getByRole('button', { name: '生命樹' }));
     const treeSearch = await screen.findByLabelText('搜尋生命樹分類節點');
+    // 1) Class level (Insecta) now supports 1-click toggle to Hong Kong Visual Field-Guide!
+    fireEvent.change(treeSearch, { target: { value: 'Insecta' } });
+    fireEvent.click(await screen.findByRole('button', { name: /昆蟲綱/ }));
+    expect(
+      screen.getByRole('button', { name: '切換成香港圖鑑（圖示）' })
+    ).toBeInTheDocument();
+
+    // 2) Family Libellulidae includes China Dragonfly Atlas non-HK genus (沼蜻屬 Hylaeothemis) with 1-click hide/show toggle!
+    fireEvent.change(treeSearch, { target: { value: 'Libellulidae' } });
+    fireEvent.click(await screen.findByRole('button', { name: /蜻科/ }));
+    const childListSection = screen.getByLabelText('下層分類節點清單');
+    expect(within(childListSection).getByText('沼蜻屬')).toBeInTheDocument();
+    const hideStudyBtn = within(childListSection).getByRole('button', {
+      name: /只看香港（收埋 \d+ 個非香港類群）/,
+    });
+    fireEvent.click(hideStudyBtn);
+    expect(within(childListSection).queryByText('沼蜻屬')).not.toBeInTheDocument();
+    fireEvent.click(
+      within(childListSection).getByRole('button', { name: /已收埋 \d+ 個非香港類群/ })
+    );
+    expect(within(childListSection).getByText('沼蜻屬')).toBeInTheDocument();
+
+    // 3) Jump to Family Papilionidae -> 1-click toggle Visual Photo Mode + Month/Place Filter!
     fireEvent.change(treeSearch, { target: { value: 'Papilionidae' } });
     fireEvent.click(await screen.findByRole('button', { name: /鳳蝶科/ }));
     fireEvent.click(screen.getByRole('button', { name: '切換成香港圖鑑（圖示）' }));

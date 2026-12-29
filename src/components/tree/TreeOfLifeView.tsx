@@ -33,8 +33,14 @@ import {
 import { MONTH_LABELS } from '../../data/constants';
 import { fetchTaxonHKSpeciesGallery } from '../../services/inaturalist';
 import {
+  buildCnDragonflyOfficialRecord,
+  buildCnSpiderOfficialRecord,
   extractGenusName,
   loadBiodiversityForRegion,
+  loadCnDragonfliesIndex,
+  loadCnDragonfliesPlates,
+  loadCnSpidersIndex,
+  loadCnSpidersPlates,
   loadDragonflyBooksIndex,
   loadEBirdHKBundle,
   loadSpiderBooksIndex,
@@ -80,6 +86,11 @@ import {
 } from '../../services/treeNavigationStorage';
 import type {
   BuiltinDichotomousKey,
+  CnAtlasPlateItem,
+  CnDragonfliesIndexBundle,
+  CnDragonflyTaxonProfile,
+  CnSpiderFamilyProfile,
+  CnSpidersIndexBundle,
   DichotomousKey,
   DichotomousKeyCouplet,
   DragonflyAnatomyDiagram,
@@ -118,6 +129,7 @@ interface MergedTaxonSpeciesCard {
   hasPhoto: boolean;
   hkObsCount: number;
   isInatOnly: boolean;
+  isCnAtlasStudy?: boolean;
   matchedSpatioTemporal: boolean;
 }
 
@@ -274,6 +286,27 @@ export function TreeOfLifeView({
     dataUri: string;
   } | null>(null);
 
+  // Chinese Spiders Atlas (71 families, 1,139 species) & Chinese Dragonflies Atlas (23 families, 175 genera, 820 species)
+  const [cnSpidersIndex, setCnSpidersIndex] =
+    useState<CnSpidersIndexBundle | null>(null);
+  const [cnSpidersPlatesByFamily, setCnSpidersPlatesByFamily] = useState<Record<
+    string,
+    CnAtlasPlateItem
+  > | null>(null);
+  const [loadingCnSpiderPlate, setLoadingCnSpiderPlate] = useState(false);
+  const [showCnSpiderPlate, setShowCnSpiderPlate] = useState(false);
+
+  const [cnDragonfliesIndex, setCnDragonfliesIndex] =
+    useState<CnDragonfliesIndexBundle | null>(null);
+  const [cnDfOverviewPlates, setCnDfOverviewPlates] = useState<
+    CnAtlasPlateItem[] | null
+  >(null);
+  const [loadingCnDfPlates, setLoadingCnDfPlates] = useState(false);
+  const [showCnDfPlatesDrawer, setShowCnDfPlatesDrawer] = useState(false);
+
+  // 1-click toggle to hide/show non-HK study genera/families/species (中國大圖鑑 / 世界蜘蛛科)
+  const [hideNonHkStudy, setHideNonHkStudy] = useState(false);
+
   // Visual HK Field-Guide (Order / Family / Genus via iNaturalist HK place_id=7613)
   const [taxonGallery, setTaxonGallery] = useState<TaxonHKGalleryResult | null>(
     null
@@ -339,10 +372,18 @@ export function TreeOfLifeView({
       activeRegion === 'HK'
         ? loadSpiderBooksIndex().catch(() => null)
         : Promise.resolve(null),
+      activeRegion === 'HK'
+        ? loadCnSpidersIndex().catch(() => null)
+        : Promise.resolve(null),
+      activeRegion === 'HK'
+        ? loadCnDragonfliesIndex().catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([all, ebirdBundle, spiderIdx]) => {
+      .then(([all, ebirdBundle, spiderIdx, cnSpIdx, cnDfIdx]) => {
         if (cancelled) return;
         setSpiderBooksIndex(spiderIdx);
+        setCnSpidersIndex(cnSpIdx);
+        setCnDragonfliesIndex(cnDfIdx);
         const ebirdOrderBySci: Record<string, number> = {};
         if (ebirdBundle?.bySci) {
           for (const [sci, meta] of Object.entries(ebirdBundle.bySci)) {
@@ -354,6 +395,8 @@ export function TreeOfLifeView({
         const built = buildTreeOfLife(all, {
           ebirdOrderBySci,
           extraSpiderFamilies: spiderIdx?.familiesList,
+          extraCnSpiderGenera: cnSpIdx?.generaList,
+          extraCnDragonflyGenera: cnDfIdx?.generaList,
         });
         setTreeIndex(built);
         setSelectedKey((prev) => {
@@ -412,6 +455,7 @@ export function TreeOfLifeView({
   }, [treeIndex, selectedKey]);
 
   const supportsVisualGallery =
+    selectedNode?.rank === 'class' ||
     selectedNode?.rank === 'order' ||
     selectedNode?.rank === 'family' ||
     selectedNode?.rank === 'genus';
@@ -476,6 +520,69 @@ export function TreeOfLifeView({
       null
     );
   }, [selectedNode, spiderBooksIndex]);
+
+  const currentCnSpiderFamily = useMemo<CnSpiderFamilyProfile | null>(() => {
+    if (!selectedNode || selectedNode.rank !== 'family' || !cnSpidersIndex) {
+      return null;
+    }
+    return (
+      cnSpidersIndex.familiesByName[
+        selectedNode.scientificName.toLowerCase()
+      ] ?? null
+    );
+  }, [selectedNode, cnSpidersIndex]);
+
+  const currentCnDragonflyTaxon = useMemo<CnDragonflyTaxonProfile | null>(() => {
+    if (!selectedNode || !cnDragonfliesIndex || !isInsideOdonata) return null;
+    const key = selectedNode.scientificName.toLowerCase();
+    if (selectedNode.rank === 'family') {
+      return cnDragonfliesIndex.familiesByName[key] ?? null;
+    }
+    if (selectedNode.rank === 'genus') {
+      return cnDragonfliesIndex.generaByName[key] ?? null;
+    }
+    return null;
+  }, [selectedNode, cnDragonfliesIndex, isInsideOdonata]);
+
+  async function handleToggleCnSpiderPlate() {
+    if (showCnSpiderPlate) {
+      setShowCnSpiderPlate(false);
+      return;
+    }
+    setShowCnSpiderPlate(true);
+    if (cnSpidersPlatesByFamily || loadingCnSpiderPlate) return;
+    setLoadingCnSpiderPlate(true);
+    try {
+      const bundle = await loadCnSpidersPlates();
+      const map: Record<string, CnAtlasPlateItem> = {};
+      for (const [k, v] of Object.entries(bundle.byFamily)) {
+        map[k.toLowerCase()] = v;
+      }
+      setCnSpidersPlatesByFamily(map);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingCnSpiderPlate(false);
+    }
+  }
+
+  async function handleToggleCnDfPlatesDrawer() {
+    if (showCnDfPlatesDrawer) {
+      setShowCnDfPlatesDrawer(false);
+      return;
+    }
+    setShowCnDfPlatesDrawer(true);
+    if (cnDfOverviewPlates || loadingCnDfPlates) return;
+    setLoadingCnDfPlates(true);
+    try {
+      const bundle = await loadCnDragonfliesPlates();
+      setCnDfOverviewPlates(bundle.plates || []);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingCnDfPlates(false);
+    }
+  }
 
   const filteredSpiderGlossary = useMemo(() => {
     if (!spiderBooksIndex?.glossary) return [];
@@ -606,11 +713,45 @@ export function TreeOfLifeView({
     return searchTreeNodes(treeIndex, jumpQuery, 18);
   }, [treeIndex, jumpQuery]);
 
+  const jumpCnSpeciesResults = useMemo<OfficialChecklistSpecies[]>(() => {
+    const q = jumpQuery.trim().toLowerCase();
+    if (q.length < 2 || activeRegion !== 'HK') return [];
+    const out: OfficialChecklistSpecies[] = [];
+    if (cnSpidersIndex) {
+      for (const sp of cnSpidersIndex.species) {
+        if (
+          sp.scientificName.toLowerCase().includes(q) ||
+          sp.zhName.toLowerCase().includes(q) ||
+          (sp.zhNameSimplified && sp.zhNameSimplified.toLowerCase().includes(q))
+        ) {
+          out.push(buildCnSpiderOfficialRecord(sp));
+          if (out.length >= 6) break;
+        }
+      }
+    }
+    if (cnDragonfliesIndex) {
+      let dfHits = 0;
+      for (const sp of cnDragonfliesIndex.species) {
+        if (
+          sp.scientificName.toLowerCase().includes(q) ||
+          sp.zhName.toLowerCase().includes(q) ||
+          (sp.zhNameSimplified && sp.zhNameSimplified.toLowerCase().includes(q))
+        ) {
+          out.push(buildCnDragonflyOfficialRecord(sp));
+          dfHits++;
+          if (dfHits >= 6) break;
+        }
+      }
+    }
+    return out;
+  }, [jumpQuery, activeRegion, cnSpidersIndex, cnDragonfliesIndex]);
+
   // Fetch Wikipedia authoritative summary when selectedNode changes (preserves restored visual mode!)
   useEffect(() => {
     setIsEditingNote(false);
     setIsAddingKey(false);
     setShowSpiderFamilyPlate(false);
+    setShowCnSpiderPlate(false);
     setTaxonGallery(null);
     setGalleryError(null);
 
@@ -661,12 +802,13 @@ export function TreeOfLifeView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSpatioTemporalFilter, galleryMonth, galleryPlaceId, galleryRadiusKm]);
 
-  // Fetch iNaturalist HK species visual gallery whenever visual mode is active (Order / Family / Genus)
+  // Fetch iNaturalist regional species visual gallery whenever visual mode is active (Class / Order / Family / Genus)
   useEffect(() => {
     if (
       !selectedNode ||
       !isVisualGalleryActive ||
-      (selectedNode.rank !== 'order' &&
+      (selectedNode.rank !== 'class' &&
+        selectedNode.rank !== 'order' &&
         selectedNode.rank !== 'family' &&
         selectedNode.rank !== 'genus')
     ) {
@@ -884,19 +1026,30 @@ export function TreeOfLifeView({
     return req;
   }
 
-  // Child nodes for current level (Kingdoms if root, otherwise selectedNode.childrenKeys)
-  const visibleChildren = useMemo<TreeTaxonNode[]>(() => {
+  const rawCurrentChildren = useMemo<TreeTaxonNode[]>(() => {
     if (!treeIndex) return [];
     const keys = selectedNode ? selectedNode.childrenKeys : treeIndex.rootKeys;
-    const nodes = keys.map((k) => treeIndex.byKey[k]).filter(Boolean);
+    return keys.map((k) => treeIndex.byKey[k]).filter(Boolean);
+  }, [treeIndex, selectedNode]);
+
+  const studyOnlyChildrenCount = useMemo(
+    () => rawCurrentChildren.filter((n) => n.isStudyReferenceOnly).length,
+    [rawCurrentChildren]
+  );
+
+  // Child nodes for current level (Kingdoms if root, otherwise selectedNode.childrenKeys)
+  const visibleChildren = useMemo<TreeTaxonNode[]>(() => {
+    const base = hideNonHkStudy
+      ? rawCurrentChildren.filter((n) => !n.isStudyReferenceOnly)
+      : rawCurrentChildren;
     const q = childFilter.trim().toLowerCase();
     const filtered = q
-      ? nodes.filter((n) =>
+      ? base.filter((n) =>
           `${n.zhName} ${n.scientificName}`.toLowerCase().includes(q)
         )
-      : nodes;
+      : base;
     return sortTreeChildNodes(filtered, childSort);
-  }, [treeIndex, selectedNode, childFilter, childSort]);
+  }, [rawCurrentChildren, hideNonHkStudy, childFilter, childSort]);
 
   const phyloMaps = useMemo(
     () => (treeIndex ? buildPhylogeneticRankMaps(treeIndex) : null),
@@ -926,8 +1079,10 @@ export function TreeOfLifeView({
     const matchedInatBins = new Set<string>();
     const merged: MergedTaxonSpeciesCard[] = [];
 
+    const officialBins = new Set<string>();
     for (const sp of nodeOfficialSpecies) {
       const bin = normalizeBinomialKey(sp.scientificName);
+      if (bin) officialBins.add(bin);
       const inatMatch = inatByBinomial.get(bin);
       if (inatMatch) matchedInatBins.add(bin);
       merged.push({
@@ -960,17 +1115,93 @@ export function TreeOfLifeView({
       });
     }
 
+    // Mix in China Spider Atlas / China Dragonfly Atlas study species (tagged '中國大圖鑑') unless hidden
+    if (activeRegion === 'HK' && !hideNonHkStudy) {
+      const targetNameLower = selectedNode.scientificName.toLowerCase();
+      if (cnSpidersIndex && (isInsideAraneae || targetNameLower === 'arachnida')) {
+        for (const sp of cnSpidersIndex.species) {
+          const matchesNode =
+            targetNameLower === 'arachnida' ||
+            selectedNode.rank === 'order' ||
+            (selectedNode.rank === 'family' &&
+              sp.family.toLowerCase() === targetNameLower) ||
+            (selectedNode.rank === 'genus' &&
+              sp.genus.toLowerCase() === targetNameLower);
+          if (!matchesNode) continue;
+          const bin = normalizeBinomialKey(sp.scientificName);
+          if (officialBins.has(bin) || matchedInatBins.has(bin)) continue;
+          officialBins.add(bin);
+          const inatMatch = inatByBinomial.get(bin);
+          merged.push({
+            key: `cnsp:${sp.id}`,
+            scientificName: sp.scientificName,
+            zhName: sp.zhName,
+            enName: '',
+            official: buildCnSpiderOfficialRecord(sp),
+            inat: inatMatch,
+            hasPhoto: Boolean(inatMatch?.photoUrl),
+            hkObsCount: inatMatch?.hkObsCount ?? 0,
+            isInatOnly: false,
+            isCnAtlasStudy: true,
+            matchedSpatioTemporal: Boolean(inatMatch),
+          });
+        }
+      }
+      if (cnDragonfliesIndex && (isInsideOdonata || targetNameLower === 'insecta')) {
+        for (const sp of cnDragonfliesIndex.species) {
+          const matchesNode =
+            targetNameLower === 'insecta' ||
+            selectedNode.rank === 'order' ||
+            (selectedNode.rank === 'family' &&
+              sp.family.toLowerCase() === targetNameLower) ||
+            (selectedNode.rank === 'genus' &&
+              sp.genus.toLowerCase() === targetNameLower);
+          if (!matchesNode) continue;
+          const bin = normalizeBinomialKey(sp.scientificName);
+          if (officialBins.has(bin) || matchedInatBins.has(bin)) continue;
+          officialBins.add(bin);
+          const inatMatch = inatByBinomial.get(bin);
+          merged.push({
+            key: `cndf:${sp.id}`,
+            scientificName: sp.scientificName,
+            zhName: sp.zhName,
+            enName: '',
+            official: buildCnDragonflyOfficialRecord(sp),
+            inat: inatMatch,
+            hasPhoto: Boolean(inatMatch?.photoUrl),
+            hkObsCount: inatMatch?.hkObsCount ?? 0,
+            isInatOnly: false,
+            isCnAtlasStudy: true,
+            matchedSpatioTemporal: Boolean(inatMatch),
+          });
+        }
+      }
+    }
+
     return merged;
-  }, [selectedNode, isVisualGalleryActive, nodeOfficialSpecies, taxonGallery]);
+  }, [
+    selectedNode,
+    isVisualGalleryActive,
+    nodeOfficialSpecies,
+    taxonGallery,
+    activeRegion,
+    hideNonHkStudy,
+    cnSpidersIndex,
+    cnDragonfliesIndex,
+    isInsideAraneae,
+    isInsideOdonata,
+  ]);
 
   const galleryStats = useMemo(() => {
     let official = 0;
     let inatAux = 0;
+    let cnAtlas = 0;
     let withPhoto = 0;
     let noPhoto = 0;
     let matchedSt = 0;
     for (const c of unifiedGalleryCards) {
       if (c.isInatOnly) inatAux++;
+      else if (c.isCnAtlasStudy) cnAtlas++;
       else official++;
       if (c.hasPhoto) withPhoto++;
       else noPhoto++;
@@ -980,6 +1211,7 @@ export function TreeOfLifeView({
       total: unifiedGalleryCards.length,
       official,
       inatAux,
+      cnAtlas,
       withPhoto,
       noPhoto,
       matchedSt,
@@ -988,7 +1220,7 @@ export function TreeOfLifeView({
 
   const displayedGalleryCards = useMemo(() => {
     const filtered = unifiedGalleryCards.filter((c) => {
-      if (galleryFilter === 'official') return !c.isInatOnly;
+      if (galleryFilter === 'official') return !c.isInatOnly && !c.isCnAtlasStudy;
       if (galleryFilter === 'inat') return c.isInatOnly;
       if (galleryFilter === 'matched_st') return c.matchedSpatioTemporal;
       if (galleryFilter === 'with_photo') return c.hasPhoto;
@@ -1062,6 +1294,7 @@ export function TreeOfLifeView({
     if (!treeIndex) return null;
     const node = treeIndex.byKey[nodeKey];
     if (!node) return null;
+    if (hideNonHkStudy && node.isStudyReferenceOnly) return null;
     const isSelected = selectedKey === node.key;
     const isExpanded = expandedSidebarKeys.has(node.key);
     const hasKids = node.childrenKeys.length > 0;
@@ -1152,7 +1385,9 @@ export function TreeOfLifeView({
 
   const totalPersonalNotes = Object.keys(taxonNotesMap).length;
   const isOrderOrFamily =
-    selectedNode?.rank === 'order' || selectedNode?.rank === 'family';
+    selectedNode?.rank === 'class' ||
+    selectedNode?.rank === 'order' ||
+    selectedNode?.rank === 'family';
 
   return (
     <div className="min-w-0 max-w-full space-y-3 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:space-y-4">
@@ -1465,7 +1700,7 @@ export function TreeOfLifeView({
             className="w-full min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
 
-          {jumpSearchResults.length > 0 && (
+          {(jumpSearchResults.length > 0 || jumpCnSpeciesResults.length > 0) && (
             <div className="absolute left-0 right-0 top-9 z-30 max-h-72 overflow-y-auto rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-xl">
               {jumpSearchResults.map((node) => (
                 <button
@@ -1491,10 +1726,45 @@ export function TreeOfLifeView({
                     )}
                   </div>
                   <span className="shrink-0 font-mono-sci text-[10px] text-[var(--text-muted)]">
-                    {node.speciesCount.toLocaleString()} 種
+                    {node.isStudyReferenceOnly
+                      ? node.studySourceTag || '學習專著'
+                      : `${node.speciesCount.toLocaleString()} 種`}
                   </span>
                 </button>
               ))}
+              {jumpCnSpeciesResults.length > 0 && (
+                <div className="mt-1 border-t border-[var(--border-subtle)] pt-1">
+                  <p className="px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                    《中國蜘蛛／蜻蜓大圖鑑》直達物種詳情
+                  </p>
+                  {jumpCnSpeciesResults.map((sp) => (
+                    <button
+                      key={sp.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectOfficialSpecies(sp);
+                        setJumpQuery('');
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-violet-500/12"
+                    >
+                      <div className="min-w-0 flex items-center gap-1.5">
+                        <span className="shrink-0 rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800 dark:text-violet-300">
+                          中國大圖鑑
+                        </span>
+                        <span className="truncate font-semibold text-[var(--text-primary)]">
+                          {sp.zhName}
+                        </span>
+                        <span className="truncate font-mono-sci text-[11px] italic text-[var(--text-muted)]">
+                          {sp.scientificName}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
+                        {sp.familyZh}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1592,10 +1862,18 @@ export function TreeOfLifeView({
                       </span>
                       <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] text-[var(--text-secondary)]">
                         {selectedNode.isStudyReferenceOnly
-                          ? '世界蜘蛛學習科（香港官方名錄暫無紀錄）'
+                          ? `${selectedNode.studySourceTag || '學習專著'}（香港官方名錄暫無紀錄${
+                              selectedNode.cnStudySpeciesCount
+                                ? ` · 中國大圖鑑收錄 ${selectedNode.cnStudySpeciesCount} 種`
+                                : ''
+                            }）`
                           : `${regionMeta.zhName}收錄 ${selectedNode.speciesCount.toLocaleString()} 種${
                               selectedNode.rank !== 'genus'
                                 ? ` · ${selectedNode.genusCount.toLocaleString()} 屬`
+                                : ''
+                            }${
+                              selectedNode.cnStudySpeciesCount
+                                ? ` · 中國大圖鑑 ${selectedNode.cnStudySpeciesCount} 種`
                                 : ''
                             }`}
                       </span>
@@ -1879,6 +2157,130 @@ export function TreeOfLifeView({
                   </div>
                 )}
 
+                {/* 1c. Chinese Spiders Atlas Family Card (Zhang Zhisheng & Wang Luyu, 71 families) */}
+                {currentCnSpiderFamily && (
+                  <div
+                    aria-label="中國蜘蛛生態大圖鑑科級檔案"
+                    className="min-w-0 rounded-lg border border-fuchsia-500/30 bg-fuchsia-500/5 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="rounded bg-fuchsia-600/15 px-1.5 py-0.5 text-[10px] font-bold text-fuchsia-800 dark:text-fuchsia-300">
+                          《中國蜘蛛生態大圖鑑》中文科級特徵（P.
+                          {currentCnSpiderFamily.bookPage} · 收錄{' '}
+                          {currentCnSpiderFamily.speciesCount} 種）
+                        </span>
+                        <p className="mt-1 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                          {currentCnSpiderFamily.zhName}{' '}
+                          <span className="font-mono-sci text-xs font-normal text-[var(--text-secondary)]">
+                            {currentCnSpiderFamily.family}
+                          </span>
+                        </p>
+                      </div>
+                      {currentCnSpiderFamily.hasPlate && (
+                        <button
+                          type="button"
+                          onClick={handleToggleCnSpiderPlate}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-fuchsia-500/40 bg-fuchsia-500/12 px-2.5 py-1 text-[11px] font-semibold text-fuchsia-800 hover:bg-fuchsia-500/20 dark:text-fuchsia-200"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5" />
+                          {showCnSpiderPlate
+                            ? '收合顯微鑑定圖版'
+                            : '檢視科級顯微鑑定圖版'}
+                        </button>
+                      )}
+                    </div>
+                    {showCnSpiderPlate && (
+                      <div className="rounded-lg border border-fuchsia-500/25 bg-[var(--bg-surface)] p-2">
+                        {loadingCnSpiderPlate ? (
+                          <p className="flex items-center gap-1.5 py-3 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            正在解密載入本科顯微鑑定圖版…
+                          </p>
+                        ) : cnSpidersPlatesByFamily?.[
+                            currentCnSpiderFamily.family.toLowerCase()
+                          ] ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const plt =
+                                cnSpidersPlatesByFamily[
+                                  currentCnSpiderFamily.family.toLowerCase()
+                                ];
+                              setZoomedSpiderImage({
+                                title: plt.titleZh,
+                                subtitle: plt.subtitleZh,
+                                dataUri: plt.dataUri,
+                              });
+                            }}
+                            className="block w-full text-left"
+                          >
+                            <img
+                              src={
+                                cnSpidersPlatesByFamily[
+                                  currentCnSpiderFamily.family.toLowerCase()
+                                ].dataUri
+                              }
+                              alt={`${currentCnSpiderFamily.zhName} 顯微鑑定圖版`}
+                              loading="lazy"
+                              className="mx-auto max-h-72 rounded bg-white object-contain"
+                            />
+                            <p className="mt-1 text-center text-[10px] text-fuchsia-700 dark:text-fuchsia-300">
+                              點擊放大檢視《中國蜘蛛生態大圖鑑》顯微鑑定圖版
+                            </p>
+                          </button>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            本科暫無獨立顯微圖版頁。
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {currentCnSpiderFamily.descriptionZh && (
+                      <p className="leading-relaxed text-[var(--text-secondary)]">
+                        {currentCnSpiderFamily.descriptionZh}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 1d. Chinese Dragonflies Atlas Family / Genus Card (Zhang Haomiao, 23 families / 175 genera) */}
+                {currentCnDragonflyTaxon && (
+                  <div
+                    aria-label="中國蜻蜓大圖鑑科屬檔案"
+                    className="min-w-0 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded bg-sky-600/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 dark:text-sky-300">
+                        《中國蜻蜓大圖鑑》
+                        {currentCnDragonflyTaxon.rank === 'family' ? '科級' : '屬級'}
+                        雙語檔案（第 {currentCnDragonflyTaxon.volume === 1 ? '上' : '下'}
+                        冊 P.{currentCnDragonflyTaxon.bookPage}）
+                      </span>
+                      {currentCnDragonflyTaxon.authorYear && (
+                        <span className="font-mono-sci text-[10px] text-[var(--text-muted)]">
+                          {currentCnDragonflyTaxon.authorYear}
+                        </span>
+                      )}
+                    </div>
+                    {currentCnDragonflyTaxon.descriptionZh && (
+                      <p className="leading-relaxed text-[var(--text-primary)]">
+                        {currentCnDragonflyTaxon.descriptionZh}
+                      </p>
+                    )}
+                    {currentCnDragonflyTaxon.descriptionEn && (
+                      <details className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <summary className="cursor-pointer font-semibold text-sky-800 dark:text-sky-300">
+                          展開英文原著描述（English Account）
+                        </summary>
+                        <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                          {currentCnDragonflyTaxon.descriptionEn}
+                        </p>
+                      </details>
+                    )}
+                  </div>
+                )}
+
                 {/* 2. Personal Taxon Notes Viewer / Editor */}
                 {(currentPersonalNote || isEditingNote) && (
                   <div
@@ -2033,6 +2435,18 @@ export function TreeOfLifeView({
                                 : `解剖／翅脈圖解 (${dfBooksIndex.anatomyDiagrams.length})`}
                             </button>
                           )}
+                        {isInsideOdonata && cnDragonfliesIndex && (
+                          <button
+                            type="button"
+                            onClick={handleToggleCnDfPlatesDrawer}
+                            className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                          >
+                            <ImageIcon className="h-3 w-3" />
+                            {showCnDfPlatesDrawer
+                              ? '收合中國圖鑑形態圖'
+                              : '中國蜻蜓概述形態圖'}
+                          </button>
+                        )}
                         {isInsideAraneae &&
                           spiderBooksIndex &&
                           spiderBooksIndex.morphologyDiagrams.length > 0 && (
@@ -2105,6 +2519,52 @@ export function TreeOfLifeView({
                           </div>
                         </div>
                       )}
+
+                    {/* Chinese Dragonflies Overview Morphology Plates Drawer */}
+                    {isInsideOdonata && showCnDfPlatesDrawer && (
+                      <div className="rounded-lg border border-sky-500/35 bg-[var(--bg-surface)] p-2.5 space-y-2">
+                        <p className="text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                          《中國蜻蜓大圖鑑》總論形態與特徵圖版（點擊放大）
+                        </p>
+                        {loadingCnDfPlates ? (
+                          <p className="flex items-center gap-1.5 py-3 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            正在解密載入中國蜻蜓形態圖版…
+                          </p>
+                        ) : cnDfOverviewPlates && cnDfOverviewPlates.length > 0 ? (
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {cnDfOverviewPlates.map((plt) => (
+                              <button
+                                key={plt.id}
+                                type="button"
+                                onClick={() =>
+                                  setZoomedSpiderImage({
+                                    title: plt.titleZh,
+                                    subtitle: plt.subtitleZh,
+                                    dataUri: plt.dataUri,
+                                  })
+                                }
+                                className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 text-left transition-colors hover:border-sky-500"
+                              >
+                                <img
+                                  src={plt.dataUri}
+                                  alt={plt.titleZh}
+                                  loading="lazy"
+                                  className="h-24 w-full rounded bg-white object-contain"
+                                />
+                                <p className="mt-1 line-clamp-2 text-[10px] font-semibold text-[var(--text-primary)]">
+                                  {plt.titleZh}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            暫無已載入之概述圖版。
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     {/* Spider Morphology Reference Strip (Jocqué & Dippenaar-Schoeman 2007, p.14-19) */}
                     {isInsideAraneae &&
@@ -2841,6 +3301,28 @@ export function TreeOfLifeView({
                         {f.label}
                       </button>
                     ))}
+                    {activeRegion === 'HK' &&
+                      (galleryStats.cnAtlas > 0 ||
+                        hideNonHkStudy) &&
+                      (isInsideAraneae ||
+                        isInsideOdonata ||
+                        selectedNode.scientificName.toLowerCase() === 'arachnida' ||
+                        selectedNode.scientificName.toLowerCase() === 'insecta') && (
+                        <button
+                          type="button"
+                          onClick={() => setHideNonHkStudy((v) => !v)}
+                          aria-pressed={hideNonHkStudy}
+                          className={`rounded-full border px-2.5 py-1 font-semibold transition-colors ${
+                            hideNonHkStudy
+                              ? 'border-violet-600 bg-violet-600 text-white'
+                              : 'border-violet-500/40 bg-violet-500/10 text-violet-800 hover:bg-violet-500/20 dark:text-violet-300'
+                          }`}
+                        >
+                          {hideNonHkStudy
+                            ? '已收埋非香港種（點此顯示中國大圖鑑）'
+                            : `只看香港（收埋中國大圖鑑 ${galleryStats.cnAtlas} 種）`}
+                        </button>
+                      )}
                   </div>
 
                   <select
@@ -2958,17 +3440,22 @@ export function TreeOfLifeView({
                             className={`truncate rounded px-1.5 py-0.5 font-semibold ${
                               card.isInatOnly
                                 ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                                : 'bg-[var(--bg-muted)] font-medium'
+                                : card.isCnAtlasStudy
+                                  ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                                  : 'bg-[var(--bg-muted)] font-medium'
                             }`}
                           >
                             {card.official
-                              ? card.official.sourceKind === 'hkbih'
-                                ? 'HKBIH'
-                                : card.official.sourceKind === 'ebird'
-                                  ? 'eBird HK'
-                                  : activeRegion === 'HK'
-                                    ? 'AFCD 名錄'
-                                    : `${regionMeta.zhName}名錄`
+                              ? card.official.sourceKind === 'cn_spiders_atlas' ||
+                                card.official.sourceKind === 'cn_dragonflies_atlas'
+                                ? '中國大圖鑑'
+                                : card.official.sourceKind === 'hkbih'
+                                  ? 'HKBIH'
+                                  : card.official.sourceKind === 'ebird'
+                                    ? 'eBird HK'
+                                    : activeRegion === 'HK'
+                                      ? 'AFCD 名錄'
+                                      : `${regionMeta.zhName}名錄`
                               : 'iNat'}
                           </span>
                           {onShowSpeciesOnMap && (
@@ -3028,30 +3515,48 @@ export function TreeOfLifeView({
                     </span>
                   </h3>
 
-                  {selectedNode && selectedNode.childrenKeys.length > 6 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        type="search"
-                        value={childFilter}
-                        onChange={(e) => setChildFilter(e.target.value)}
-                        placeholder="過濾本層中／拉丁名…"
-                        aria-label="過濾目前分類層級子節點"
-                        className="w-36 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs sm:w-44"
-                      />
-                      <select
-                        aria-label="子節點排序"
-                        value={childSort}
-                        onChange={(e) =>
-                          setChildSort(e.target.value as TreeChildSortMode)
-                        }
-                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {studyOnlyChildrenCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setHideNonHkStudy((v) => !v)}
+                        aria-pressed={hideNonHkStudy}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                          hideNonHkStudy
+                            ? 'border-violet-600 bg-violet-600 text-white'
+                            : 'border-violet-500/40 bg-violet-500/10 text-violet-800 hover:bg-violet-500/20 dark:text-violet-300'
+                        }`}
                       >
-                        <option value="phylo">親緣系統序</option>
-                        <option value="alpha">A–Z</option>
-                        <option value="count">物種數</option>
-                      </select>
-                    </div>
-                  )}
+                        {hideNonHkStudy
+                          ? `已收埋 ${studyOnlyChildrenCount} 個非香港類群（點此顯示）`
+                          : `只看香港（收埋 ${studyOnlyChildrenCount} 個非香港類群）`}
+                      </button>
+                    )}
+                    {selectedNode && selectedNode.childrenKeys.length > 6 && (
+                      <>
+                        <input
+                          type="search"
+                          value={childFilter}
+                          onChange={(e) => setChildFilter(e.target.value)}
+                          placeholder="過濾本層中／拉丁名…"
+                          aria-label="過濾目前分類層級子節點"
+                          className="w-36 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs sm:w-44"
+                        />
+                        <select
+                          aria-label="子節點排序"
+                          value={childSort}
+                          onChange={(e) =>
+                            setChildSort(e.target.value as TreeChildSortMode)
+                          }
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+                        >
+                          <option value="phylo">親緣系統序</option>
+                          <option value="alpha">A–Z</option>
+                          <option value="count">物種數</option>
+                        </select>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -3079,7 +3584,7 @@ export function TreeOfLifeView({
                             )}
                             {child.isStudyReferenceOnly && (
                               <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-violet-700 dark:text-violet-300">
-                                世界蜘蛛科
+                                {child.studySourceTag || '學習專著'}
                               </span>
                             )}
                             {(child.subcladeZh || child.subcladeName) && (
@@ -3117,7 +3622,9 @@ export function TreeOfLifeView({
                           {child.isStudyReferenceOnly ? (
                             <>
                               <span className="inline-block rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-800 dark:text-violet-300">
-                                學習專著
+                                {child.cnStudySpeciesCount
+                                  ? `中國 ${child.cnStudySpeciesCount} 種`
+                                  : '學習專著'}
                               </span>
                               <p className="mt-1 text-[10px] text-[var(--text-muted)]">
                                 點開查特徵
@@ -3133,6 +3640,11 @@ export function TreeOfLifeView({
                                   {child.childrenKeys.length} 子類群
                                 </p>
                               )}
+                              {child.cnStudySpeciesCount ? (
+                                <p className="mt-0.5 text-[9px] font-medium text-violet-700 dark:text-violet-300">
+                                  ＋中國圖鑑 {child.cnStudySpeciesCount} 種
+                                </p>
+                              ) : null}
                             </>
                           )}
                         </div>

@@ -361,7 +361,7 @@ export async function fetchTaiwanCommonName(
 
 export async function fetchTaxonHKSpeciesGallery(params: {
   taxonName: string;
-  rank: 'order' | 'family' | 'genus';
+  rank: 'class' | 'order' | 'family' | 'genus';
   kingdom?: BioKingdom;
   month?: number | 'all';
   lat?: number;

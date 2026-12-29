@@ -23,8 +23,12 @@ export interface TreeTaxonNode {
   /** Optional phylogenetic subclade label (e.g. Subfamily under Family, Suborder/Superfamily under Order) */
   subcladeName?: string;
   subcladeZh?: string;
-  /** True for reference study families added from authoritative monographs (e.g. world spider families not yet in HKBIH) */
+  /** True for reference study families/genera added from authoritative monographs (not yet in official HK checklist) */
   isStudyReferenceOnly?: boolean;
+  /** Optional short study source badge (e.g. '世界蜘蛛科' or '中國大圖鑑') */
+  studySourceTag?: string;
+  /** Optional count of study species from《中國蜘蛛生態大圖鑑》/《中國蜻蜓大圖鑑》under this node */
+  cnStudySpeciesCount?: number;
   /** Populated only for rank === 'genus' */
   species: OfficialChecklistSpecies[];
 }
@@ -45,6 +49,24 @@ export interface BuildTreeOfLifeOptions {
     family: string;
     zhName: string;
     clade: string;
+  }>;
+  /** Optional Chinese Spider Atlas (71 families, 1,139 species) genera injected under Arachnida -> Araneae */
+  extraCnSpiderGenera?: Array<{
+    genus: string;
+    genusZh: string;
+    family: string;
+    familyZh: string;
+    speciesCount: number;
+  }>;
+  /** Optional Chinese Dragonfly Atlas (23 families, 175 genera, 820 species) genera injected under Insecta -> Odonata */
+  extraCnDragonflyGenera?: Array<{
+    genus: string;
+    genusZh: string;
+    family: string;
+    familyZh: string;
+    suborder: string;
+    suborderZh: string;
+    speciesCount: number;
   }>;
 }
 
@@ -547,6 +569,7 @@ export function buildTreeOfLife(
       });
       if (!existed) {
         fNode.isStudyReferenceOnly = true;
+        fNode.studySourceTag = '世界蜘蛛科';
       }
       // Give Mesothelae -> Mygalomorphae -> Araneomorphae clean basal-to-derived ordering
       const seq = 800_000_000 + cladeRank(sf.clade) * 10_000 + sIdx;
@@ -556,6 +579,182 @@ export function buildTreeOfLife(
       const scKey = `${oKey}::${cladeShort.toLowerCase()}`;
       if (!minSubcladeSeq.has(scKey)) {
         minSubcladeSeq.set(scKey, cladeRank(sf.clade) * 100);
+      }
+    });
+  }
+
+  // Inject Chinese Spider Atlas genera (71 families, 1,139 species) under Animalia -> Arthropoda -> Arachnida -> Araneae
+  const extraCnSpiders = options?.extraCnSpiderGenera;
+  if (extraCnSpiders && extraCnSpiders.length > 0) {
+    const kKey = 'kingdom:Animalia';
+    ensureNode({
+      key: kKey,
+      rank: 'kingdom',
+      scientificName: 'Animalia',
+      zhName: '動物界',
+      kingdom: 'Animalia',
+      parentKey: null,
+      ancestorKeys: [],
+    });
+    const pKey = resolveScopedNodeKey('phylum', 'Arthropoda', 'Animalia', kKey);
+    ensureNode({
+      key: pKey,
+      rank: 'phylum',
+      scientificName: 'Arthropoda',
+      zhName: '節肢動物門',
+      kingdom: 'Animalia',
+      parentKey: kKey,
+      ancestorKeys: [kKey],
+    });
+    const cKey = resolveScopedNodeKey('class', 'Arachnida', 'Animalia', pKey);
+    ensureNode({
+      key: cKey,
+      rank: 'class',
+      scientificName: 'Arachnida',
+      zhName: '蛛形綱',
+      kingdom: 'Animalia',
+      parentKey: pKey,
+      ancestorKeys: [kKey, pKey],
+    });
+    const oKey = resolveScopedNodeKey('order', 'Araneae', 'Animalia', cKey);
+    const oNode = ensureNode({
+      key: oKey,
+      rank: 'order',
+      scientificName: 'Araneae',
+      zhName: '蜘蛛目',
+      kingdom: 'Animalia',
+      parentKey: cKey,
+      ancestorKeys: [kKey, pKey, cKey],
+    });
+
+    extraCnSpiders.forEach((g, idx) => {
+      if (!g.family || !g.genus) return;
+      const fKey = resolveScopedNodeKey('family', g.family, 'Animalia', oKey);
+      const fExisted = Boolean(byKey[fKey]);
+      const fNode = ensureNode({
+        key: fKey,
+        rank: 'family',
+        scientificName: g.family,
+        zhName: g.familyZh || g.family,
+        kingdom: 'Animalia',
+        parentKey: oKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey],
+      });
+      if (!fExisted) {
+        fNode.isStudyReferenceOnly = true;
+        fNode.studySourceTag = '中國大圖鑑';
+      }
+      fNode.cnStudySpeciesCount = (fNode.cnStudySpeciesCount ?? 0) + g.speciesCount;
+      oNode.cnStudySpeciesCount = (oNode.cnStudySpeciesCount ?? 0) + g.speciesCount;
+
+      const gKey = resolveScopedNodeKey('genus', g.genus, 'Animalia', fKey);
+      const gExisted = Boolean(byKey[gKey]);
+      const gNode = ensureNode({
+        key: gKey,
+        rank: 'genus',
+        scientificName: g.genus,
+        zhName: g.genusZh || '',
+        kingdom: 'Animalia',
+        parentKey: fKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey, fKey],
+      });
+      if (!gExisted) {
+        gNode.isStudyReferenceOnly = true;
+        gNode.studySourceTag = '中國大圖鑑';
+      }
+      gNode.cnStudySpeciesCount = (gNode.cnStudySpeciesCount ?? 0) + g.speciesCount;
+      const seq = 850_000_000 + idx;
+      if (!minSpeciesSeqByNode.has(gKey)) {
+        minSpeciesSeqByNode.set(gKey, seq);
+      }
+    });
+  }
+
+  // Inject Chinese Dragonfly Atlas genera (23 families, 175 genera, 820 species) under Animalia -> Arthropoda -> Insecta -> Odonata
+  const extraCnDf = options?.extraCnDragonflyGenera;
+  if (extraCnDf && extraCnDf.length > 0) {
+    const kKey = 'kingdom:Animalia';
+    ensureNode({
+      key: kKey,
+      rank: 'kingdom',
+      scientificName: 'Animalia',
+      zhName: '動物界',
+      kingdom: 'Animalia',
+      parentKey: null,
+      ancestorKeys: [],
+    });
+    const pKey = resolveScopedNodeKey('phylum', 'Arthropoda', 'Animalia', kKey);
+    ensureNode({
+      key: pKey,
+      rank: 'phylum',
+      scientificName: 'Arthropoda',
+      zhName: '節肢動物門',
+      kingdom: 'Animalia',
+      parentKey: kKey,
+      ancestorKeys: [kKey],
+    });
+    const cKey = resolveScopedNodeKey('class', 'Insecta', 'Animalia', pKey);
+    ensureNode({
+      key: cKey,
+      rank: 'class',
+      scientificName: 'Insecta',
+      zhName: '昆蟲綱',
+      kingdom: 'Animalia',
+      parentKey: pKey,
+      ancestorKeys: [kKey, pKey],
+    });
+    const oKey = resolveScopedNodeKey('order', 'Odonata', 'Animalia', cKey);
+    const oNode = ensureNode({
+      key: oKey,
+      rank: 'order',
+      scientificName: 'Odonata',
+      zhName: '蜻蛉目',
+      kingdom: 'Animalia',
+      parentKey: cKey,
+      ancestorKeys: [kKey, pKey, cKey],
+    });
+
+    extraCnDf.forEach((g, idx) => {
+      if (!g.family || !g.genus) return;
+      const fKey = resolveScopedNodeKey('family', g.family, 'Animalia', oKey);
+      const fExisted = Boolean(byKey[fKey]);
+      const fNode = ensureNode({
+        key: fKey,
+        rank: 'family',
+        scientificName: g.family,
+        zhName: g.familyZh || g.family,
+        kingdom: 'Animalia',
+        parentKey: oKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey],
+        subcladeName: g.suborder || undefined,
+        subcladeZh: g.suborderZh || undefined,
+      });
+      if (!fExisted) {
+        fNode.isStudyReferenceOnly = true;
+        fNode.studySourceTag = '中國大圖鑑';
+      }
+      fNode.cnStudySpeciesCount = (fNode.cnStudySpeciesCount ?? 0) + g.speciesCount;
+      oNode.cnStudySpeciesCount = (oNode.cnStudySpeciesCount ?? 0) + g.speciesCount;
+
+      const gKey = resolveScopedNodeKey('genus', g.genus, 'Animalia', fKey);
+      const gExisted = Boolean(byKey[gKey]);
+      const gNode = ensureNode({
+        key: gKey,
+        rank: 'genus',
+        scientificName: g.genus,
+        zhName: g.genusZh || '',
+        kingdom: 'Animalia',
+        parentKey: fKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey, fKey],
+      });
+      if (!gExisted) {
+        gNode.isStudyReferenceOnly = true;
+        gNode.studySourceTag = '中國大圖鑑';
+      }
+      gNode.cnStudySpeciesCount = (gNode.cnStudySpeciesCount ?? 0) + g.speciesCount;
+      const seq = 860_000_000 + idx;
+      if (!minSpeciesSeqByNode.has(gKey)) {
+        minSpeciesSeqByNode.set(gKey, seq);
       }
     });
   }

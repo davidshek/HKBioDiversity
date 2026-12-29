@@ -47,6 +47,8 @@ import {
 } from '../../services/regionRegistry';
 import {
   buildOfficialRecordForDragonflyProfile,
+  findCnDragonflyAccount,
+  findCnSpiderAccount,
   findDragonflyBookAccount,
   findDragonflyComparisonsForSpecies,
   findDragonflyProfile,
@@ -58,6 +60,8 @@ import {
   findReelsAssessmentForSpecies,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
+  loadCnDragonfliesIndex,
+  loadCnSpidersIndex,
   loadDragonflyBooksIndex,
   loadDragonflyGuide,
   loadEBirdHKBundle,
@@ -72,6 +76,8 @@ import {
 import { getSpeciesPhotoSummary } from '../../services/speciesPhotoProgressStorage';
 import type {
   Citation,
+  CnDragonflySpeciesAccount,
+  CnSpiderSpeciesAccount,
   DragonflyBookSpeciesAccount,
   DragonflyGuideBundle,
   DragonflyGuideProfile,
@@ -244,6 +250,10 @@ export function SpeciesDetailModal({
   const [ebirdSightings, setEBirdSightings] = useState<EBirdSightingRecord[]>(
     []
   );
+  const [cnSpiderAccount, setCnSpiderAccount] =
+    useState<CnSpiderSpeciesAccount | null>(null);
+  const [cnDragonflyAccount, setCnDragonflyAccount] =
+    useState<CnDragonflySpeciesAccount | null>(null);
 
   const activeOfficial = officialSpecies ?? autoOfficial;
 
@@ -609,10 +619,47 @@ export function SpeciesDetailModal({
       .catch(() => {
         if (!cancelled) setReelsAssessment(null);
       });
+
+    loadCnDragonfliesIndex()
+      .then((cnDf) => {
+        if (cancelled) return;
+        setCnDragonflyAccount(
+          findCnDragonflyAccount(cnDf, scientificName, activeOfficial?.synonyms)
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setCnDragonflyAccount(null);
+      });
     return () => {
       cancelled = true;
     };
   }, [isOdonata, scientificName, primaryTitle, activeOfficial?.synonyms]);
+
+  // Load Chinese Spiders Atlas account when viewing any spider species (Araneae)
+  const isSpider =
+    activeOfficial?.order === 'Araneae' ||
+    activeOfficial?.sourceKind === 'cn_spiders_atlas';
+
+  useEffect(() => {
+    if (!isSpider || !scientificName) {
+      setCnSpiderAccount(null);
+      return;
+    }
+    let cancelled = false;
+    loadCnSpidersIndex()
+      .then((cnSp) => {
+        if (cancelled) return;
+        setCnSpiderAccount(
+          findCnSpiderAccount(cnSp, scientificName, activeOfficial?.synonyms)
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setCnSpiderAccount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSpider, scientificName, activeOfficial?.synonyms]);
 
   async function handleOpenSimilarDragonfly(zhOrSci: string) {
     if (!onSelectOfficialSpecies) return;
@@ -913,7 +960,11 @@ export function SpeciesDetailModal({
                             ? `iNat ${regionMeta.zhName}補充紀錄`
                             : activeOfficial.sourceKind === 'vn_odonata_checklist'
                               ? '🇻🇳 越南蜻蜓名錄 (2026)'
-                              : activeOfficial.sourceKind === 'gbif_country'
+                              : activeOfficial.sourceKind === 'cn_spiders_atlas'
+                                ? '《中國蜘蛛生態大圖鑑》學習種'
+                                : activeOfficial.sourceKind === 'cn_dragonflies_atlas'
+                                  ? '《中國蜻蜓大圖鑑》學習種'
+                                  : activeOfficial.sourceKind === 'gbif_country'
                                 ? `${regionMeta.flag} ${activeOfficial.checklistZh || `GBIF ${regionMeta.zhName}`}`
                                 : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
                   </span>
@@ -1810,6 +1861,196 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
+            </section>
+          )}
+
+          {/* Chinese Dragonflies Illustrated Atlas Card (Zhang Haomiao, Vol. 1 & 2) */}
+          {cnDragonflyAccount && (
+            <section
+              aria-label="中國蜻蜓大圖鑑權威檔案"
+              className="rounded-xl border border-sky-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <BookOpen className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                    《中國蜻蜓大圖鑑》權威雙語檔案（第 {cnDragonflyAccount.volume === 1 ? '上' : '下'}冊 P.{cnDragonflyAccount.bookPage}）
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    張浩淼 著（重慶大學出版社）· 原書中文名：
+                    <strong className="text-[var(--text-primary)]">
+                      {cnDragonflyAccount.zhName}
+                    </strong>
+                    {cnDragonflyAccount.familyZh
+                      ? ` · ${cnDragonflyAccount.familyZh} ${cnDragonflyAccount.family}`
+                      : ''}
+                  </p>
+                </div>
+                {onJumpToLiterature && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJumpToLiterature({
+                        collectionId: 'cn-dragonflies-2019',
+                        issueId: cnDragonflyAccount.chapterId,
+                        page: cnDragonflyAccount.bookPage,
+                        highlightTerm: cnDragonflyAccount.scientificName,
+                        speciesLabel: cnDragonflyAccount.zhName,
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                  >
+                    前往文獻 P.{cnDragonflyAccount.bookPage}{' '}
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                {cnDragonflyAccount.measurementsZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                      長度量度
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                      {cnDragonflyAccount.measurementsZh}
+                    </p>
+                  </div>
+                )}
+                {cnDragonflyAccount.flightSeasonZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                      飛行期
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                      {cnDragonflyAccount.flightSeasonZh}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {cnDragonflyAccount.morphologyZh && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+                  <p className="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                    形態特徵
+                  </p>
+                  <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
+                    {cnDragonflyAccount.morphologyZh}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                {cnDragonflyAccount.habitatZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      棲息環境
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {cnDragonflyAccount.habitatZh}
+                    </p>
+                  </div>
+                )}
+                {cnDragonflyAccount.distributionZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      中國及亞洲分佈
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {cnDragonflyAccount.distributionZh}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {cnDragonflyAccount.identificationEn && (
+                <details className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
+                  <summary className="cursor-pointer font-semibold text-sky-800 dark:text-sky-300">
+                    展開英文原著辨識（English Identification）
+                  </summary>
+                  <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
+                    {cnDragonflyAccount.identificationEn}
+                  </p>
+                </details>
+              )}
+            </section>
+          )}
+
+          {/* Chinese Spiders Illustrated Atlas Card (Zhang Zhisheng & Wang Luyu) */}
+          {cnSpiderAccount && (
+            <section
+              aria-label="中國蜘蛛生態大圖鑑權威檔案"
+              className="rounded-xl border border-violet-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <BookOpen className="h-4 w-4 shrink-0 text-violet-600 dark:text-violet-400" />
+                    《中國蜘蛛生態大圖鑑》權威檔案（P.{cnSpiderAccount.bookPage}）
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    張志升、王露雨 主編（重慶大學出版社）· 原書中文名：
+                    <strong className="text-[var(--text-primary)]">
+                      {cnSpiderAccount.zhName}
+                    </strong>
+                    {cnSpiderAccount.familyZh
+                      ? ` · ${cnSpiderAccount.familyZh} ${cnSpiderAccount.family}`
+                      : ''}
+                  </p>
+                </div>
+                {onJumpToLiterature && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJumpToLiterature({
+                        collectionId: 'cn-spiders-2017',
+                        issueId: cnSpiderAccount.chapterId,
+                        page: cnSpiderAccount.bookPage,
+                        highlightTerm: cnSpiderAccount.scientificName,
+                        speciesLabel: cnSpiderAccount.zhName,
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-800 hover:bg-violet-500/20 dark:text-violet-300"
+                  >
+                    前往文獻 P.{cnSpiderAccount.bookPage}{' '}
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              {cnSpiderAccount.diagnosisZh && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+                  <p className="text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                    特徵識別
+                  </p>
+                  <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
+                    {cnSpiderAccount.diagnosisZh}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                {cnSpiderAccount.habitsZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      生活習性
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {cnSpiderAccount.habitsZh}
+                    </p>
+                  </div>
+                )}
+                {cnSpiderAccount.distributionZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      地理分佈
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {cnSpiderAccount.distributionZh}
+                    </p>
+                  </div>
+                )}
+              </div>
             </section>
           )}
 

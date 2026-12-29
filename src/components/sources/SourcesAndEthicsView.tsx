@@ -107,6 +107,24 @@ export function SourcesAndEthicsView() {
               R. Jocqué &amp; A.S. Dippenaar-Schoeman (2007), <em>Spider Families of the World</em>（2nd ed., Royal Museum for Central Africa, Belgium, ISBN 978-90-74752-11-4）。完整收錄全球 107 個蜘蛛科學習檔案、7 組互動二歧檢索表（含蛛網檢索表）、6 張形態術語總圖、181 條 Glossary 與 107 張科學形態線圖。
             </p>
           </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《中國蜘蛛生態大圖鑑》（張志升、王露雨 主編 · 重慶大學出版社）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              張志升、王露雨 主編，<em>Chinese Spiders Illustrated《中國蜘蛛生態大圖鑑》</em>（重慶大學出版社）。收錄中國已知 71 科、逾 1,100 種蜘蛛之科級特徵、顯微鑑定圖版及物種形態識別、習性與地理分佈（繁體化整合至生命樹、物種詳情頁與文獻庫）。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《中國蜻蜓大圖鑑》（上、下冊 · 張浩淼 著 · 重慶大學出版社）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              張浩淼（Haomiao Zhang）著，<em>Dragonflies and Damselflies of China《中國蜻蜓大圖鑑》</em>上、下冊（重慶大學出版社）。中英雙語收錄中國 3 亞目、23 科、175 屬、逾 800 種蜻蜓之科屬特徵、形態量度、棲息環境、飛行期與概述形態圖版（繁體化整合至生命樹、物種詳情頁與文獻庫）。
+            </p>
+          </div>
         </div>
       </section>
 

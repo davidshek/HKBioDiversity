@@ -1,5 +1,11 @@
 import type {
   BioKingdom,
+  CnDragonfliesIndexBundle,
+  CnDragonfliesPlatesBundle,
+  CnDragonflySpeciesAccount,
+  CnSpidersIndexBundle,
+  CnSpidersPlatesBundle,
+  CnSpiderSpeciesAccount,
   DragonflyBookSpeciesAccount,
   DragonflyBooksFullBundle,
   DragonflyBooksIndexBundle,
@@ -92,6 +98,10 @@ let jidfFullPromise: Promise<JidfDragonflyFullBundle> | null = null;
 let jidfTablesPromise: Promise<JidfTablesVaultBundle> | null = null;
 let spiderBooksIndexPromise: Promise<SpiderBooksIndexBundle> | null = null;
 let spiderPlatesPromise: Promise<SpiderPlatesVaultBundle> | null = null;
+let cnSpidersIndexPromise: Promise<CnSpidersIndexBundle> | null = null;
+let cnSpidersPlatesPromise: Promise<CnSpidersPlatesBundle> | null = null;
+let cnDragonfliesIndexPromise: Promise<CnDragonfliesIndexBundle> | null = null;
+let cnDragonfliesPlatesPromise: Promise<CnDragonfliesPlatesBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -122,6 +132,10 @@ export function clearOfficialChecklistCache(): void {
   jidfTablesPromise = null;
   spiderBooksIndexPromise = null;
   spiderPlatesPromise = null;
+  cnSpidersIndexPromise = null;
+  cnSpidersPlatesPromise = null;
+  cnDragonfliesIndexPromise = null;
+  cnDragonfliesPlatesPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -1152,6 +1166,181 @@ export function loadSpiderPlatesBundle(): Promise<SpiderPlatesVaultBundle> {
     });
   }
   return spiderPlatesPromise;
+}
+
+export function loadCnSpidersIndex(): Promise<CnSpidersIndexBundle> {
+  if (!cnSpidersIndexPromise) {
+    cnSpidersIndexPromise = fetchDecryptedVaultShard<CnSpidersIndexBundle>(
+      'vault-cn-spiders-index.enc.json'
+    ).catch((err) => {
+      cnSpidersIndexPromise = null;
+      throw err;
+    });
+  }
+  return cnSpidersIndexPromise;
+}
+
+export function loadCnSpidersPlates(): Promise<CnSpidersPlatesBundle> {
+  if (!cnSpidersPlatesPromise) {
+    cnSpidersPlatesPromise = fetchDecryptedVaultShard<CnSpidersPlatesBundle>(
+      'vault-cn-spiders-plates.enc.json'
+    ).catch((err) => {
+      cnSpidersPlatesPromise = null;
+      throw err;
+    });
+  }
+  return cnSpidersPlatesPromise;
+}
+
+export function loadCnDragonfliesIndex(): Promise<CnDragonfliesIndexBundle> {
+  if (!cnDragonfliesIndexPromise) {
+    cnDragonfliesIndexPromise =
+      fetchDecryptedVaultShard<CnDragonfliesIndexBundle>(
+        'vault-cn-dragonflies-index.enc.json'
+      ).catch((err) => {
+        cnDragonfliesIndexPromise = null;
+        throw err;
+      });
+  }
+  return cnDragonfliesIndexPromise;
+}
+
+export function loadCnDragonfliesPlates(): Promise<CnDragonfliesPlatesBundle> {
+  if (!cnDragonfliesPlatesPromise) {
+    cnDragonfliesPlatesPromise =
+      fetchDecryptedVaultShard<CnDragonfliesPlatesBundle>(
+        'vault-cn-dragonflies-plates.enc.json'
+      ).catch((err) => {
+        cnDragonfliesPlatesPromise = null;
+        throw err;
+      });
+  }
+  return cnDragonfliesPlatesPromise;
+}
+
+export function findCnSpiderAccount(
+  bundle: CnSpidersIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): CnSpiderSpeciesAccount | null {
+  const tryLookup = (raw?: string): CnSpiderSpeciesAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw
+      .replace(/^[^A-Za-z]+/, '')
+      .replace(/（[^）]*）/g, '')
+      .replace(/\([^)]*\)/g, '')
+      .trim();
+    if (!cleaned) return null;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    const idx = bundle.bySci[exact] ?? bundle.bySci[bin];
+    return typeof idx === 'number' ? bundle.species[idx] ?? null : null;
+  };
+  const direct = tryLookup(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+(?:\s+[a-z]+)?/);
+      const hit = tryLookup(m ? m[0] : s);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function findCnDragonflyAccount(
+  bundle: CnDragonfliesIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): CnDragonflySpeciesAccount | null {
+  const tryLookup = (raw?: string): CnDragonflySpeciesAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw
+      .replace(/^[^A-Za-z]+/, '')
+      .replace(/（[^）]*）/g, '')
+      .replace(/\([^)]*\)/g, '')
+      .trim();
+    if (!cleaned) return null;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    const idx =
+      bundle.bySci[exact] ??
+      bundle.bySci[bin] ??
+      (bundle.aliasToSci?.[exact] ? bundle.bySci[bundle.aliasToSci[exact]] : undefined) ??
+      (bundle.aliasToSci?.[bin] ? bundle.bySci[bundle.aliasToSci[bin]] : undefined);
+    return typeof idx === 'number' ? bundle.species[idx] ?? null : null;
+  };
+  const direct = tryLookup(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+(?:\s+[a-z]+)?/);
+      const hit = tryLookup(m ? m[0] : s);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function buildCnSpiderOfficialRecord(
+  sp: CnSpiderSpeciesAccount
+): OfficialChecklistSpecies {
+  return {
+    id: sp.id,
+    scientificName: sp.scientificName,
+    enName: '',
+    zhName: sp.zhName,
+    zhNameSource: '《中國蜘蛛生態大圖鑑》',
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Arthropoda',
+    phylumZh: '節肢動物門',
+    className: 'Arachnida',
+    classZh: '蛛形綱',
+    order: 'Araneae',
+    orderZh: '蜘蛛目',
+    family: sp.family,
+    familyZh: sp.familyZh,
+    genus: sp.genus || extractGenusName(sp.scientificName),
+    genusZh: sp.genusZh || '',
+    pdfPage: sp.bookPage,
+    checklistEn: 'Chinese Spiders Illustrated',
+    checklistZh: '《中國蜘蛛生態大圖鑑》學習種',
+    sourceKind: 'cn_spiders_atlas',
+    regionCode: sp.inHK ? 'HK' : 'CN',
+  };
+}
+
+export function buildCnDragonflyOfficialRecord(
+  sp: CnDragonflySpeciesAccount
+): OfficialChecklistSpecies {
+  return {
+    id: sp.id,
+    scientificName: sp.scientificName,
+    authority: sp.authority,
+    enName: '',
+    zhName: sp.zhName,
+    zhNameSource: '《中國蜻蜓大圖鑑》',
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Arthropoda',
+    phylumZh: '節肢動物門',
+    className: 'Insecta',
+    classZh: '昆蟲綱',
+    order: 'Odonata',
+    orderZh: '蜻蛉目',
+    suborder: sp.suborder,
+    suborderZh: sp.suborderZh,
+    family: sp.family,
+    familyZh: sp.familyZh,
+    genus: sp.genus || extractGenusName(sp.scientificName),
+    genusZh: sp.genusZh || '',
+    pdfPage: sp.bookPage,
+    checklistEn: 'Dragonflies and Damselflies of China',
+    checklistZh: '《中國蜻蜓大圖鑑》學習種',
+    sourceKind: 'cn_dragonflies_atlas',
+    regionCode: sp.inHK ? 'HK' : 'CN',
+  };
 }
 
 export function resolveOfficialInsectForHostRow(
