@@ -40,6 +40,10 @@ const VAULT_FILES = [
   { src: 'literature-full.json', out: 'vault-literature-full.enc.json' },
   { src: 'ebird-hk.json', out: 'vault-ebird.enc.json' },
   { src: 'vietnam-odonata.json', out: 'vault-vn-odonata.enc.json' },
+  { src: 'sssi-sites.json', out: 'vault-sssi.enc.json' },
+  { src: 'sssi-maps.json', out: 'vault-sssi-maps.enc.json' },
+  { src: 'dragonfly-books-index.json', out: 'vault-dragonfly-books-index.enc.json' },
+  { src: 'dragonfly-books-full.json', out: 'vault-dragonfly-books-full.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [

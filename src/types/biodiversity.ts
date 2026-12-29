@@ -607,6 +607,7 @@ export interface LiteratureFullBundle {
 }
 
 export interface LiteratureJumpRequest {
+  collectionId?: 'hk-biodiversity' | 'dragonflies-1995' | 'dragonflies-2004';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -809,4 +810,157 @@ export interface SpeciesMapFocusRequest {
   ebirdTaxonOrder?: number;
   locationSensitivity?: 'standard' | 'high';
   initialMonth?: number | 'all';
+}
+
+export interface SssiSiteRecord {
+  code: string;
+  zhName: string;
+  enName: string;
+  region: HKRegion;
+  districtZh: string;
+  designatedDate: string;
+  areaHa: number | null;
+  coordinates: [number, number];
+  coordSource: string;
+  primaryHabitat: HabitatType;
+  summaryZh: string;
+  summaryEn: string;
+  ecologicalFeaturesZh: string[];
+  ecologicalFeaturesEn: string[];
+  mentionedSpecies: LiteratureIssueMention[];
+  linkedEcoSpotIds: string[];
+  sourceFilename: string;
+  hasBoundaryMap: boolean;
+  notes?: string;
+}
+
+export interface SssiVaultBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceAuthority: string;
+  totalActiveCount: number;
+  deletedCodes: Array<{ code: string; zhName: string; note: string }>;
+  sites: SssiSiteRecord[];
+}
+
+export interface SssiBoundaryMapImage {
+  dataUri: string;
+  width: number;
+  height: number;
+  sourceFilename: string;
+}
+
+export interface SssiMapsVaultBundle {
+  generatedAt: string;
+  totalMaps: number;
+  byCode: Record<string, SssiBoundaryMapImage>;
+}
+
+export interface DragonflyMeasurements {
+  maleAbdomenAppMm?: string;
+  maleHindwingMm?: string;
+  femaleAbdomenAppMm?: string;
+  femaleHindwingMm?: string;
+  totalLengthMm?: string;
+  larvaMm?: string;
+  raw1995?: string;
+}
+
+export interface DragonflyBook1995Account {
+  bookSciName: string;
+  page: number;
+  chapterId: string;
+  intro: string;
+  measurements?: string;
+  descriptionMale?: string;
+  descriptionFemale?: string;
+  hkDistribution?: string;
+  furtherRange?: string;
+}
+
+export interface DragonflyBook2004Account {
+  bookSciName: string;
+  bookZhName?: string;
+  bookEnName?: string;
+  page: number;
+  chapterId: string;
+  summaryZh?: string;
+  summaryEn?: string;
+  measurements?: DragonflyMeasurements;
+  statusDistributionZh?: string;
+  statusDistributionEn?: string;
+  furtherRangeZh?: string;
+  furtherRangeEn?: string;
+}
+
+export interface DragonflyBookSpeciesAccount {
+  canonicalSciName: string;
+  zhName: string;
+  enName: string;
+  family: string;
+  genus: string;
+  book1995?: DragonflyBook1995Account;
+  book2004?: DragonflyBook2004Account;
+}
+
+export interface DragonflyAnatomyDiagram {
+  id: string;
+  titleZh: string;
+  titleEn: string;
+  bookId: 'dragonflies-2004' | 'dragonflies-1995';
+  page: number;
+  captionZh?: string;
+  captionEn?: string;
+  dataUri: string;
+}
+
+export interface BuiltinDichotomousKey extends DichotomousKey {
+  nodeKey: string;
+  rank: TreeTaxonRank;
+  taxonSciName: string;
+  taxonZhName?: string;
+  bookId: 'dragonflies-2004' | 'dragonflies-1995';
+  bookPage: number;
+}
+
+export interface DragonflyBookMeta {
+  id: 'dragonflies-1995' | 'dragonflies-2004';
+  titleZh: string;
+  titleEn: string;
+  authors: string;
+  publisher: string;
+  year: number;
+  speciesCount: number;
+  pageCount: number;
+}
+
+export interface DragonflyBooksIndexBundle {
+  generatedAt: string;
+  books: DragonflyBookMeta[];
+  matchedSpeciesCount: number;
+  bySci: Record<string, DragonflyBookSpeciesAccount>;
+  aliasToCanonical: Record<string, string>;
+  keysByNodeKey: Record<string, BuiltinDichotomousKey[]>;
+  anatomyDiagrams: DragonflyAnatomyDiagram[];
+}
+
+export interface DragonflyBookFullCollection {
+  id: 'dragonflies-1995' | 'dragonflies-2004';
+  titleZh: string;
+  titleEn: string;
+  authors: string;
+  publisher: string;
+  year: number;
+  totalChapters: number;
+  totalPages: number;
+  linkedSpeciesCount: number;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface DragonflyBooksFullBundle {
+  generatedAt: string;
+  collections: {
+    'dragonflies-1995': DragonflyBookFullCollection;
+    'dragonflies-2004': DragonflyBookFullCollection;
+  };
 }

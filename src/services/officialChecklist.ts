@@ -1,5 +1,8 @@
 import type {
   BioKingdom,
+  DragonflyBookSpeciesAccount,
+  DragonflyBooksFullBundle,
+  DragonflyBooksIndexBundle,
   DragonflyGuideBundle,
   DragonflyGuideProfile,
   DragonflyVsComparison,
@@ -17,6 +20,8 @@ import type {
   OfficialChecklistSpecies,
   Species,
   SpeciesLiteratureEntry,
+  SssiMapsVaultBundle,
+  SssiVaultBundle,
   TaxonomyIndex,
 } from '../types/biodiversity';
 import { fetchDecryptedVaultShard } from './vaultCrypto';
@@ -72,6 +77,10 @@ let literatureIndexPromise: Promise<LiteratureIndexBundle> | null = null;
 let literatureFullPromise: Promise<LiteratureFullBundle> | null = null;
 let ebirdBundlePromise: Promise<EBirdHKBundle> | null = null;
 let vietnamOdonataPromise: Promise<OfficialChecklistSpecies[]> | null = null;
+let sssiBundlePromise: Promise<SssiVaultBundle> | null = null;
+let sssiMapsBundlePromise: Promise<SssiMapsVaultBundle> | null = null;
+let dragonflyBooksIndexPromise: Promise<DragonflyBooksIndexBundle> | null = null;
+let dragonflyBooksFullPromise: Promise<DragonflyBooksFullBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -93,6 +102,10 @@ export function clearOfficialChecklistCache(): void {
   literatureFullPromise = null;
   ebirdBundlePromise = null;
   vietnamOdonataPromise = null;
+  sssiBundlePromise = null;
+  sssiMapsBundlePromise = null;
+  dragonflyBooksIndexPromise = null;
+  dragonflyBooksFullPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -939,6 +952,94 @@ export function findLiteratureEntryForSpecies(
   if (index.bySpecies[exact]) return index.bySpecies[exact];
   const bin = normalizeBinomialKey(scientificName);
   if (index.bySpecies[bin]) return index.bySpecies[bin];
+  return null;
+}
+
+export function loadSssiBundle(): Promise<SssiVaultBundle> {
+  if (!sssiBundlePromise) {
+    sssiBundlePromise = fetchDecryptedVaultShard<SssiVaultBundle>(
+      'vault-sssi.enc.json'
+    ).catch((err) => {
+      sssiBundlePromise = null;
+      throw err;
+    });
+  }
+  return sssiBundlePromise;
+}
+
+export function loadSssiMapsBundle(): Promise<SssiMapsVaultBundle> {
+  if (!sssiMapsBundlePromise) {
+    sssiMapsBundlePromise = fetchDecryptedVaultShard<SssiMapsVaultBundle>(
+      'vault-sssi-maps.enc.json'
+    ).catch((err) => {
+      sssiMapsBundlePromise = null;
+      throw err;
+    });
+  }
+  return sssiMapsBundlePromise;
+}
+
+export function loadDragonflyBooksIndex(): Promise<DragonflyBooksIndexBundle> {
+  if (!dragonflyBooksIndexPromise) {
+    dragonflyBooksIndexPromise =
+      fetchDecryptedVaultShard<DragonflyBooksIndexBundle>(
+        'vault-dragonfly-books-index.enc.json'
+      ).catch((err) => {
+        dragonflyBooksIndexPromise = null;
+        throw err;
+      });
+  }
+  return dragonflyBooksIndexPromise;
+}
+
+export function loadDragonflyBooksFull(): Promise<DragonflyBooksFullBundle> {
+  if (!dragonflyBooksFullPromise) {
+    dragonflyBooksFullPromise =
+      fetchDecryptedVaultShard<DragonflyBooksFullBundle>(
+        'vault-dragonfly-books-full.enc.json'
+      ).catch((err) => {
+        dragonflyBooksFullPromise = null;
+        throw err;
+      });
+  }
+  return dragonflyBooksFullPromise;
+}
+
+export function findDragonflyBookAccount(
+  bundle: DragonflyBooksIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): DragonflyBookSpeciesAccount | null {
+  const candidates: string[] = [];
+  const push = (raw?: string) => {
+    if (!raw) return;
+    const cleaned = raw
+      .replace(/^[^A-Za-z]+/, '')
+      .replace(/（[^）]*）/g, '')
+      .replace(/\([^)]*\)/g, '')
+      .trim();
+    if (!cleaned) return;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    if (exact && !candidates.includes(exact)) candidates.push(exact);
+    if (bin && !candidates.includes(bin)) candidates.push(bin);
+  };
+
+  push(scientificName);
+  if (synonyms) {
+    for (const s of synonyms) {
+      // Handle notes like "舊學名（香港蜻蜓書 AFCD 2011）：Rhipidolestes janetae"
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+(?:\s+[a-z]+)?/);
+      if (m) push(m[0]);
+      else push(s);
+    }
+  }
+
+  for (const key of candidates) {
+    if (bundle.bySci[key]) return bundle.bySci[key];
+    const mapped = bundle.aliasToCanonical?.[key];
+    if (mapped && bundle.bySci[mapped]) return bundle.bySci[mapped];
+  }
   return null;
 }
 

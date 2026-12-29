@@ -47,6 +47,7 @@ import {
 } from '../../services/regionRegistry';
 import {
   buildOfficialRecordForDragonflyProfile,
+  findDragonflyBookAccount,
   findDragonflyComparisonsForSpecies,
   findDragonflyProfile,
   findEBirdSightingsForSpecies,
@@ -56,6 +57,7 @@ import {
   findOfficialSpeciesForCurated,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
+  loadDragonflyBooksIndex,
   loadDragonflyGuide,
   loadEBirdHKBundle,
   loadHkbihProfiles,
@@ -68,6 +70,7 @@ import {
 import { getSpeciesPhotoSummary } from '../../services/speciesPhotoProgressStorage';
 import type {
   Citation,
+  DragonflyBookSpeciesAccount,
   DragonflyGuideBundle,
   DragonflyGuideProfile,
   DragonflyVsComparison,
@@ -212,6 +215,8 @@ export function SpeciesDetailModal({
   const [dragonflyComparisons, setDragonflyComparisons] = useState<
     DragonflyVsComparison[]
   >([]);
+  const [dragonflyBookAccount, setDragonflyBookAccount] =
+    useState<DragonflyBookSpeciesAccount | null>(null);
 
   // HKBIH (bih.gov.hk) official structured species profile (for all 15 groups)
   const [hkbihBundle, setHkbihBundle] = useState<HkbihProfilesBundle | null>(
@@ -544,6 +549,7 @@ export function SpeciesDetailModal({
     if (!isOdonata || !scientificName) {
       setDragonflyProfile(null);
       setDragonflyComparisons([]);
+      setDragonflyBookAccount(null);
       return;
     }
     let cancelled = false;
@@ -563,10 +569,25 @@ export function SpeciesDetailModal({
           setDragonflyComparisons([]);
         }
       });
+
+    loadDragonflyBooksIndex()
+      .then((booksIdx) => {
+        if (cancelled) return;
+        setDragonflyBookAccount(
+          findDragonflyBookAccount(
+            booksIdx,
+            scientificName,
+            activeOfficial?.synonyms
+          )
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setDragonflyBookAccount(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [isOdonata, scientificName, primaryTitle]);
+  }, [isOdonata, scientificName, primaryTitle, activeOfficial?.synonyms]);
 
   async function handleOpenSimilarDragonfly(zhOrSci: string) {
     if (!onSelectOfficialSpecies) return;
@@ -1491,6 +1512,276 @@ export function SpeciesDetailModal({
                         </p>
                       )}
                     </>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Classic HK Dragonfly Monographs: Wilson (1995) & AFCD Field Guide (2nd ed., 2004) */}
+          {dragonflyBookAccount && (
+            <section
+              aria-label="香港蜻蜓經典專著檔案（1995 與 2004）"
+              className="rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <BookOpen className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    《香港蜻蜓》經典專著檔案（Wilson 1995 &amp; AFCD 2004）
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    整合 1995 市政局英文原典與 2004 漁護署第二版圖鑑（已自動銜接 2021 最新分類學名）
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {dragonflyBookAccount.book2004 && onJumpToLiterature && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToLiterature({
+                          collectionId: 'dragonflies-2004',
+                          issueId: dragonflyBookAccount.book2004!.chapterId,
+                          page: dragonflyBookAccount.book2004!.page,
+                          highlightTerm:
+                            dragonflyBookAccount.book2004!.bookSciName,
+                          speciesLabel: primaryTitle,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+                    >
+                      2004 原頁 (P.{dragonflyBookAccount.book2004.page})
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  )}
+                  {dragonflyBookAccount.book1995 && onJumpToLiterature && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToLiterature({
+                          collectionId: 'dragonflies-1995',
+                          issueId: dragonflyBookAccount.book1995!.chapterId,
+                          page: dragonflyBookAccount.book1995!.page,
+                          highlightTerm:
+                            dragonflyBookAccount.book1995!.bookSciName,
+                          speciesLabel: primaryTitle,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-amber-500 hover:text-amber-800 dark:hover:text-amber-300"
+                    >
+                      1995 原頁 (P.{dragonflyBookAccount.book1995.page})
+                      <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Measurements Table (2004 structured mm + 1995 fallback) */}
+              {(dragonflyBookAccount.book2004?.measurements ||
+                dragonflyBookAccount.book1995?.measurements) && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-2">
+                  <p className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                    <Ruler className="h-3.5 w-3.5" /> 長度與量度 Measurements（毫米 mm）
+                  </p>
+                  {dragonflyBookAccount.book2004?.measurements && (
+                    <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                      {dragonflyBookAccount.book2004.measurements
+                        .maleAbdomenAppMm && (
+                        <div className="rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5">
+                          <dt className="text-[10px] text-[var(--text-muted)]">
+                            雄腹＋肛附器
+                          </dt>
+                          <dd className="font-mono-sci font-bold text-[var(--text-primary)]">
+                            {
+                              dragonflyBookAccount.book2004.measurements
+                                .maleAbdomenAppMm
+                            }{' '}
+                            mm
+                          </dd>
+                        </div>
+                      )}
+                      {dragonflyBookAccount.book2004.measurements
+                        .maleHindwingMm && (
+                        <div className="rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5">
+                          <dt className="text-[10px] text-[var(--text-muted)]">
+                            雄後翅
+                          </dt>
+                          <dd className="font-mono-sci font-bold text-[var(--text-primary)]">
+                            {
+                              dragonflyBookAccount.book2004.measurements
+                                .maleHindwingMm
+                            }{' '}
+                            mm
+                          </dd>
+                        </div>
+                      )}
+                      {dragonflyBookAccount.book2004.measurements
+                        .femaleAbdomenAppMm && (
+                        <div className="rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5">
+                          <dt className="text-[10px] text-[var(--text-muted)]">
+                            雌腹＋肛附器
+                          </dt>
+                          <dd className="font-mono-sci font-bold text-[var(--text-primary)]">
+                            {
+                              dragonflyBookAccount.book2004.measurements
+                                .femaleAbdomenAppMm
+                            }{' '}
+                            mm
+                          </dd>
+                        </div>
+                      )}
+                      {dragonflyBookAccount.book2004.measurements
+                        .femaleHindwingMm && (
+                        <div className="rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5">
+                          <dt className="text-[10px] text-[var(--text-muted)]">
+                            雌後翅
+                          </dt>
+                          <dd className="font-mono-sci font-bold text-[var(--text-primary)]">
+                            {
+                              dragonflyBookAccount.book2004.measurements
+                                .femaleHindwingMm
+                            }{' '}
+                            mm
+                          </dd>
+                        </div>
+                      )}
+                      {dragonflyBookAccount.book2004.measurements.larvaMm && (
+                        <div className="rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5">
+                          <dt className="text-[10px] text-[var(--text-muted)]">
+                            稚蟲 Larva
+                          </dt>
+                          <dd className="font-mono-sci font-bold text-[var(--text-primary)]">
+                            {dragonflyBookAccount.book2004.measurements.larvaMm}{' '}
+                            mm
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
+                  )}
+                  {dragonflyBookAccount.book1995?.measurements && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      <span className="font-semibold text-[var(--text-muted)]">
+                        1995 原典量度：
+                      </span>
+                      {dragonflyBookAccount.book1995.measurements}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* 2004 Bilingual Field Guide Account */}
+              {dragonflyBookAccount.book2004 && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      《香港蜻蜓圖鑑》（第二版，2004 · 漁護署）
+                    </span>
+                    {dragonflyBookAccount.book2004.bookSciName.toLowerCase() !==
+                      scientificName.toLowerCase() && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono-sci text-[10px] italic text-amber-800 dark:text-amber-300">
+                        2004 書名：{dragonflyBookAccount.book2004.bookSciName}
+                      </span>
+                    )}
+                  </div>
+                  {dragonflyBookAccount.book2004.summaryZh && (
+                    <p className="leading-relaxed text-[var(--text-primary)]">
+                      {dragonflyBookAccount.book2004.summaryZh}
+                    </p>
+                  )}
+                  {dragonflyBookAccount.book2004.summaryEn && (
+                    <p className="leading-relaxed text-[11px] text-[var(--text-secondary)]">
+                      {dragonflyBookAccount.book2004.summaryEn}
+                    </p>
+                  )}
+                  {(dragonflyBookAccount.book2004.statusDistributionZh ||
+                    dragonflyBookAccount.book2004.statusDistributionEn) && (
+                    <div className="rounded-md bg-[var(--bg-surface)] p-2.5 space-y-1">
+                      <p className="text-[10px] font-semibold text-[var(--text-muted)]">
+                        2004 香港情況及分布
+                      </p>
+                      {dragonflyBookAccount.book2004.statusDistributionZh && (
+                        <p className="text-[var(--text-primary)]">
+                          {dragonflyBookAccount.book2004.statusDistributionZh}
+                        </p>
+                      )}
+                      {dragonflyBookAccount.book2004.statusDistributionEn && (
+                        <p className="text-[11px] text-[var(--text-secondary)]">
+                          {dragonflyBookAccount.book2004.statusDistributionEn}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {(dragonflyBookAccount.book2004.furtherRangeZh ||
+                    dragonflyBookAccount.book2004.furtherRangeEn) && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      <strong className="text-[var(--text-muted)]">
+                        其他出沒地區：
+                      </strong>
+                      {dragonflyBookAccount.book2004.furtherRangeZh ||
+                        dragonflyBookAccount.book2004.furtherRangeEn}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* 1995 Wilson Monograph Account (Detailed Male/Female Morphology & Historical Distribution) */}
+              {dragonflyBookAccount.book1995 && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      Hong Kong Dragonflies（K.D.P. Wilson, 1995 · 市政局）
+                    </span>
+                    {dragonflyBookAccount.book1995.bookSciName.toLowerCase() !==
+                      scientificName.toLowerCase() && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono-sci text-[10px] italic text-amber-800 dark:text-amber-300">
+                        1995 書名：{dragonflyBookAccount.book1995.bookSciName}
+                      </span>
+                    )}
+                  </div>
+                  {dragonflyBookAccount.book1995.intro && (
+                    <p className="leading-relaxed text-[11px] text-[var(--text-secondary)]">
+                      {dragonflyBookAccount.book1995.intro}
+                    </p>
+                  )}
+                  {(dragonflyBookAccount.book1995.descriptionMale ||
+                    dragonflyBookAccount.book1995.descriptionFemale) && (
+                    <details className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5">
+                      <summary className="cursor-pointer select-none text-[11px] font-bold text-[var(--accent-primary)]">
+                        展開 1995 詳盡雌雄形態描述（Male / Female Description）
+                      </summary>
+                      <div className="mt-2 space-y-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                        {dragonflyBookAccount.book1995.descriptionMale && (
+                          <p>
+                            <strong className="text-[var(--text-primary)]">
+                              Male (♂)：
+                            </strong>
+                            {dragonflyBookAccount.book1995.descriptionMale}
+                          </p>
+                        )}
+                        {dragonflyBookAccount.book1995.descriptionFemale && (
+                          <p>
+                            <strong className="text-[var(--text-primary)]">
+                              Female (♀)：
+                            </strong>
+                            {dragonflyBookAccount.book1995.descriptionFemale}
+                          </p>
+                        )}
+                      </div>
+                    </details>
+                  )}
+                  {dragonflyBookAccount.book1995.hkDistribution && (
+                    <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      <strong className="text-[var(--text-primary)]">
+                        1995 香港歷史分佈：
+                      </strong>
+                      {dragonflyBookAccount.book1995.hkDistribution}
+                    </p>
+                  )}
+                  {dragonflyBookAccount.book1995.furtherRange && (
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      <strong>Further range (1995)：</strong>
+                      {dragonflyBookAccount.book1995.furtherRange}
+                    </p>
                   )}
                 </div>
               )}

@@ -15,15 +15,25 @@ import {
 } from 'lucide-react';
 import {
   loadAllOfficialBiodiversity,
+  loadDragonflyBooksFull,
+  loadDragonflyBooksIndex,
   loadLiteratureFull,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import type {
+  DragonflyAnatomyDiagram,
+  DragonflyBooksFullBundle,
   LiteratureFullBundle,
+  LiteratureIssueFull,
   LiteratureJumpRequest,
   LiteraturePageMention,
   OfficialChecklistSpecies,
 } from '../../types/biodiversity';
+
+type LiteratureCollectionId =
+  | 'hk-biodiversity'
+  | 'dragonflies-1995'
+  | 'dragonflies-2004';
 
 interface LiteratureViewProps {
   onOpenOfficialSpecies: (item: OfficialChecklistSpecies) => void;
@@ -100,16 +110,24 @@ export function LiteratureView({
   jumpRequest,
   onConsumeJump,
 }: LiteratureViewProps) {
+  const [activeCollection, setActiveCollection] =
+    useState<LiteratureCollectionId>('hk-biodiversity');
   const [bundle, setBundle] = useState<LiteratureFullBundle | null>(null);
+  const [dfBooksFull, setDfBooksFull] =
+    useState<DragonflyBooksFullBundle | null>(null);
+  const [dfAnatomyDiagrams, setDfAnatomyDiagrams] = useState<
+    DragonflyAnatomyDiagram[]
+  >([]);
+  const [loadingDfBooks, setLoadingDfBooks] = useState(false);
   const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [selectedIssueId, setSelectedIssueId] = useState<string>('issue-28');
   const [selectedPage, setSelectedPage] = useState<number>(1);
-  const [viewMode, setViewMode] = useState<'page' | 'all-pages' | 'supplements'>(
-    'page'
-  );
+  const [viewMode, setViewMode] = useState<
+    'page' | 'all-pages' | 'supplements' | 'anatomy'
+  >('page');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAllIssueSpecies, setShowAllIssueSpecies] = useState(false);
   const [activeHighlight, setActiveHighlight] = useState<{
@@ -156,17 +174,63 @@ export function LiteratureView({
     };
   }, []);
 
-  // Apply incoming jump from SpeciesDetailModal
+  // Lazy-load 1995 & 2004 Dragonfly Books full bundle + anatomy diagrams when selected
   useEffect(() => {
-    if (!jumpRequest || !bundle) return;
-    const exists = bundle.issues.some((i) => i.id === jumpRequest.issueId);
-    if (exists) {
-      setSelectedIssueId(jumpRequest.issueId);
+    if (activeCollection === 'hk-biodiversity' || dfBooksFull) return;
+    let cancelled = false;
+    setLoadingDfBooks(true);
+    Promise.all([loadDragonflyBooksFull(), loadDragonflyBooksIndex()])
+      .then(([full, idx]) => {
+        if (cancelled) return;
+        setDfBooksFull(full);
+        setDfAnatomyDiagrams(idx.anatomyDiagrams || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingDfBooks(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, dfBooksFull]);
+
+  const activeIssues = useMemo<LiteratureIssueFull[]>(() => {
+    if (activeCollection === 'hk-biodiversity') {
+      return bundle?.issues ?? [];
+    }
+    return dfBooksFull?.collections[activeCollection]?.chapters ?? [];
+  }, [activeCollection, bundle, dfBooksFull]);
+
+  // Apply incoming jump from SpeciesDetailModal or TreeOfLifeView
+  useEffect(() => {
+    if (!jumpRequest) return;
+    const targetCol: LiteratureCollectionId =
+      jumpRequest.collectionId ?? 'hk-biodiversity';
+    if (targetCol !== activeCollection) {
+      setActiveCollection(targetCol);
+      // Wait for target collection to load before consuming jump
+      if (targetCol !== 'hk-biodiversity' && !dfBooksFull) return;
+    }
+    const pool =
+      targetCol === 'hk-biodiversity'
+        ? bundle?.issues ?? []
+        : dfBooksFull?.collections[targetCol]?.chapters ?? [];
+    if (pool.length === 0) return;
+
+    const matchIssue =
+      pool.find((i) => i.id === jumpRequest.issueId) ??
+      (jumpRequest.page
+        ? pool.find((i) => i.pages.some((p) => p.p === jumpRequest.page))
+        : undefined) ??
+      pool[0];
+
+    if (matchIssue) {
+      setSelectedIssueId(matchIssue.id);
       if (jumpRequest.openSupplement || jumpRequest.page === 0) {
         setViewMode('supplements');
       } else {
         setViewMode('page');
-        setSelectedPage(Math.max(1, jumpRequest.page || 1));
+        setSelectedPage(Math.max(1, jumpRequest.page || matchIssue.pages[0]?.p || 1));
       }
       if (jumpRequest.highlightTerm) {
         setActiveHighlight({
@@ -177,7 +241,7 @@ export function LiteratureView({
       setSearchQuery('');
     }
     onConsumeJump?.();
-  }, [jumpRequest, bundle, onConsumeJump]);
+  }, [jumpRequest, bundle, dfBooksFull, activeCollection, onConsumeJump]);
 
   // Fast species lookup index for opening SpeciesDetailModal on any mention click
   const speciesLookup = useMemo(() => {
@@ -222,18 +286,18 @@ export function LiteratureView({
   }
 
   const currentIssue = useMemo(() => {
-    if (!bundle) return null;
+    if (activeIssues.length === 0) return null;
     return (
-      bundle.issues.find((i) => i.id === selectedIssueId) ??
-      bundle.issues[0] ??
+      activeIssues.find((i) => i.id === selectedIssueId) ??
+      activeIssues[0] ??
       null
     );
-  }, [bundle, selectedIssueId]);
+  }, [activeIssues, selectedIssueId]);
 
   const currentIssueIndex = useMemo(() => {
-    if (!bundle || !currentIssue) return -1;
-    return bundle.issues.findIndex((i) => i.id === currentIssue.id);
-  }, [bundle, currentIssue]);
+    if (!currentIssue) return -1;
+    return activeIssues.findIndex((i) => i.id === currentIssue.id);
+  }, [activeIssues, currentIssue]);
 
   const currentPageRecord = useMemo(() => {
     if (!currentIssue) return null;
@@ -245,7 +309,9 @@ export function LiteratureView({
   }, [currentIssue, selectedPage]);
 
   const issueSupplements = useMemo(() => {
-    if (!bundle || !currentIssue) return { tables: [], figures: [] };
+    if (activeCollection !== 'hk-biodiversity' || !bundle || !currentIssue) {
+      return { tables: [], figures: [] };
+    }
     return {
       tables: bundle.supplementaryTables.filter(
         (t) => t.issueId === currentIssue.id
@@ -254,15 +320,15 @@ export function LiteratureView({
         (f) => f.issueId === currentIssue.id
       ),
     };
-  }, [bundle, currentIssue]);
+  }, [activeCollection, bundle, currentIssue]);
 
   const hasSupplements =
     issueSupplements.tables.length > 0 || issueSupplements.figures.length > 0;
 
-  // Cross-issue full-text + species search
+  // Cross-issue / cross-chapter full-text + species search within active collection
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!bundle || q.length < 2) return [];
+    if (activeIssues.length === 0 || q.length < 2) return [];
     const hits: Array<{
       issueId: string;
       issueLabel: string;
@@ -271,7 +337,7 @@ export function LiteratureView({
       snippet: string;
       matchedSpeciesCount: number;
     }> = [];
-    for (const issue of bundle.issues) {
+    for (const issue of activeIssues) {
       for (const pg of issue.pages) {
         const lowerText = pg.text.toLowerCase();
         const idx = lowerText.indexOf(q);
@@ -306,11 +372,30 @@ export function LiteratureView({
       }
     }
     return hits;
-  }, [bundle, searchQuery]);
+  }, [activeIssues, searchQuery]);
+
+  function switchCollection(col: LiteratureCollectionId) {
+    setActiveCollection(col);
+    setSearchQuery('');
+    setActiveHighlight(null);
+    setShowAllIssueSpecies(false);
+    setViewMode('page');
+    if (col === 'hk-biodiversity' && bundle?.issues.length) {
+      setSelectedIssueId(bundle.issues[bundle.issues.length - 1].id);
+      setSelectedPage(1);
+    } else if (col !== 'hk-biodiversity' && dfBooksFull) {
+      const firstChap = dfBooksFull.collections[col]?.chapters[0];
+      if (firstChap) {
+        setSelectedIssueId(firstChap.id);
+        setSelectedPage(firstChap.pages[0]?.p || 1);
+      }
+    }
+  }
 
   function selectIssue(issueId: string) {
+    const found = activeIssues.find((i) => i.id === issueId);
     setSelectedIssueId(issueId);
-    setSelectedPage(1);
+    setSelectedPage(found?.pages[0]?.p || 1);
     setViewMode('page');
     setShowAllIssueSpecies(false);
     setActiveHighlight(null);
@@ -385,20 +470,87 @@ export function LiteratureView({
 
   return (
     <div className="space-y-4">
-      {/* Header & Cross-Issue Full-Text Search */}
-      <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4">
+      {/* Header, Book Collection Switcher & Full-Text Search */}
+      <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs sm:p-4 space-y-3">
+        <div
+          role="tablist"
+          aria-label="切換文獻書系"
+          className="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] pb-2.5 text-xs"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCollection === 'hk-biodiversity'}
+            onClick={() => switchCollection('hk-biodiversity')}
+            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+              activeCollection === 'hk-biodiversity'
+                ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+            }`}
+          >
+            《香港物種探索》第 1–28 期
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCollection === 'dragonflies-2004'}
+            onClick={() => switchCollection('dragonflies-2004')}
+            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+              activeCollection === 'dragonflies-2004'
+                ? 'bg-amber-600 text-white'
+                : 'border border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
+            }`}
+          >
+            《香港蜻蜓圖鑑》2004 第二版
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeCollection === 'dragonflies-1995'}
+            onClick={() => switchCollection('dragonflies-1995')}
+            className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+              activeCollection === 'dragonflies-1995'
+                ? 'bg-amber-700 text-white'
+                : 'border border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
+            }`}
+          >
+            Hong Kong Dragonflies (1995)
+          </button>
+        </div>
+
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)] sm:text-lg">
               <BookOpen className="h-5 w-5 shrink-0 text-[var(--accent-primary)]" />
-              《香港物種探索》文獻庫（第 1–28 期）
+              {activeCollection === 'hk-biodiversity'
+                ? '《香港物種探索》文獻庫（第 1–28 期）'
+                : activeCollection === 'dragonflies-2004'
+                  ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
+                  : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              原整收錄 {bundle.totalIssues} 期共 {bundle.totalPages} 頁全文及第 26 期附表附圖 · 已自動建立{' '}
-              <strong className="text-[var(--accent-primary)]">
-                {bundle.linkedSpeciesCount.toLocaleString()} 種
-              </strong>{' '}
-              物種雙向連結（點擊內文物種名即開詳情）
+              {activeCollection === 'hk-biodiversity' ? (
+                <>
+                  原整收錄 {bundle.totalIssues} 期共 {bundle.totalPages} 頁全文及第 26 期附表附圖 · 已自動建立{' '}
+                  <strong className="text-[var(--accent-primary)]">
+                    {bundle.linkedSpeciesCount.toLocaleString()} 種
+                  </strong>{' '}
+                  物種雙向連結（點擊內文物種名即開詳情）
+                </>
+              ) : dfBooksFull ? (
+                <>
+                  收錄 {dfBooksFull.collections[activeCollection].totalChapters}{' '}
+                  個章節共 {dfBooksFull.collections[activeCollection].totalPages}{' '}
+                  頁全文（Apple Vision 雙語 OCR）· 已自動銜接{' '}
+                  <strong className="text-amber-700 dark:text-amber-300">
+                    {dfBooksFull.collections[activeCollection].linkedSpeciesCount}{' '}
+                    種
+                  </strong>{' '}
+                  香港蜻蜓雙向連結
+                </>
+              ) : (
+                '正在按需解密蜻蜓專著全文文獻庫…'
+              )}
             </p>
           </div>
 
@@ -408,8 +560,12 @@ export function LiteratureView({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="跨 26 期搜尋全文／學名／中文名／關鍵字…"
-              aria-label="跨期全文搜尋香港物種探索"
+              placeholder={
+                activeCollection === 'hk-biodiversity'
+                  ? '跨 26 期搜尋全文／學名／中文名／關鍵字…'
+                  : '於本書搜尋全文／學名／舊名／地點／關鍵字…'
+              }
+              aria-label="全文搜尋文獻庫"
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
             />
           </div>
@@ -468,15 +624,23 @@ export function LiteratureView({
         )}
       </section>
 
-      {/* Main Split Layout: Issue Directory + Reader */}
+      {loadingDfBooks && activeCollection !== 'hk-biodiversity' ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-14 text-sm text-[var(--text-muted)]">
+          <Loader2 className="h-5 w-5 animate-spin text-amber-600" />
+          正在按需解密並載入香港蜻蜓經典專著全文…
+        </div>
+      ) : (
+      /* Main Split Layout: Issue / Chapter Directory + Reader */
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Desktop Issue Sidebar */}
+        {/* Desktop Issue / Chapter Sidebar */}
         <aside className="hidden lg:col-span-3 lg:block">
           <div className="sticky top-28 max-h-[75dvh] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-xs space-y-1">
             <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              全部期數（共 {bundle.issues.length} 期）
+              {activeCollection === 'hk-biodiversity'
+                ? `全部期數（共 ${activeIssues.length} 期）`
+                : `全書章節（共 ${activeIssues.length} 章）`}
             </p>
-            {bundle.issues.map((iss) => {
+            {activeIssues.map((iss) => {
               const active = iss.id === currentIssue?.id;
               return (
                 <button
@@ -511,12 +675,12 @@ export function LiteratureView({
             {/* Mobile Issue Picker + Prev/Next Issue */}
             <div className="flex items-center gap-2 lg:hidden">
               <select
-                aria-label="選擇香港物種探索期數"
+                aria-label="選擇文獻期數或章節"
                 value={currentIssue.id}
                 onChange={(e) => selectIssue(e.target.value)}
                 className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)]"
               >
-                {bundle.issues.map((iss) => (
+                {activeIssues.map((iss) => (
                   <option key={iss.id} value={iss.id}>
                     {iss.issueLabel} ({iss.dateLabel || `${iss.pageCount}頁`} ·{' '}
                     {iss.mentionedSpeciesCount}種)
@@ -528,21 +692,21 @@ export function LiteratureView({
                 disabled={currentIssueIndex <= 0}
                 onClick={() =>
                   currentIssueIndex > 0 &&
-                  selectIssue(bundle.issues[currentIssueIndex - 1].id)
+                  selectIssue(activeIssues[currentIssueIndex - 1].id)
                 }
-                aria-label="上一期"
+                aria-label="上一期或上一章"
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[var(--text-secondary)] disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                disabled={currentIssueIndex >= bundle.issues.length - 1}
+                disabled={currentIssueIndex >= activeIssues.length - 1}
                 onClick={() =>
-                  currentIssueIndex < bundle.issues.length - 1 &&
-                  selectIssue(bundle.issues[currentIssueIndex + 1].id)
+                  currentIssueIndex < activeIssues.length - 1 &&
+                  selectIssue(activeIssues[currentIssueIndex + 1].id)
                 }
-                aria-label="下一期"
+                aria-label="下一期或下一章"
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[var(--text-secondary)] disabled:opacity-40"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -608,6 +772,21 @@ export function LiteratureView({
                       <FileSpreadsheet className="h-3.5 w-3.5" /> 附表與附圖
                     </button>
                   )}
+                  {activeCollection !== 'hk-biodiversity' &&
+                    dfAnatomyDiagrams.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('anatomy')}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                          viewMode === 'anatomy'
+                            ? 'bg-amber-600 text-white'
+                            : 'text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" /> 解剖與翅脈圖解 (
+                        {dfAnatomyDiagrams.length})
+                      </button>
+                    )}
                 </div>
               </div>
 
@@ -916,9 +1095,64 @@ export function LiteratureView({
                 )}
               </div>
             )}
+
+            {/* VIEW 4: Dragonfly Anatomy & Wing Venation Reference Plates (2004 p.12–18) */}
+            {viewMode === 'anatomy' &&
+              activeCollection !== 'hk-biodiversity' &&
+              dfAnatomyDiagrams.length > 0 && (
+                <section
+                  aria-label="蜻蜓解剖與翅脈術語圖解"
+                  className="rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+                >
+                  <div>
+                    <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                      <ImageIcon className="h-4 w-4 text-amber-600" />
+                      蜻蜓解剖與翅脈術語圖解（《香港蜻蜓圖鑑》2004 p.12–18 · 點擊放大）
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      配合二歧檢索表與形態記述對照頭、胸、腹、翅脈符號（Pt, N, Arc, Ax, Px, q, T, sT, CuP）與稚蟲結構。
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {dfAnatomyDiagrams.map((diag) => (
+                      <figure
+                        key={diag.id}
+                        className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setZoomedFigure({
+                              title: diag.titleZh,
+                              dataUri: diag.dataUri,
+                            })
+                          }
+                          className="block w-full overflow-hidden rounded-lg bg-white"
+                        >
+                          <img
+                            src={diag.dataUri}
+                            alt={diag.titleZh}
+                            loading="lazy"
+                            className="h-auto w-full object-contain"
+                          />
+                        </button>
+                        <figcaption className="mt-2 space-y-0.5 text-xs">
+                          <p className="font-bold text-[var(--text-primary)]">
+                            {diag.titleZh}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            {diag.captionZh || diag.titleEn}
+                          </p>
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                </section>
+              )}
           </div>
         )}
       </div>
+      )}
 
       {/* Zoomed Supplementary Figure Modal */}
       {zoomedFigure && (

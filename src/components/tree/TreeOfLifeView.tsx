@@ -11,6 +11,7 @@ import {
   ExternalLink,
   GitFork,
   Globe2,
+  Image as ImageIcon,
   ImageOff,
   KeyRound,
   Layers,
@@ -27,12 +28,14 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { MONTH_LABELS } from '../../data/constants';
 import { fetchTaxonHKSpeciesGallery } from '../../services/inaturalist';
 import {
   extractGenusName,
   loadBiodiversityForRegion,
+  loadDragonflyBooksIndex,
   loadEBirdHKBundle,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
@@ -74,8 +77,11 @@ import {
   type PersistedGallerySort,
 } from '../../services/treeNavigationStorage';
 import type {
+  BuiltinDichotomousKey,
   DichotomousKey,
   DichotomousKeyCouplet,
+  DragonflyAnatomyDiagram,
+  DragonflyBooksIndexBundle,
   EcoSpot,
   GenusHKPhotoSpecies,
   OfficialChecklistSpecies,
@@ -225,6 +231,24 @@ export function TreeOfLifeView({
   const [couplet1AResult, setCouplet1AResult] = useState('');
   const [couplet1BInput, setCouplet1BInput] = useState('');
   const [couplet1BResult, setCouplet1BResult] = useState('');
+
+  // Builtin Odonata Monograph Dichotomous Keys & Anatomy Diagrams (Wilson 1995 & AFCD 2004)
+  const [dfBooksIndex, setDfBooksIndex] =
+    useState<DragonflyBooksIndexBundle | null>(null);
+  const [activeBuiltinKeyId, setActiveBuiltinKeyId] = useState<string | null>(
+    null
+  );
+  const [keyDisplayMode, setKeyDisplayMode] = useState<'interactive' | 'table'>(
+    'interactive'
+  );
+  const [keyStepHistory, setKeyStepHistory] = useState<
+    Array<{ coupletNum: number; choiceLabel: string; choiceDesc: string }>
+  >([]);
+  const [currentCoupletNum, setCurrentCoupletNum] = useState<number>(1);
+  const [keyFinalResult, setKeyFinalResult] = useState<string | null>(null);
+  const [showAnatomyDrawer, setShowAnatomyDrawer] = useState(false);
+  const [zoomedAnatomyDiagram, setZoomedAnatomyDiagram] =
+    useState<DragonflyAnatomyDiagram | null>(null);
 
   // Visual HK Field-Guide (Order / Family / Genus via iNaturalist HK place_id=7613)
   const [taxonGallery, setTaxonGallery] = useState<TaxonHKGalleryResult | null>(
@@ -395,6 +419,96 @@ export function TreeOfLifeView({
     chain.push(selectedNode);
     return chain;
   }, [treeIndex, selectedNode]);
+
+  const isInsideOdonata = useMemo(
+    () =>
+      breadcrumbNodes.some(
+        (n) => n.scientificName.toLowerCase() === 'odonata'
+      ),
+    [breadcrumbNodes]
+  );
+
+  // Lazy-load built-in Odonata Dichotomous Keys & Anatomy diagrams when browsing Odonata
+  useEffect(() => {
+    if (!isInsideOdonata || dfBooksIndex) return;
+    let cancelled = false;
+    loadDragonflyBooksIndex()
+      .then((idx) => {
+        if (!cancelled) setDfBooksIndex(idx);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsideOdonata, dfBooksIndex]);
+
+  const builtinKeysForSelectedNode = useMemo<BuiltinDichotomousKey[]>(() => {
+    if (!selectedNode || !dfBooksIndex) return [];
+    const baseKey = selectedNode.key.split('@@')[0].toLowerCase();
+    const direct = dfBooksIndex.keysByNodeKey[baseKey];
+    if (direct && direct.length > 0) return direct;
+    const sciLookup = `${selectedNode.rank}:${selectedNode.scientificName.toLowerCase()}`;
+    return dfBooksIndex.keysByNodeKey[sciLookup] ?? [];
+  }, [selectedNode, dfBooksIndex]);
+
+  const activeBuiltinKey = useMemo<BuiltinDichotomousKey | null>(() => {
+    if (builtinKeysForSelectedNode.length === 0) return null;
+    return (
+      builtinKeysForSelectedNode.find((k) => k.id === activeBuiltinKeyId) ??
+      builtinKeysForSelectedNode[0]
+    );
+  }, [builtinKeysForSelectedNode, activeBuiltinKeyId]);
+
+  // Reset interactive key stepper when node or selected key changes
+  useEffect(() => {
+    const firstNum = activeBuiltinKey?.couplets[0]?.number ?? 1;
+    setCurrentCoupletNum(firstNum);
+    setKeyStepHistory([]);
+    setKeyFinalResult(null);
+  }, [selectedKey, activeBuiltinKey?.id]);
+
+  function handleJumpFromKeyResult(resultLabel: string) {
+    if (!treeIndex) return;
+    const cleaned = resultLabel
+      .replace(/（[^）]*）|\([^)]*\)/g, '')
+      .replace(/\.+$/, '')
+      .trim();
+    if (!cleaned) return;
+
+    // 1. Try matching a Tree of Life node (Family or Genus)
+    const lower = cleaned.toLowerCase();
+    const nodeHits = searchTreeNodes(treeIndex, cleaned, 8);
+    const exactNode = nodeHits.find(
+      (n) => n.scientificName.toLowerCase() === lower
+    );
+    if (exactNode) {
+      selectTreeNode(exactNode.key);
+      return;
+    }
+
+    // 2. Try matching an official species in current node's subtree
+    if (selectedNode) {
+      const subSpecies = collectOfficialSpeciesForNode(
+        treeIndex,
+        selectedNode.key
+      );
+      const bin = normalizeBinomialKey(cleaned);
+      const spHit = subSpecies.find(
+        (sp) =>
+          sp.scientificName.toLowerCase() === lower ||
+          normalizeBinomialKey(sp.scientificName) === bin ||
+          sp.synonyms?.some((s) => s.toLowerCase().includes(bin))
+      );
+      if (spHit) {
+        onSelectOfficialSpecies(spHit);
+        return;
+      }
+    }
+
+    if (nodeHits.length > 0) {
+      selectTreeNode(nodeHits[0].key);
+    }
+  }
 
   const jumpSearchResults = useMemo(() => {
     if (!treeIndex || !jumpQuery.trim()) return [];
@@ -1642,14 +1756,319 @@ export function TreeOfLifeView({
                         <KeyRound className="h-3.5 w-3.5 shrink-0" />
                         科／屬二歧檢索表（Identification Keys）
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsAddingKey((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300"
-                      >
-                        <Plus className="h-3 w-3" /> 新增檢索條目
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isInsideOdonata &&
+                          dfBooksIndex &&
+                          dfBooksIndex.anatomyDiagrams.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAnatomyDrawer((v) => !v)}
+                              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+                            >
+                              <ImageIcon className="h-3 w-3" />
+                              {showAnatomyDrawer
+                                ? '收合解剖圖解'
+                                : `解剖／翅脈圖解 (${dfBooksIndex.anatomyDiagrams.length})`}
+                            </button>
+                          )}
+                        <button
+                          type="button"
+                          onClick={() => setIsAddingKey((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300"
+                        >
+                          <Plus className="h-3 w-3" /> 新增檢索條目
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Quick Anatomy & Wing Venation Reference Strip while using Keys */}
+                    {showAnatomyDrawer &&
+                      dfBooksIndex &&
+                      dfBooksIndex.anatomyDiagrams.length > 0 && (
+                        <div className="rounded-lg border border-amber-500/35 bg-[var(--bg-surface)] p-2.5 space-y-2">
+                          <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                            《香港蜻蜓圖鑑》2004 解剖與翅脈術語速查（點擊放大）
+                          </p>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            {dfBooksIndex.anatomyDiagrams.map((diag) => (
+                              <button
+                                key={diag.id}
+                                type="button"
+                                onClick={() => setZoomedAnatomyDiagram(diag)}
+                                className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 text-left transition-colors hover:border-amber-500"
+                              >
+                                <img
+                                  src={diag.dataUri}
+                                  alt={diag.titleZh}
+                                  loading="lazy"
+                                  className="h-24 w-full rounded bg-white object-contain"
+                                />
+                                <p className="mt-1 line-clamp-2 text-[10px] font-semibold text-[var(--text-primary)]">
+                                  {diag.titleZh}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                    {/* Builtin Monograph Interactive Dichotomous Keys (AFCD 2004 / Wilson 1995) */}
+                    {builtinKeysForSelectedNode.length > 0 &&
+                      activeBuiltinKey && (
+                        <div
+                          aria-label="專著內建互動二歧檢索表"
+                          className="rounded-lg border border-indigo-500/35 bg-[var(--bg-surface)] p-3 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="inline-block rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                專著內建檢索表（AFCD 2004 / Wilson 1995）
+                              </span>
+                              <p className="mt-1 break-words font-bold text-[var(--text-primary)]">
+                                {activeBuiltinKey.title}
+                              </p>
+                              {activeBuiltinKey.source && (
+                                <p className="text-[10px] text-[var(--text-muted)]">
+                                  出處：{activeBuiltinKey.source}
+                                </p>
+                              )}
+                            </div>
+                            <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-0.5 text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => setKeyDisplayMode('interactive')}
+                                className={`rounded px-2 py-0.5 font-semibold ${
+                                  keyDisplayMode === 'interactive'
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'text-[var(--text-secondary)]'
+                                }`}
+                              >
+                                逐步檢索
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setKeyDisplayMode('table')}
+                                className={`rounded px-2 py-0.5 font-semibold ${
+                                  keyDisplayMode === 'table'
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'text-[var(--text-secondary)]'
+                                }`}
+                              >
+                                全表 ({activeBuiltinKey.couplets.length})
+                              </button>
+                            </div>
+                          </div>
+
+                          {builtinKeysForSelectedNode.length > 1 && (
+                            <div className="flex flex-wrap gap-1">
+                              {builtinKeysForSelectedNode.map((k) => (
+                                <button
+                                  key={k.id}
+                                  type="button"
+                                  onClick={() => setActiveBuiltinKeyId(k.id)}
+                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                                    k.id === activeBuiltinKey.id
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+                                  }`}
+                                >
+                                  {k.title.replace(/（[^）]+）$/, '')}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {keyDisplayMode === 'interactive' ? (
+                            <div className="space-y-2">
+                              {keyStepHistory.length > 0 && (
+                                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-md bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] text-[var(--text-muted)]">
+                                  <span className="truncate">
+                                    已選路徑：
+                                    {keyStepHistory
+                                      .map((s) => s.choiceLabel)
+                                      .join(' → ')}
+                                  </span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const prev =
+                                          keyStepHistory[
+                                            keyStepHistory.length - 1
+                                          ];
+                                        setKeyStepHistory((h) => h.slice(0, -1));
+                                        setCurrentCoupletNum(prev.coupletNum);
+                                        setKeyFinalResult(null);
+                                      }}
+                                      className="font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                                    >
+                                      上一步
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setKeyStepHistory([]);
+                                        setCurrentCoupletNum(
+                                          activeBuiltinKey.couplets[0]?.number ??
+                                            1
+                                        );
+                                        setKeyFinalResult(null);
+                                      }}
+                                      className="font-semibold text-[var(--text-secondary)] hover:underline"
+                                    >
+                                      重設
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {keyFinalResult ? (
+                                <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 space-y-2">
+                                  <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                                    檢索結果（Identification Result）
+                                  </p>
+                                  <p className="font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                                    {keyFinalResult}
+                                  </p>
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleJumpFromKeyResult(keyFinalResult)
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                    >
+                                      跳轉至該分類／物種{' '}
+                                      <ArrowUpRight className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setKeyStepHistory([]);
+                                        setCurrentCoupletNum(
+                                          activeBuiltinKey.couplets[0]?.number ??
+                                            1
+                                        );
+                                        setKeyFinalResult(null);
+                                      }}
+                                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                                    >
+                                      重新檢索
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                (() => {
+                                  const activeCouplet =
+                                    activeBuiltinKey.couplets.find(
+                                      (c) => c.number === currentCoupletNum
+                                    ) ?? activeBuiltinKey.couplets[0];
+                                  if (!activeCouplet) return null;
+                                  return (
+                                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                      {[
+                                        activeCouplet.leadA,
+                                        activeCouplet.leadB,
+                                      ].map((lead) => (
+                                        <button
+                                          key={lead.label}
+                                          type="button"
+                                          onClick={() => {
+                                            setKeyStepHistory((prev) => [
+                                              ...prev,
+                                              {
+                                                coupletNum:
+                                                  activeCouplet.number,
+                                                choiceLabel: lead.label,
+                                                choiceDesc: lead.description,
+                                              },
+                                            ]);
+                                            if (lead.nextCouplet != null) {
+                                              const exists =
+                                                activeBuiltinKey.couplets.some(
+                                                  (c) =>
+                                                    c.number ===
+                                                    lead.nextCouplet
+                                                );
+                                              if (exists) {
+                                                setCurrentCoupletNum(
+                                                  lead.nextCouplet
+                                                );
+                                                return;
+                                              }
+                                            }
+                                            setKeyFinalResult(
+                                              lead.resultTaxon ||
+                                                (lead.nextCouplet != null
+                                                  ? `請續查第 ${lead.nextCouplet} 項對偶`
+                                                  : lead.description)
+                                            );
+                                          }}
+                                          className="flex flex-col justify-between gap-2 rounded-lg border border-indigo-500/30 bg-[var(--bg-elevated)] p-2.5 text-left transition-colors hover:border-indigo-500 hover:bg-indigo-500/10"
+                                        >
+                                          <p className="break-words text-[11px] leading-relaxed text-[var(--text-primary)]">
+                                            <strong className="mr-1 font-mono-sci text-indigo-700 dark:text-indigo-300">
+                                              {lead.label}.
+                                            </strong>
+                                            {lead.description}
+                                          </p>
+                                          <span className="self-end rounded bg-indigo-500/12 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                                            {lead.resultTaxon
+                                              ? `→ ${lead.resultTaxon}`
+                                              : lead.nextCouplet != null
+                                                ? `前往第 ${lead.nextCouplet} 項 →`
+                                                : '選擇此項 →'}
+                                          </span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  );
+                                })()
+                              )}
+                            </div>
+                          ) : (
+                            <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                              {activeBuiltinKey.couplets.map((c) => (
+                                <div
+                                  key={c.number}
+                                  className="space-y-1 border-t border-[var(--border-subtle)] pt-1.5 text-[11px]"
+                                >
+                                  {[c.leadA, c.leadB].map((lead) => (
+                                    <div
+                                      key={lead.label}
+                                      className="flex flex-wrap items-baseline justify-between gap-2"
+                                    >
+                                      <span className="min-w-0 break-words">
+                                        <strong className="font-mono-sci text-indigo-700 dark:text-indigo-300">
+                                          {lead.label}.
+                                        </strong>{' '}
+                                        {lead.description}
+                                      </span>
+                                      {lead.resultTaxon ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleJumpFromKeyResult(
+                                              lead.resultTaxon!
+                                            )
+                                          }
+                                          className="shrink-0 font-semibold text-[var(--accent-primary)] hover:underline"
+                                        >
+                                          → {lead.resultTaxon}
+                                        </button>
+                                      ) : lead.nextCouplet != null ? (
+                                        <span className="shrink-0 font-mono-sci text-[10px] text-[var(--text-muted)]">
+                                          → {lead.nextCouplet}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                     {currentPersonalNote?.keys &&
                     currentPersonalNote.keys.length > 0 ? (
@@ -1716,7 +2135,8 @@ export function TreeOfLifeView({
                         ))}
                       </div>
                     ) : (
-                      !isAddingKey && (
+                      !isAddingKey &&
+                      builtinKeysForSelectedNode.length === 0 && (
                         <p className="break-words text-[11px] leading-relaxed text-[var(--text-muted)]">
                           此節點已預留結構化二歧檢索表接口（Couplet 1a / 1b），日後可直接導入香港各科屬專業檢索表，你而家亦可以先手動建立常用檢索條目。
                         </p>
@@ -2319,6 +2739,50 @@ export function TreeOfLifeView({
                 )}
               </section>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Zoomed Dragonfly Anatomy & Wing Venation Lightbox */}
+      {zoomedAnatomyDiagram && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedAnatomyDiagram.titleZh}
+          onClick={() => setZoomedAnatomyDiagram(null)}
+          className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/80 p-3 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[var(--text-primary)]">
+                  {zoomedAnatomyDiagram.titleZh}
+                </p>
+                {zoomedAnatomyDiagram.captionZh && (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {zoomedAnatomyDiagram.captionZh}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedAnatomyDiagram(null)}
+                aria-label="關閉解剖圖解預覽"
+                className="shrink-0 rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto rounded-lg bg-white p-2">
+              <img
+                src={zoomedAnatomyDiagram.dataUri}
+                alt={zoomedAnatomyDiagram.titleZh}
+                className="mx-auto max-h-[78dvh] w-auto object-contain"
+              />
+            </div>
           </div>
         </div>
       )}

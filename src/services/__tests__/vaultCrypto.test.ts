@@ -115,6 +115,11 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       'vault-literature-index.enc.json',
       'vault-literature-full.enc.json',
       'vault-ebird.enc.json',
+      'vault-vn-odonata.enc.json',
+      'vault-sssi.enc.json',
+      'vault-sssi-maps.enc.json',
+      'vault-dragonfly-books-index.enc.json',
+      'vault-dragonfly-books-full.enc.json',
     ];
 
     const filesInPublicData = fs.readdirSync(PUBLIC_DATA);

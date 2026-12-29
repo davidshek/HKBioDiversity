@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   GitFork,
+  Image as ImageIcon,
   Info,
   Layers,
   List,
@@ -18,6 +19,7 @@ import {
   NotebookPen,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -44,6 +46,8 @@ import {
   findEBirdTaxonForSpecies,
   loadAllOfficialBiodiversity,
   loadEBirdHKBundle,
+  loadSssiBundle,
+  loadSssiMapsBundle,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import {
@@ -66,6 +70,9 @@ import type {
   OfficialChecklistSpecies,
   Species,
   SpeciesMapFocusRequest,
+  SssiBoundaryMapImage,
+  SssiSiteRecord,
+  SssiVaultBundle,
   TreeTaxonRank,
 } from '../../types/biodiversity';
 import {
@@ -154,10 +161,32 @@ export function MapExplorerView({
   const [ebirdBundle, setEBirdBundle] = useState<EBirdHKBundle | null>(null);
   const [selectedEBirdHotspot, setSelectedEBirdHotspot] =
     useState<EBirdHotspotRecord | null>(null);
-  const [drawerTab, setDrawerTab] = useState<'eco' | 'ebird' | 'inat'>('eco');
+  const [drawerTab, setDrawerTab] = useState<'eco' | 'sssi' | 'ebird' | 'inat'>(
+    'eco'
+  );
   const [ebirdSearchQuery, setEBirdSearchQuery] = useState('');
   const [ebirdSort, setEBirdSort] = useState<'species' | 'distance'>('species');
   const [showAllEBirdList, setShowAllEBirdList] = useState(false);
+
+  // Hong Kong Sites of Special Scientific Interest (SSSI, 67 active sites — Unlocked Mode only)
+  const [showSssiLayer, setShowSssiLayer] = useState(false);
+  const [sssiBundle, setSssiBundle] = useState<SssiVaultBundle | null>(null);
+  const [selectedSssi, setSelectedSssi] = useState<SssiSiteRecord | null>(null);
+  const [sssiSearchQuery, setSssiSearchQuery] = useState('');
+  const [sssiRegionFilter, setSssiRegionFilter] = useState<HKRegion | 'all'>(
+    'all'
+  );
+  const [sssiMapsByCode, setSssiMapsByCode] = useState<Record<
+    string,
+    SssiBoundaryMapImage
+  > | null>(null);
+  const [loadingSssiMap, setLoadingSssiMap] = useState(false);
+  const [sssiMapError, setSssiMapError] = useState<string | null>(null);
+  const [showInlineSssiMap, setShowInlineSssiMap] = useState(false);
+  const [zoomedSssiMap, setZoomedSssiMap] = useState<{
+    title: string;
+    image: SssiBoundaryMapImage;
+  } | null>(null);
 
   // iNaturalist Map Area Explorer (Month + Place/Viewport/GPS + Tree of Life Taxon Filter)
   const [explorePlaceMode, setExplorePlaceMode] = useState<string>('viewport');
@@ -201,6 +230,7 @@ export function MapExplorerView({
   const spotMarkersRef = useRef<L.LayerGroup | null>(null);
   const liveLayerRef = useRef<L.LayerGroup | null>(null);
   const ebirdLayerRef = useRef<L.LayerGroup | null>(null);
+  const sssiLayerRef = useRef<L.LayerGroup | null>(null);
   const speciesDistLayerRef = useRef<L.LayerGroup | null>(null);
   const areaExploreLayerRef = useRef<L.LayerGroup | null>(null);
   const userMarkerRef = useRef<L.CircleMarker | null>(null);
@@ -249,6 +279,7 @@ export function MapExplorerView({
     spotMarkersRef.current = L.layerGroup().addTo(map);
     liveLayerRef.current = L.layerGroup().addTo(map);
     ebirdLayerRef.current = L.layerGroup().addTo(map);
+    sssiLayerRef.current = L.layerGroup().addTo(map);
     speciesDistLayerRef.current = L.layerGroup().addTo(map);
     areaExploreLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
@@ -280,20 +311,29 @@ export function MapExplorerView({
     }).addTo(map);
   }, [layerId]);
 
-  // Turn off live iNat overlay & eBird hotspots if user locks back to Simple Mode
+  // Turn off live iNat overlay, SSSI layer & eBird hotspots if user locks back to Simple Mode
   useEffect(() => {
     if (!isUnlocked) {
       if (showLiveOverlay) setShowLiveOverlay(false);
       if (showEBirdHotspots) setShowEBirdHotspots(false);
+      if (showSssiLayer) setShowSssiLayer(false);
       setDrawerTab('eco');
       setEBirdSearchQuery('');
       setEBirdBundle(null);
       setSelectedEBirdHotspot(null);
+      setSssiBundle(null);
+      setSelectedSssi(null);
+      setSssiMapsByCode(null);
+      setShowInlineSssiMap(false);
+      setZoomedSssiMap(null);
+      setSssiSearchQuery('');
+      setSssiRegionFilter('all');
       setExploreResult(null);
       setExploreError(null);
       setExploreTaxon(null);
       setExploreTaxonQuery('');
       ebirdLayerRef.current?.clearLayers();
+      sssiLayerRef.current?.clearLayers();
       speciesDistLayerRef.current?.clearLayers();
       areaExploreLayerRef.current?.clearLayers();
       return;
@@ -306,10 +346,144 @@ export function MapExplorerView({
       .catch(() => {
         if (!cancelled) setEBirdBundle(null);
       });
+    loadSssiBundle()
+      .then((bundle) => {
+        if (!cancelled) setSssiBundle(bundle);
+      })
+      .catch(() => {
+        if (!cancelled) setSssiBundle(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [isUnlocked, showLiveOverlay, showEBirdHotspots]);
+  }, [isUnlocked, showLiveOverlay, showEBirdHotspots, showSssiLayer]);
+
+  // Render toggleable Hong Kong SSSI (67 active sites) layer + official hectare area halo
+  useEffect(() => {
+    const layer = sssiLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    if (!isUnlocked || !sssiBundle) return;
+    if (!showSssiLayer && !selectedSssi) return;
+
+    const sitesToRender = showSssiLayer
+      ? sssiBundle.sites
+      : selectedSssi
+        ? [selectedSssi]
+        : [];
+
+    sitesToRender.forEach((site) => {
+      const isSel = selectedSssi?.code === site.code;
+      if (isSel && site.areaHa && site.areaHa > 0 && typeof L.circle === 'function') {
+        const radiusMeters = Math.max(
+          110,
+          Math.min(2800, Math.sqrt((site.areaHa * 10000) / Math.PI))
+        );
+        L.circle(site.coordinates, {
+          radius: radiusMeters,
+          color: '#7c3aed',
+          weight: 2,
+          dashArray: '5 4',
+          fillColor: '#a78bfa',
+          fillOpacity: 0.22,
+        }).addTo(layer);
+      }
+
+      const marker = L.circleMarker(site.coordinates, {
+        radius: isSel ? 9 : 6,
+        color: isSel ? '#ffffff' : '#5b21b6',
+        weight: isSel ? 2.5 : 1.8,
+        fillColor: isSel ? '#7c3aed' : '#8b5cf6',
+        fillOpacity: isSel ? 0.96 : 0.82,
+      })
+        .bindTooltip(
+          `<strong>SSSI #${site.code} · ${site.zhName}</strong><br/><span style="opacity:0.85">${site.enName}${site.areaHa ? ` · ${site.areaHa} 公頃` : ''}</span>`,
+          { direction: 'top', offset: [0, -8] }
+        )
+        .on('click', () => {
+          setIsLayerMenuOpen(false);
+          onSelectSpot(null);
+          setSelectedEBirdHotspot(null);
+          setShowInlineSssiMap(false);
+          setSssiMapError(null);
+          setSelectedSssi(site);
+        });
+      marker.addTo(layer);
+    });
+  }, [isUnlocked, showSssiLayer, sssiBundle, selectedSssi, onSelectSpot]);
+
+  const filteredSssiSites = useMemo<SssiSiteRecord[]>(() => {
+    if (!sssiBundle) return [];
+    const q = sssiSearchQuery.trim().toLowerCase();
+    const base = sssiBundle.sites.filter((s) => {
+      if (sssiRegionFilter !== 'all' && s.region !== sssiRegionFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = [
+        s.code,
+        s.zhName,
+        s.enName,
+        s.districtZh,
+        s.summaryEn,
+        ...s.mentionedSpecies.map((m) => `${m.s} ${m.z}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+    if (userCoords) {
+      return [...base].sort(
+        (a, b) =>
+          haversineDistanceKm(userCoords, a.coordinates) -
+          haversineDistanceKm(userCoords, b.coordinates)
+      );
+    }
+    return base;
+  }, [sssiBundle, sssiSearchQuery, sssiRegionFilter, userCoords]);
+
+  async function handleToggleSssiBoundaryMap() {
+    if (!selectedSssi) return;
+    if (showInlineSssiMap) {
+      setShowInlineSssiMap(false);
+      return;
+    }
+    if (sssiMapsByCode) {
+      setShowInlineSssiMap(true);
+      return;
+    }
+    setLoadingSssiMap(true);
+    setSssiMapError(null);
+    try {
+      const mapsBundle = await loadSssiMapsBundle();
+      setSssiMapsByCode(mapsBundle.byCode);
+      setShowInlineSssiMap(true);
+    } catch (err) {
+      setSssiMapError(
+        err instanceof Error ? err.message : '未能載入規劃署官方邊界圖'
+      );
+    } finally {
+      setLoadingSssiMap(false);
+    }
+  }
+
+  async function handleOpenSssiMentionedSpecies(sciName: string) {
+    if (!onSelectOfficialSpecies) return;
+    try {
+      const all = await loadAllOfficialBiodiversity();
+      const exact = sciName.trim().toLowerCase();
+      const bin = normalizeBinomialKey(sciName);
+      const hit = all.find(
+        (m) =>
+          m.scientificName.toLowerCase() === exact ||
+          normalizeBinomialKey(m.scientificName) === bin
+      );
+      if (hit) onSelectOfficialSpecies(hit);
+    } catch {
+      // ignore
+    }
+  }
 
   // Render toggleable eBird Hong Kong Birding Hotspots layer
   useEffect(() => {
@@ -1198,6 +1372,12 @@ export function MapExplorerView({
               title="地圖正顯示 eBird 熱點圖層"
             />
           )}
+          {isUnlocked && showSssiLayer && (
+            <span
+              className="h-2 w-2 rounded-full bg-violet-500"
+              title="地圖正顯示 SSSI 保育地圖層"
+            />
+          )}
         </button>
 
         <button
@@ -1281,6 +1461,29 @@ export function MapExplorerView({
                 {layerId === id && <span className="text-[10px]">✓</span>}
               </button>
             ))}
+            {isUnlocked && sssiBundle && (
+              <div className="mt-1 border-t border-[var(--border-subtle)] pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSssiLayer((v) => !v);
+                    setIsLayerMenuOpen(false);
+                  }}
+                  aria-pressed={showSssiLayer}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                    showSssiLayer
+                      ? 'bg-violet-600 text-white'
+                      : 'text-violet-700 hover:bg-violet-500/10 dark:text-violet-300'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    SSSI ({sssiBundle.totalActiveCount})
+                  </span>
+                  {showSssiLayer && <span className="text-[10px]">✓</span>}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1484,8 +1687,14 @@ export function MapExplorerView({
                 </span>
               ))}
             </div>
-            {(showLiveOverlay || showEBirdHotspots || speciesMapFocus || exploreResult) && (
+            {(showLiveOverlay || showEBirdHotspots || showSssiLayer || selectedSssi || speciesMapFocus || exploreResult) && (
               <div className="mt-2.5 space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                {(showSssiLayer || selectedSssi) && (
+                  <div className="flex items-center gap-1.5 text-violet-700 dark:text-violet-300">
+                    <span className="h-2.5 w-2.5 rounded-full border border-violet-800 bg-violet-500 shrink-0" />
+                    <span>SSSI 具特殊科學價值地點</span>
+                  </div>
+                )}
                 {showEBirdHotspots && (
                   <div className="flex items-center gap-1.5 text-sky-700 dark:text-sky-300">
                     <span className="h-2.5 w-2.5 rounded-full border border-sky-700 bg-sky-400 shrink-0" />
@@ -1535,18 +1744,22 @@ export function MapExplorerView({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                  {drawerTab === 'ebird' && isUnlocked
-                    ? 'eBird 香港觀鳥熱點'
-                    : drawerTab === 'inat' && isUnlocked
-                      ? 'iNaturalist 地圖探索'
-                      : '香港生態熱點'}
+                  {drawerTab === 'sssi' && isUnlocked
+                    ? '香港 SSSI 保育登記冊'
+                    : drawerTab === 'ebird' && isUnlocked
+                      ? 'eBird 香港觀鳥熱點'
+                      : drawerTab === 'inat' && isUnlocked
+                        ? 'iNaturalist 地圖探索'
+                        : '香港生態熱點'}
                 </h2>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {drawerTab === 'ebird' && isUnlocked && ebirdBundle
-                    ? `符合 ${filteredEBirdHotspots.length} / ${ebirdBundle.hotspots.length} 個官方觀鳥熱點`
-                    : drawerTab === 'inat' && isUnlocked
-                      ? '按地點、出現月份與生命樹分類標繪香港紀錄'
-                      : `共 ${filteredSpots.length} / ${spots.length} 個經核實景點`}
+                  {drawerTab === 'sssi' && isUnlocked && sssiBundle
+                    ? `符合 ${filteredSssiSites.length} / ${sssiBundle.totalActiveCount} 個規劃署現行 SSSI`
+                    : drawerTab === 'ebird' && isUnlocked && ebirdBundle
+                      ? `符合 ${filteredEBirdHotspots.length} / ${ebirdBundle.hotspots.length} 個官方觀鳥熱點`
+                      : drawerTab === 'inat' && isUnlocked
+                        ? '按地點、出現月份與生命樹分類標繪香港紀錄'
+                        : `共 ${filteredSpots.length} / ${spots.length} 個經核實景點`}
                 </p>
               </div>
               <button
@@ -1563,10 +1776,10 @@ export function MapExplorerView({
               <div
                 role="tablist"
                 aria-label="景點清單分類切換"
-                className={`grid gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1 text-[11px] ${
+                className={`grid gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] p-1 text-[10.5px] ${
                   ebirdBundle && ebirdBundle.hotspots.length > 0
-                    ? 'grid-cols-3'
-                    : 'grid-cols-2'
+                    ? 'grid-cols-4'
+                    : 'grid-cols-3'
                 }`}
               >
                 <button
@@ -1574,48 +1787,186 @@ export function MapExplorerView({
                   role="tab"
                   aria-selected={drawerTab === 'eco'}
                   onClick={() => setDrawerTab('eco')}
-                  className={`rounded-lg px-1.5 py-1.5 font-semibold transition-colors ${
+                  className={`rounded-lg px-1 py-1.5 font-semibold transition-colors ${
                     drawerTab === 'eco'
                       ? 'bg-[var(--accent-primary)] text-white shadow-xs dark:text-[#0c1210]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  精選景點 ({filteredSpots.length})
+                  精選 ({filteredSpots.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === 'sssi'}
+                  onClick={() => setDrawerTab('sssi')}
+                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 font-semibold transition-colors ${
+                    drawerTab === 'sssi'
+                      ? 'bg-violet-600 text-white shadow-xs'
+                      : 'text-violet-700 hover:bg-violet-500/10 dark:text-violet-300'
+                  }`}
+                >
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  <span className="truncate">
+                    SSSI{sssiBundle ? `(${sssiBundle.totalActiveCount})` : ''}
+                  </span>
                 </button>
                 {ebirdBundle && ebirdBundle.hotspots.length > 0 && (
                   <button
                     type="button"
                     role="tab"
+                    aria-label="eBird 熱點"
                     aria-selected={drawerTab === 'ebird'}
                     onClick={() => setDrawerTab('ebird')}
-                    className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 font-semibold transition-colors ${
+                    className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 font-semibold transition-colors ${
                       drawerTab === 'ebird'
                         ? 'bg-sky-600 text-white shadow-xs'
                         : 'text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
                     }`}
                   >
                     <Bird className="h-3 w-3 shrink-0" />
-                    <span className="truncate">eBird 熱點</span>
+                    <span className="truncate">eBird</span>
                   </button>
                 )}
                 <button
                   type="button"
                   role="tab"
+                  aria-label="iNat 探索"
                   aria-selected={drawerTab === 'inat'}
                   onClick={() => setDrawerTab('inat')}
-                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 font-semibold transition-colors ${
                     drawerTab === 'inat'
                       ? 'bg-teal-600 text-white shadow-xs'
                       : 'text-teal-700 hover:bg-teal-500/10 dark:text-teal-300'
                   }`}
                 >
                   <Sparkles className="h-3 w-3 shrink-0" />
-                  <span className="truncate">iNat 探索</span>
+                  <span className="truncate">iNat</span>
                 </button>
               </div>
             )}
 
-            {drawerTab === 'inat' && isUnlocked ? (
+            {drawerTab === 'sssi' && isUnlocked ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowSssiLayer((v) => !v)}
+                  aria-pressed={showSssiLayer}
+                  aria-label="喺地圖顯示全部 67 個 SSSI 保育地"
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                    showSssiLayer
+                      ? 'border-violet-600 bg-violet-600 text-white'
+                      : 'border-violet-500/35 bg-violet-500/10 text-violet-800 hover:bg-violet-500/15 dark:text-violet-300'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    喺地圖顯示全部 SSSI 標記
+                  </span>
+                  <span className="rounded-full bg-black/15 px-2 py-0.5 text-[10px]">
+                    {showSssiLayer ? '已開啟' : '已關閉'}
+                  </span>
+                </button>
+
+                <input
+                  type="search"
+                  value={sssiSearchQuery}
+                  onChange={(e) => setSssiSearchQuery(e.target.value)}
+                  placeholder="搜尋 SSSI 名稱、編號、分區或物種（如沙羅洞、深灣）…"
+                  aria-label="搜尋香港具特殊科學價值地點"
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-violet-500 focus:outline-none"
+                />
+
+                <div className="flex flex-wrap gap-1 text-[10px]">
+                  {(['all', 'NT', 'Islands', 'HKI', 'KLN'] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setSssiRegionFilter(r)}
+                      className={`rounded-full px-2 py-0.5 font-medium transition-colors ${
+                        sssiRegionFilter === r
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:bg-[var(--border-subtle)]'
+                      }`}
+                    >
+                      {r === 'all' ? '全港' : REGION_META[r].zh}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+                  {!sssiBundle ? (
+                    <div className="flex items-center justify-center gap-2 py-8 text-xs text-[var(--text-muted)]">
+                      <Loader2 className="h-4 w-4 animate-spin" /> 正在解密規劃署 SSSI 登記冊…
+                    </div>
+                  ) : filteredSssiSites.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-[var(--border-subtle)] py-6 text-center text-xs text-[var(--text-muted)]">
+                      找不到符合條件嘅 SSSI 地點。
+                    </p>
+                  ) : (
+                    filteredSssiSites.map((site) => {
+                      const isSel = selectedSssi?.code === site.code;
+                      return (
+                        <button
+                          key={site.code}
+                          type="button"
+                          onClick={() => {
+                            onSelectSpot(null);
+                            setSelectedEBirdHotspot(null);
+                            setShowInlineSssiMap(false);
+                            setSssiMapError(null);
+                            setSelectedSssi(site);
+                            setShowSssiLayer(true);
+                            mapRef.current?.flyTo(site.coordinates, 14, {
+                              duration: 0.65,
+                            });
+                            if (window.innerWidth < 1024) {
+                              setIsListOpen(false);
+                            }
+                          }}
+                          className={`w-full rounded-xl border p-2.5 text-left transition-colors ${
+                            isSel
+                              ? 'border-violet-600 bg-violet-500/10'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-violet-400'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="shrink-0 rounded bg-violet-600/15 px-1.5 py-0.5 font-mono-sci text-[10px] font-bold text-violet-800 dark:text-violet-300">
+                                  #{site.code}
+                                </span>
+                                <span className="truncate text-xs font-bold text-[var(--text-primary)]">
+                                  {site.zhName}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
+                                {site.enName}
+                              </p>
+                            </div>
+                            {site.areaHa != null && (
+                              <span className="shrink-0 rounded-full bg-[var(--bg-muted)] px-1.5 py-0.5 font-mono-sci text-[10px] text-[var(--text-secondary)]">
+                                {site.areaHa} ha
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                            <span>{site.districtZh}</span>
+                            <span>·</span>
+                            <span>指定：{site.designatedDate}</span>
+                            {site.mentionedSpecies.length > 0 && (
+                              <span className="rounded bg-emerald-500/10 px-1.5 py-0.2 font-medium text-emerald-700 dark:text-emerald-300">
+                                {site.mentionedSpecies.length} 種記錄物種
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ) : drawerTab === 'inat' && isUnlocked ? (
               <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1 text-xs">
                 {/* 1. Location / Viewport / GPS + Radius */}
                 <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
@@ -2497,6 +2848,231 @@ export function MapExplorerView({
       )}
 
       {/* Floating eBird Hotspot Detail Sheet (Unlocked Mode only) */}
+      {/* SSSI Detail Bottom Sheet / Right Floating Card (Unlocked Mode only) */}
+      {isUnlocked && selectedSssi && !selectedSpot && !selectedEBirdHotspot && (
+        <article
+          aria-label={`SSSI #${selectedSssi.code} ${selectedSssi.zhName} 登記冊詳情`}
+          className="absolute inset-x-0 bottom-0 z-[445] flex max-h-[68dvh] flex-col overflow-hidden rounded-t-2xl border-t border-violet-500/40 bg-[var(--bg-surface)]/98 shadow-2xl backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:inset-x-auto lg:bottom-4 lg:right-3 lg:top-16 lg:max-h-none lg:w-[420px] lg:rounded-2xl lg:border"
+        >
+          <div className="flex justify-center pt-2 lg:hidden">
+            <span className="h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+          </div>
+
+          <header className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-violet-600/15 px-2 py-0.5 text-[10px] font-bold text-violet-800 dark:text-violet-300">
+                  <ShieldCheck className="h-3 w-3" /> 規劃署 SSSI #{selectedSssi.code}
+                </span>
+                <HabitatBadge habitat={selectedSssi.primaryHabitat} />
+                {selectedSssi.areaHa != null && (
+                  <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
+                    約 {selectedSssi.areaHa} 公頃
+                  </span>
+                )}
+              </div>
+              <h3 className="mt-1 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
+                {selectedSssi.zhName}
+              </h3>
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                {selectedSssi.enName}
+              </p>
+              <p className="mt-0.5 font-mono-sci text-[10px] text-[var(--text-muted)]">
+                {selectedSssi.districtZh} · 指定日期 {selectedSssi.designatedDate} ·{' '}
+                {formatCoordinates(selectedSssi.coordinates)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSssi(null);
+                setShowInlineSssiMap(false);
+              }}
+              className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)] shrink-0"
+              aria-label="關閉 SSSI 登記冊詳情"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </header>
+
+          <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3 text-xs">
+            {/* Lazy-loaded PlanD Official Boundary Map */}
+            {selectedSssi.hasBoundaryMap && (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleToggleSssiBoundaryMap}
+                  disabled={loadingSssiMap}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-xs font-semibold text-violet-800 transition-colors hover:bg-violet-500/20 disabled:opacity-60 dark:text-violet-300"
+                >
+                  {loadingSssiMap ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> 正在按需解密規劃署邊界圖…
+                    </>
+                  ) : (
+                    <>
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      {showInlineSssiMap ? '收合規劃署官方邊界圖' : '查看規劃署官方邊界圖（按需載入）'}
+                    </>
+                  )}
+                </button>
+                {sssiMapError && (
+                  <p className="text-[11px] text-[var(--danger)]">{sssiMapError}</p>
+                )}
+                {showInlineSssiMap && sssiMapsByCode?.[selectedSssi.code] && (
+                  <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-white">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomedSssiMap({
+                          title: `SSSI #${selectedSssi.code} ${selectedSssi.zhName} — 規劃署官方邊界圖`,
+                          image: sssiMapsByCode[selectedSssi.code],
+                        })
+                      }
+                      className="block w-full text-left"
+                      aria-label="放大檢視規劃署官方邊界圖"
+                    >
+                      <img
+                        src={sssiMapsByCode[selectedSssi.code].dataUri}
+                        alt={`SSSI #${selectedSssi.code} ${selectedSssi.zhName} 規劃署官方邊界圖`}
+                        className="max-h-72 w-full object-contain"
+                      />
+                    </button>
+                    <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] text-slate-600">
+                      <span>點擊圖片可放大檢視界線</span>
+                      <span className="truncate font-mono-sci">
+                        {selectedSssi.sourceFilename}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Official Register Summary */}
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-2">
+              <p className="font-semibold text-[var(--text-primary)]">
+                {selectedSssi.summaryZh}
+              </p>
+              <p className="leading-relaxed text-[var(--text-secondary)]">
+                {selectedSssi.summaryEn}
+              </p>
+            </div>
+
+            {selectedSssi.ecologicalFeaturesEn.length > 0 && (
+              <div className="space-y-1.5">
+                {selectedSssi.ecologicalFeaturesEn.map((feat, idx) => (
+                  <p
+                    key={idx}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-2.5 leading-relaxed text-[11px] text-[var(--text-secondary)]"
+                  >
+                    {feat}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {/* Cross-linked Curated EcoSpots */}
+            {selectedSssi.linkedEcoSpotIds.length > 0 && (
+              <div>
+                <h4 className="mb-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                  關聯精選生態景點
+                </h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedSssi.linkedEcoSpotIds.map((spotId) => {
+                    const sp = spots.find((x) => x.id === spotId);
+                    if (!sp) return null;
+                    return (
+                      <button
+                        key={spotId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSssi(null);
+                          onSelectSpot(sp.id);
+                          mapRef.current?.flyTo(sp.coordinates, 14, {
+                            duration: 0.5,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:opacity-90"
+                      >
+                        <MapPin className="h-3 w-3" /> {sp.zhName}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Mentioned Species Bidirectional Links */}
+            {selectedSssi.mentionedSpecies.length > 0 && (
+              <div>
+                <h4 className="mb-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                  登記冊提及物種（{selectedSssi.mentionedSpecies.length} 種，點擊查看檔案）
+                </h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedSssi.mentionedSpecies.map((m) => (
+                    <button
+                      key={m.k}
+                      type="button"
+                      onClick={() => handleOpenSssiMentionedSpecies(m.s)}
+                      className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-left text-[11px] text-emerald-900 transition-colors hover:bg-emerald-500/20 dark:text-emerald-200"
+                    >
+                      <span className="font-semibold">{m.z || m.s}</span>
+                      {m.z && (
+                        <span className="ml-1 font-mono-sci text-[10px] italic opacity-80">
+                          {m.s}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-[var(--border-subtle)] pt-2 text-[10px] text-[var(--text-muted)] space-y-0.5">
+              <p>資料出處：香港規劃署《具特殊科學價值地點登記冊》（{selectedSssi.sourceFilename}）</p>
+              <p>座標出處：{selectedSssi.coordSource}</p>
+            </div>
+          </div>
+        </article>
+      )}
+
+      {/* Fullscreen Zoomed PlanD Boundary Map Lightbox (iOS touch-safe close) */}
+      {zoomedSssiMap && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedSssiMap.title}
+          onClick={() => setZoomedSssiMap(null)}
+          className="fixed inset-0 z-[1200] flex flex-col items-center justify-center bg-black/85 p-3 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/20 bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-2.5 text-xs font-bold text-slate-900">
+              <span className="truncate">{zoomedSssiMap.title}</span>
+              <button
+                type="button"
+                onClick={() => setZoomedSssiMap(null)}
+                aria-label="關閉邊界圖預覽"
+                className="rounded-lg border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-100 shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-100 p-2">
+              <img
+                src={zoomedSssiMap.image.dataUri}
+                alt={zoomedSssiMap.title}
+                className="mx-auto max-w-full rounded-lg shadow-sm"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* eBird Hotspot Detail Bottom Sheet / Right Floating Card (Unlocked Mode only) */}
       {isUnlocked && selectedEBirdHotspot && !selectedSpot && (
         <article
           aria-label={`${selectedEBirdHotspot.locName} eBird 熱點詳情`}

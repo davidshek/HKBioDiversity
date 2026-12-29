@@ -3,11 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  findDragonflyBookAccount,
   matchCuratedSpeciesId,
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
 } from '../../services/officialChecklist';
 import type {
+  DragonflyBooksIndexBundle,
   HostRelationRecord,
   OfficialChecklistSpecies,
 } from '../../types/biodiversity';
@@ -190,12 +192,16 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
 
-    // Verify all 14 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    // Verify all 18 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
     const encFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'data'))
       .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
-    expect(encFiles.length).toBe(14);
+    expect(encFiles.length).toBe(18);
     expect(encFiles).toContain('vault-vn-odonata.enc.json');
+    expect(encFiles).toContain('vault-sssi.enc.json');
+    expect(encFiles).toContain('vault-sssi-maps.enc.json');
+    expect(encFiles).toContain('vault-dragonfly-books-index.enc.json');
+    expect(encFiles).toContain('vault-dragonfly-books-full.enc.json');
     const salts = new Set(
       encFiles.map((f) => {
         const parsed = JSON.parse(
@@ -205,5 +211,48 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       })
     );
     expect(salts.size).toBe(1);
+  });
+
+  it('resolves 1995 & 2004 dragonfly monograph accounts via canonical 2021 names and historical synonyms', () => {
+    const mockBundle: DragonflyBooksIndexBundle = {
+      generatedAt: '2026-12-29T00:00:00Z',
+      books: [],
+      matchedSpeciesCount: 1,
+      bySci: {
+        'heliocypha perforata': {
+          canonicalSciName: 'Heliocypha perforata',
+          zhName: '三斑鼻蟌',
+          enName: 'Common Blue Jewel',
+          family: 'Chlorocyphidae',
+          genus: 'Heliocypha',
+          book2004: {
+            bookSciName: 'Rhinocypha perforata perforata',
+            page: 50,
+            chapterId: 'df2004-zygoptera',
+            summaryZh: '常見溪流豆娘',
+          },
+        },
+      },
+      aliasToCanonical: {
+        'rhinocypha perforata': 'heliocypha perforata',
+        'rhinocypha perforata perforata': 'heliocypha perforata',
+      },
+      keysByNodeKey: {},
+      anatomyDiagrams: [],
+    };
+
+    expect(
+      findDragonflyBookAccount(mockBundle, 'Heliocypha perforata')?.book2004
+        ?.page
+    ).toBe(50);
+    expect(
+      findDragonflyBookAccount(mockBundle, 'Rhinocypha perforata perforata')
+        ?.canonicalSciName
+    ).toBe('Heliocypha perforata');
+    expect(
+      findDragonflyBookAccount(mockBundle, 'Unknown taxon', [
+        '舊學名（香港蜻蜓書 AFCD 2011）：Rhinocypha perforata perforata',
+      ])?.canonicalSciName
+    ).toBe('Heliocypha perforata');
   });
 });

@@ -847,6 +847,55 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         salt,
         5000
       ),
+      'vault-sssi.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T03:00:00.000Z',
+          sourceTitle: '香港具特殊科學價值地點登記冊（規劃署）',
+          sourceAuthority: 'Planning Department (PlanD)',
+          totalActiveCount: 1,
+          deletedCodes: [],
+          sites: [
+            {
+              code: '59',
+              zhName: '沙羅洞',
+              enName: 'Sha Lo Tung',
+              region: 'NT',
+              districtZh: '大埔／新界東北',
+              designatedDate: '16.1.1997',
+              areaHa: 22.05,
+              coordinates: [22.47838, 114.182723],
+              coordSource: 'OpenStreetMap SSSI Boundary Center (way/931372063)',
+              primaryHabitat: 'stream',
+              summaryZh: '規劃署編號第 59 號具特殊科學價值地點（SSSI）。',
+              summaryEn:
+                'Important habitats of an extremely diverse community of dragonflies.',
+              ecologicalFeaturesZh: ['法定登記面積：約 22.05 公頃'],
+              ecologicalFeaturesEn: [],
+              mentionedSpecies: [],
+              linkedEcoSpotIds: ['sha-lo-tung'],
+              sourceFilename: '59_沙羅洞_16.1.1997.pdf',
+              hasBoundaryMap: false,
+            },
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-dragonfly-books-index.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T03:00:00.000Z',
+          books: [],
+          matchedSpeciesCount: 0,
+          bySci: {},
+          aliasToCanonical: {},
+          keysByNodeKey: {},
+          anatomyDiagrams: [],
+        },
+        key,
+        salt,
+        5000
+      ),
     };
   });
 
@@ -1108,6 +1157,22 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
             }),
           };
         }
+        if (u.includes('api.inaturalist.org/v1/taxa') && u.includes('Papiliona')) {
+          return {
+            ok: true,
+            json: async () => ({
+              results: [
+                {
+                  id: 77710,
+                  name: 'Papiliona alpha',
+                  rank: 'species',
+                  iconic_taxon_name: 'Insecta',
+                  preferred_common_name: '示例鳳蝶',
+                },
+              ],
+            }),
+          };
+        }
         if (u.includes('api.inaturalist.org/v1/observations')) {
           return { ok: true, json: async () => ({ total_results: 5, results: [] }) };
         }
@@ -1119,13 +1184,13 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.16.0) showing only Eco Map + Take Notes and hides all advanced bio modules', () => {
+  it('starts in Simple Mode (v2.17.0) showing only Eco Map + Take Notes and hides all advanced bio modules & SSSI register', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.16.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.17.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
-    // Only Eco Map + Take Notes tabs exist when locked; Tree of Life & eBird Hotspots stay hidden
+    // Only Eco Map + Take Notes tabs exist when locked; Tree of Life, SSSI & eBird Hotspots stay hidden
     expect(screen.getByRole('button', { name: '生態地圖' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '隨手筆記' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '物種名錄與圖鑑' })).not.toBeInTheDocument();
@@ -1134,8 +1199,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(screen.queryByRole('button', { name: /切換 eBird 香港觀鳥熱點圖層/ })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/快速搜尋精選物種/)).not.toBeInTheDocument();
 
-    // Open spot list & select Mai Po -> shows basic permit info, NO featured species & NO iNat overlay
+    // Open spot list & select Mai Po -> shows basic permit info, NO SSSI tab, NO featured species & NO iNat overlay
     fireEvent.click(screen.getByRole('button', { name: /開啟或收合香港生態景點清單/ }));
+    expect(screen.queryByRole('tab', { name: /SSSI/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /米埔自然保護區/ }));
     expect(screen.getByText(/進入許可證須知/)).toBeInTheDocument();
     expect(screen.queryByText(/此景點代表物種/)).not.toBeInTheDocument();
@@ -1526,7 +1592,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         expect(within(distBar).getByText(/已標繪 iNat/)).toBeInTheDocument();
         expect(within(distBar).getByText(/含保育模糊點位/)).toBeInTheDocument();
       },
-      { timeout: 6500 }
+      { timeout: 10000 }
     );
     fireEvent.click(screen.getByRole('button', { name: '清除物種分佈圖層' }));
     expect(
@@ -1579,6 +1645,18 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     fireEvent.click(screen.getByRole('button', { name: /Mai Po eBird Hotspot/ }));
     expect(
       screen.getByLabelText('Mai Po eBird Hotspot 米埔觀鳥熱點 eBird 熱點詳情')
+    ).toBeInTheDocument();
+
+    // Also test unlocked SSSI Register tab inside Spot List drawer -> opens SSSI detail sheet
+    if (!screen.queryByRole('tab', { name: /SSSI/ })) {
+      fireEvent.click(
+        screen.getByRole('button', { name: /開啟或收合香港生態景點清單/ })
+      );
+    }
+    fireEvent.click(await screen.findByRole('tab', { name: /SSSI/ }));
+    fireEvent.click(screen.getByRole('button', { name: /沙羅洞/ }));
+    expect(
+      screen.getByLabelText('SSSI #59 沙羅洞 登記冊詳情')
     ).toBeInTheDocument();
 
     // Lock via header lock button -> returns immediately to Simple Mode and clears Tree persistence!

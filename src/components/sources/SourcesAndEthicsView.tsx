@@ -72,6 +72,23 @@ export function SourcesAndEthicsView() {
               </span>
             </div>
           </div>
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              香港具特殊科學價值地點（SSSI）登記冊（67 個現行有效地點）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              香港特別行政區政府規劃署（Planning Department）與漁護署（AFCD）《具特殊科學價值地點登記冊》（含官方邊界圖與指定資料；座標交叉核對自 OpenStreetMap 保育區界線與 Wikipedia；未解鎖簡易模式自動隱藏以保護敏感生境）。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              香港蜻蜓經典專著與檢索表（Wilson 1995 &amp; AFCD 2004）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              K.D.P. Wilson (1995) <em>Hong Kong Dragonflies</em>（香港市政局 Urban Council）；韋敬輝 Keith D.P. Wilson、譚子慧、關世平、胡嘉儀、黃兆輝、黃健 (2004)《香港蜻蜓圖鑑》（第二版，漁農自然護理署 AFCD）。已透過 2021 最新香港蜻蜓學名對照表銜接所有歷史舊名，並整合量度、形態詳述、成蟲二歧檢索表與解剖／翅脈術語圖解。
+            </p>
+          </div>
         </div>
       </section>
 
