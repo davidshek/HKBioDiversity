@@ -51,6 +51,7 @@ import {
   findCnButterflyGenusProfile,
   findCnDragonflyAccount,
   findCnSpiderAccount,
+  findCollinsBirdAccount,
   findDragonflyBookAccount,
   findDragonflyComparisonsForSpecies,
   findDragonflyProfile,
@@ -61,18 +62,21 @@ import {
   findLiteratureEntryForSpecies,
   findOfficialSpeciesForCurated,
   findReelsAssessmentForSpecies,
+  findTwButterflyAccount,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
   loadCnBirdsIndex,
   loadCnButterfliesIndex,
   loadCnDragonfliesIndex,
   loadCnSpidersIndex,
+  loadCollinsBirdsBundle,
   loadDragonflyBooksIndex,
   loadDragonflyGuide,
   loadEBirdHKBundle,
   loadHkbihProfiles,
   loadJidfDragonflyIndex,
   loadLiteratureIndex,
+  loadTwButterfliesBundle,
 } from '../../services/officialChecklist';
 import {
   getTagsForSpecies,
@@ -85,6 +89,7 @@ import type {
   CnButterflyGenusProfile,
   CnDragonflySpeciesAccount,
   CnSpiderSpeciesAccount,
+  CollinsBirdSpeciesAccount,
   DragonflyBookSpeciesAccount,
   DragonflyGuideBundle,
   DragonflyGuideProfile,
@@ -111,6 +116,7 @@ import type {
   SpeciesPhotoProgressMap,
   SpeciesTagsMap,
   TaxonomyFilterJumpRequest,
+  TwButterflySpeciesAccount,
 } from '../../types/biodiversity';
 import {
   CitationList,
@@ -267,6 +273,10 @@ export function SpeciesDetailModal({
   const [cnBirdAccount, setCnBirdAccount] = useState<CnBirdAccount | null>(null);
   const [cnButterflyGenusProfile, setCnButterflyGenusProfile] =
     useState<CnButterflyGenusProfile | null>(null);
+  const [collinsBirdAccount, setCollinsBirdAccount] =
+    useState<CollinsBirdSpeciesAccount | null>(null);
+  const [twButterflyAccount, setTwButterflyAccount] =
+    useState<TwButterflySpeciesAccount | null>(null);
 
   const activeOfficial = officialSpecies ?? autoOfficial;
 
@@ -285,7 +295,8 @@ export function SpeciesDetailModal({
     species?.taxonGroup === 'birds' ||
     activeOfficial?.className === 'Aves' ||
     activeOfficial?.sourceKind === 'ebird' ||
-    activeOfficial?.sourceKind === 'cn_birds_handbook';
+    activeOfficial?.sourceKind === 'cn_birds_handbook' ||
+    activeOfficial?.sourceKind === 'collins_world_birds';
 
   const effectiveRegionCode = (
     activeOfficial?.regionCode ||
@@ -887,13 +898,14 @@ export function SpeciesDetailModal({
     };
   }, [scientificName]);
 
-  // Resolve eBird Hong Kong taxonomy, recent 14-day sightings & Chinese Bird Handbooks (#12 + #13) for birds
+  // Resolve eBird Hong Kong taxonomy, recent 14-day sightings, Chinese Bird Handbooks (#12 + #13) & Collins World Birds (#11) for birds
   useEffect(() => {
     if (!isBird || !scientificName) {
       setEBirdTaxon(null);
       setEBirdSightings([]);
       setHkscBirdAccount(null);
       setCnBirdAccount(null);
+      setCollinsBirdAccount(null);
       return;
     }
     let cancelled = false;
@@ -934,18 +946,32 @@ export function SpeciesDetailModal({
           setCnBirdAccount(null);
         }
       });
+
+    loadCollinsBirdsBundle()
+      .then((collins) => {
+        if (cancelled) return;
+        setCollinsBirdAccount(
+          findCollinsBirdAccount(collins, scientificName, activeOfficial?.synonyms)
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setCollinsBirdAccount(null);
+      });
     return () => {
       cancelled = true;
     };
   }, [isBird, scientificName, activeOfficial?.ebirdSpeciesCode, activeOfficial?.synonyms]);
 
-  // Resolve 《中國蝴蝶分類與鑑定》 genus-level reference for Lepidoptera butterfly genera
-  const isLepidoptera = activeOfficial?.order === 'Lepidoptera';
+  // Resolve 《中國蝴蝶分類與鑑定》 genus-level reference & 《臺灣蝶類誌》 species account for Lepidoptera
+  const isLepidoptera =
+    activeOfficial?.order === 'Lepidoptera' ||
+    activeOfficial?.sourceKind === 'tw_butterflies_fauna';
   useEffect(() => {
     const genusName =
       activeOfficial?.genus || scientificName.trim().split(/\s+/)[0] || '';
     if (!isLepidoptera || !genusName) {
       setCnButterflyGenusProfile(null);
+      setTwButterflyAccount(null);
       return;
     }
     let cancelled = false;
@@ -959,10 +985,30 @@ export function SpeciesDetailModal({
       .catch(() => {
         if (!cancelled) setCnButterflyGenusProfile(null);
       });
+    loadTwButterfliesBundle()
+      .then((twButt) => {
+        if (cancelled) return;
+        const hit = findTwButterflyAccount(
+          twButt,
+          scientificName,
+          activeOfficial?.synonyms
+        );
+        setTwButterflyAccount(hit);
+        if (hit?.zhNameTw) {
+          setTwNameInfo({
+            name: hit.zhNameTw,
+            source: `《臺灣蝶類誌》第 ${hit.volume} 卷（林務局）`,
+          });
+          setLoadingTwName(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setTwButterflyAccount(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [isLepidoptera, activeOfficial?.genus, scientificName]);
+  }, [isLepidoptera, activeOfficial?.genus, activeOfficial?.synonyms, scientificName]);
 
   function handleCustomTagSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1024,7 +1070,11 @@ export function SpeciesDetailModal({
                                   ? '《中國蜻蜓大圖鑑》學習種'
                                   : activeOfficial.sourceKind === 'cn_birds_handbook'
                                     ? '《中國鳥類觀察手冊》學習種'
-                                    : activeOfficial.sourceKind === 'gbif_country'
+                                    : activeOfficial.sourceKind === 'collins_world_birds'
+                                      ? '《Collins 世界鳥類》學習種'
+                                      : activeOfficial.sourceKind === 'tw_butterflies_fauna'
+                                        ? '《臺灣蝶類誌》學習種'
+                                        : activeOfficial.sourceKind === 'gbif_country'
                                 ? `${regionMeta.flag} ${activeOfficial.checklistZh || `GBIF ${regionMeta.zhName}`}`
                                 : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
                   </span>
@@ -2901,6 +2951,209 @@ export function SpeciesDetailModal({
                     </p>
                     <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
                       {cnBirdAccount.voiceZh}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Book #11: Collins Birds of the World Global Field Guide Card */}
+          {collinsBirdAccount && (
+            <section
+              aria-label="Collins 世界鳥類檔案"
+              className="rounded-xl border border-indigo-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <Bird className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                    《Collins Birds of the World》全球野外檔案
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    {collinsBirdAccount.enName} · {collinsBirdAccount.familyZh}{' '}
+                    {collinsBirdAccount.family}
+                    {collinsBirdAccount.plateNumber
+                      ? ` · Plate ${collinsBirdAccount.plateNumber}`
+                      : ''}
+                    {collinsBirdAccount.sizeCm ? ` · ${collinsBirdAccount.sizeCm}` : ''}
+                  </p>
+                </div>
+                {onJumpToLiterature && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJumpToLiterature({
+                        collectionId: 'collins-birds',
+                        issueId: collinsBirdAccount.chapterId,
+                        page: collinsBirdAccount.pdfPage,
+                        highlightTerm: collinsBirdAccount.scientificName,
+                        speciesLabel: collinsBirdAccount.enName,
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-300"
+                  >
+                    前往文獻 <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              {collinsBirdAccount.notesEn && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+                  <p className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                    Field Identification &amp; Behaviour
+                  </p>
+                  <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
+                    {collinsBirdAccount.notesEn}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+                {collinsBirdAccount.voiceEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      Voice (V)
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {collinsBirdAccount.voiceEn}
+                    </p>
+                  </div>
+                )}
+                {collinsBirdAccount.habitatEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      Habitat (H)
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {collinsBirdAccount.habitatEn}
+                    </p>
+                  </div>
+                )}
+                {collinsBirdAccount.distributionEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      Global Distribution (D)
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {collinsBirdAccount.distributionEn}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Books #20-25: 《臺灣蝶類誌》全五卷雙語專業檔案（寄主植物・臺灣名・生物學・標本紀錄） */}
+          {twButterflyAccount && (
+            <section
+              aria-label="臺灣蝶類誌雙語專業檔案"
+              className="rounded-xl border border-pink-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                    <Sprout className="h-4 w-4 shrink-0 text-pink-600 dark:text-pink-400" />
+                    《臺灣蝶類誌》雙語專業檔案（第 {twButterflyAccount.volume} 卷 ·{' '}
+                    {twButterflyAccount.familyZh}）
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    徐堉峰等著 · 林務局 · 臺灣權威名：
+                    <strong className="text-[var(--text-primary)]">
+                      {twButterflyAccount.zhNameTw}
+                    </strong>
+                    {twButterflyAccount.altNamesTw?.length
+                      ? `（別名：${twButterflyAccount.altNamesTw.join('／')}）`
+                      : ''}
+                    {' · '}P.{twButterflyAccount.bookPage}
+                  </p>
+                </div>
+                {onJumpToLiterature && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJumpToLiterature({
+                        collectionId: 'tw-butterflies',
+                        issueId: twButterflyAccount.chapterId,
+                        page: twButterflyAccount.bookPage,
+                        highlightTerm: twButterflyAccount.scientificName,
+                        speciesLabel: twButterflyAccount.zhNameTw,
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-pink-500/40 bg-pink-500/10 px-2 py-0.5 text-[11px] font-semibold text-pink-800 hover:bg-pink-500/20 dark:text-pink-300"
+                  >
+                    前往文獻 P.{twButterflyAccount.bookPage}{' '}
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              {(twButterflyAccount.hostPlantsZh || twButterflyAccount.hostPlantsEn) && (
+                <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs space-y-1">
+                  <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                    幼蟲寄主植物（Larval Host Plants）
+                  </p>
+                  {twButterflyAccount.hostPlantsZh && (
+                    <p className="leading-relaxed text-[var(--text-primary)]">
+                      {twButterflyAccount.hostPlantsZh}
+                    </p>
+                  )}
+                  {twButterflyAccount.hostPlantsEn && (
+                    <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      {twButterflyAccount.hostPlantsEn}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                {twButterflyAccount.taiwanDistZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-pink-700 dark:text-pink-300">
+                      臺灣分佈
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                      {twButterflyAccount.taiwanDistZh}
+                    </p>
+                  </div>
+                )}
+                {twButterflyAccount.globalDistZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      世界分佈
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {twButterflyAccount.globalDistZh}
+                    </p>
+                  </div>
+                )}
+                {twButterflyAccount.biologyZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:col-span-2">
+                    <p className="text-[10px] font-bold text-pink-700 dark:text-pink-300">
+                      生物學（世代／越冬／習性）
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-primary)]">
+                      {twButterflyAccount.biologyZh}
+                    </p>
+                  </div>
+                )}
+                {twButterflyAccount.remarksZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:col-span-2">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      分類與生態註記
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {twButterflyAccount.remarksZh}
+                    </p>
+                  </div>
+                )}
+                {twButterflyAccount.specimenRecordsZh && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:col-span-2">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      第五卷圖版標本採集與飼養紀錄
+                    </p>
+                    <p className="mt-0.5 font-mono-sci text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      {twButterflyAccount.specimenRecordsZh}
                     </p>
                   </div>
                 )}

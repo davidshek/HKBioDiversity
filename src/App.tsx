@@ -896,6 +896,7 @@ export default function App() {
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
             onJumpToTaxonomy={handleJumpToTaxonomy}
             onShowSpeciesOnMap={handleShowSpeciesOnMap}
+            onJumpToLiterature={handleJumpToLiterature}
           />
         )}
 

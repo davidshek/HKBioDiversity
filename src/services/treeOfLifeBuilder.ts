@@ -84,6 +84,23 @@ export interface BuildTreeOfLifeOptions {
     family: string;
     familyZh: string;
   }>;
+  /** Optional Collins Birds of the World (~249 world bird families) injected under Chordata -> Aves */
+  extraCollinsBirdFamilies?: Array<{
+    family: string;
+    zhName: string;
+    enName?: string;
+    order: string;
+    orderZh: string;
+    speciesCount: number;
+  }>;
+  /** Optional Butterfly Fauna of Taiwan (Vol. 1-5) genera injected under Insecta -> Lepidoptera */
+  extraTwButterflyGenera?: Array<{
+    genus: string;
+    genusZh: string;
+    family: string;
+    familyZh: string;
+    speciesCount: number;
+  }>;
 }
 
 export type TreeChildSortMode = 'phylo' | 'alpha' | 'count';
@@ -947,6 +964,166 @@ export function buildTreeOfLife(
         gNode.studySourceTag = '中國蝴蝶分類';
       }
       const seq = 880_000_000 + idx;
+      if (!minSpeciesSeqByNode.has(gKey)) {
+        minSpeciesSeqByNode.set(gKey, seq);
+      }
+    });
+  }
+
+  // Inject Collins Birds of the World (~249 world bird families) under Animalia -> Chordata -> Aves
+  const extraCollinsFams = options?.extraCollinsBirdFamilies;
+  if (extraCollinsFams && extraCollinsFams.length > 0) {
+    const kKey = 'kingdom:Animalia';
+    ensureNode({
+      key: kKey,
+      rank: 'kingdom',
+      scientificName: 'Animalia',
+      zhName: '動物界',
+      kingdom: 'Animalia',
+      parentKey: null,
+      ancestorKeys: [],
+    });
+    const pKey = resolveScopedNodeKey('phylum', 'Chordata', 'Animalia', kKey);
+    ensureNode({
+      key: pKey,
+      rank: 'phylum',
+      scientificName: 'Chordata',
+      zhName: '脊索動物門',
+      kingdom: 'Animalia',
+      parentKey: kKey,
+      ancestorKeys: [kKey],
+    });
+    const cKey = resolveScopedNodeKey('class', 'Aves', 'Animalia', pKey);
+    ensureNode({
+      key: cKey,
+      rank: 'class',
+      scientificName: 'Aves',
+      zhName: '鳥綱',
+      kingdom: 'Animalia',
+      parentKey: pKey,
+      ancestorKeys: [kKey, pKey],
+    });
+
+    extraCollinsFams.forEach((f, idx) => {
+      if (!f.order || !f.family) return;
+      const oKey = resolveScopedNodeKey('order', f.order, 'Animalia', cKey);
+      const oExisted = Boolean(byKey[oKey]);
+      const oNode = ensureNode({
+        key: oKey,
+        rank: 'order',
+        scientificName: f.order,
+        zhName: f.orderZh || f.order,
+        kingdom: 'Animalia',
+        parentKey: cKey,
+        ancestorKeys: [kKey, pKey, cKey],
+      });
+      if (!oExisted) {
+        oNode.isStudyReferenceOnly = true;
+        oNode.studySourceTag = '世界鳥科';
+      }
+
+      const fKey = resolveScopedNodeKey('family', f.family, 'Animalia', oKey);
+      const fExisted = Boolean(byKey[fKey]);
+      const fNode = ensureNode({
+        key: fKey,
+        rank: 'family',
+        scientificName: f.family,
+        zhName: f.zhName || f.enName || f.family,
+        kingdom: 'Animalia',
+        parentKey: oKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey],
+      });
+      if (!fExisted) {
+        fNode.isStudyReferenceOnly = true;
+        fNode.studySourceTag = '世界鳥科';
+        fNode.cnStudySpeciesCount = f.speciesCount;
+      }
+      const seq = 885_000_000 + idx;
+      if (!minSpeciesSeqByNode.has(fKey)) {
+        minSpeciesSeqByNode.set(fKey, seq);
+      }
+    });
+  }
+
+  // Inject Butterfly Fauna of Taiwan (Vol. 1-5) genera under Animalia -> Arthropoda -> Insecta -> Lepidoptera
+  const extraTwButt = options?.extraTwButterflyGenera;
+  if (extraTwButt && extraTwButt.length > 0) {
+    const kKey = 'kingdom:Animalia';
+    ensureNode({
+      key: kKey,
+      rank: 'kingdom',
+      scientificName: 'Animalia',
+      zhName: '動物界',
+      kingdom: 'Animalia',
+      parentKey: null,
+      ancestorKeys: [],
+    });
+    const pKey = resolveScopedNodeKey('phylum', 'Arthropoda', 'Animalia', kKey);
+    ensureNode({
+      key: pKey,
+      rank: 'phylum',
+      scientificName: 'Arthropoda',
+      zhName: '節肢動物門',
+      kingdom: 'Animalia',
+      parentKey: kKey,
+      ancestorKeys: [kKey],
+    });
+    const cKey = resolveScopedNodeKey('class', 'Insecta', 'Animalia', pKey);
+    ensureNode({
+      key: cKey,
+      rank: 'class',
+      scientificName: 'Insecta',
+      zhName: '昆蟲綱',
+      kingdom: 'Animalia',
+      parentKey: pKey,
+      ancestorKeys: [kKey, pKey],
+    });
+    const oKey = resolveScopedNodeKey('order', 'Lepidoptera', 'Animalia', cKey);
+    ensureNode({
+      key: oKey,
+      rank: 'order',
+      scientificName: 'Lepidoptera',
+      zhName: '鱗翅目',
+      kingdom: 'Animalia',
+      parentKey: cKey,
+      ancestorKeys: [kKey, pKey, cKey],
+    });
+
+    extraTwButt.forEach((g, idx) => {
+      if (!g.family || !g.genus) return;
+      const fKey = resolveScopedNodeKey('family', g.family, 'Animalia', oKey);
+      const fExisted = Boolean(byKey[fKey]);
+      const fNode = ensureNode({
+        key: fKey,
+        rank: 'family',
+        scientificName: g.family,
+        zhName: g.familyZh || g.family,
+        kingdom: 'Animalia',
+        parentKey: oKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey],
+      });
+      if (!fExisted) {
+        fNode.isStudyReferenceOnly = true;
+        fNode.studySourceTag = '臺灣蝶類誌';
+      }
+
+      const gKey = resolveScopedNodeKey('genus', g.genus, 'Animalia', fKey);
+      const gExisted = Boolean(byKey[gKey]);
+      const gNode = ensureNode({
+        key: gKey,
+        rank: 'genus',
+        scientificName: g.genus,
+        zhName: g.genusZh || '',
+        kingdom: 'Animalia',
+        parentKey: fKey,
+        ancestorKeys: [kKey, pKey, cKey, oKey, fKey],
+      });
+      if (!gExisted) {
+        gNode.isStudyReferenceOnly = true;
+        gNode.studySourceTag = '臺灣蝶類誌';
+        gNode.cnStudySpeciesCount = (gNode.cnStudySpeciesCount ?? 0) + g.speciesCount;
+      }
+      const seq = 890_000_000 + idx;
       if (!minSpeciesSeqByNode.has(gKey)) {
         minSpeciesSeqByNode.set(gKey, seq);
       }

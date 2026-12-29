@@ -3,6 +3,7 @@ import type {
   CnBirdAccount,
   CnBirdsIndexBundle,
   CnBirdsPlatesBundle,
+  CnBirdTaxonOverviewProfile,
   CnButterfliesIndexBundle,
   CnButterfliesPlatesBundle,
   CnButterflyGenusProfile,
@@ -12,6 +13,8 @@ import type {
   CnSpidersIndexBundle,
   CnSpidersPlatesBundle,
   CnSpiderSpeciesAccount,
+  CollinsBirdsBundle,
+  CollinsBirdSpeciesAccount,
   DragonflyBookSpeciesAccount,
   DragonflyBooksFullBundle,
   DragonflyBooksIndexBundle,
@@ -25,6 +28,7 @@ import type {
   HkbihProfilesBundle,
   HkbihSpeciesVaultPayload,
   HkscBirdAccount,
+  HkscBirdFamilyProfile,
   HostCategory,
   HostRelationRecord,
   InsectReferenceRecord,
@@ -42,6 +46,8 @@ import type {
   SssiMapsVaultBundle,
   SssiVaultBundle,
   TaxonomyIndex,
+  TwButterfliesBundle,
+  TwButterflySpeciesAccount,
 } from '../types/biodiversity';
 import { fetchDecryptedVaultShard } from './vaultCrypto';
 
@@ -113,6 +119,8 @@ let cnBirdsIndexPromise: Promise<CnBirdsIndexBundle> | null = null;
 let cnBirdsPlatesPromise: Promise<CnBirdsPlatesBundle> | null = null;
 let cnButterfliesIndexPromise: Promise<CnButterfliesIndexBundle> | null = null;
 let cnButterfliesPlatesPromise: Promise<CnButterfliesPlatesBundle> | null = null;
+let collinsBirdsPromise: Promise<CollinsBirdsBundle> | null = null;
+let twButterfliesPromise: Promise<TwButterfliesBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -151,6 +159,8 @@ export function clearOfficialChecklistCache(): void {
   cnBirdsPlatesPromise = null;
   cnButterfliesIndexPromise = null;
   cnButterfliesPlatesPromise = null;
+  collinsBirdsPromise = null;
+  twButterfliesPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -1496,6 +1506,168 @@ export function findCnButterflyGenusProfile(
   const g = extractGenusName(genusOrSci) || genusOrSci.trim();
   if (!g) return null;
   return bundle.generaByName[g.toLowerCase()] ?? null;
+}
+
+export function findHkscBirdFamilyProfiles(
+  bundle: CnBirdsIndexBundle,
+  familyName: string
+): HkscBirdFamilyProfile[] {
+  const key = familyName.trim().toLowerCase();
+  if (!key || !bundle.hkscFamiliesByName) return [];
+  return bundle.hkscFamiliesByName[key] ?? [];
+}
+
+export function findCnBirdOrderOverview(
+  bundle: CnBirdsIndexBundle,
+  orderName: string
+): CnBirdTaxonOverviewProfile | null {
+  const key = orderName.trim().toLowerCase();
+  if (!key || !bundle.cnOrdersByName) return null;
+  return bundle.cnOrdersByName[key] ?? null;
+}
+
+export function findCnBirdFamilyOverview(
+  bundle: CnBirdsIndexBundle,
+  familyName: string
+): CnBirdTaxonOverviewProfile | null {
+  const key = familyName.trim().toLowerCase();
+  if (!key || !bundle.cnFamiliesByName) return null;
+  return bundle.cnFamiliesByName[key] ?? null;
+}
+
+export function loadCollinsBirdsBundle(): Promise<CollinsBirdsBundle> {
+  if (!collinsBirdsPromise) {
+    collinsBirdsPromise = fetchDecryptedVaultShard<CollinsBirdsBundle>(
+      'vault-collins-birds.enc.json'
+    ).catch((err) => {
+      collinsBirdsPromise = null;
+      throw err;
+    });
+  }
+  return collinsBirdsPromise;
+}
+
+export function findCollinsBirdAccount(
+  bundle: CollinsBirdsBundle,
+  scientificName: string,
+  synonyms?: string[]
+): CollinsBirdSpeciesAccount | null {
+  const tryKey = (raw?: string): CollinsBirdSpeciesAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return null;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    const idx = bundle.bySci[exact] ?? bundle.bySci[bin];
+    return typeof idx === 'number' ? bundle.species[idx] ?? null : null;
+  };
+  const direct = tryKey(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      const hit = tryKey(m ? m[0] : s);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function buildCollinsBirdOfficialRecord(
+  sp: CollinsBirdSpeciesAccount
+): OfficialChecklistSpecies {
+  return {
+    id: sp.id,
+    scientificName: sp.scientificName,
+    enName: sp.enName,
+    zhName: sp.enName,
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Chordata',
+    phylumZh: '脊索動物門',
+    className: 'Aves',
+    classZh: '鳥綱',
+    order: sp.order || 'Passeriformes',
+    orderZh: sp.orderZh || '',
+    family: sp.family,
+    familyZh: sp.familyZh || '',
+    genus: sp.genus || extractGenusName(sp.scientificName),
+    genusZh: '',
+    pdfPage: sp.pdfPage,
+    checklistEn: 'Collins Birds of the World',
+    checklistZh: '《Collins 世界鳥類》學習種',
+    sourceKind: 'collins_world_birds',
+    regionCode: sp.inHK ? 'HK' : undefined,
+  };
+}
+
+export function loadTwButterfliesBundle(): Promise<TwButterfliesBundle> {
+  if (!twButterfliesPromise) {
+    twButterfliesPromise = fetchDecryptedVaultShard<TwButterfliesBundle>(
+      'vault-tw-butterflies.enc.json'
+    ).catch((err) => {
+      twButterfliesPromise = null;
+      throw err;
+    });
+  }
+  return twButterfliesPromise;
+}
+
+export function findTwButterflyAccount(
+  bundle: TwButterfliesBundle,
+  scientificName: string,
+  synonyms?: string[]
+): TwButterflySpeciesAccount | null {
+  const tryKey = (raw?: string): TwButterflySpeciesAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return null;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    const idx = bundle.bySci[exact] ?? bundle.bySci[bin];
+    return typeof idx === 'number' ? bundle.species[idx] ?? null : null;
+  };
+  const direct = tryKey(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      const hit = tryKey(m ? m[0] : s);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export function buildTwButterflyOfficialRecord(
+  sp: TwButterflySpeciesAccount
+): OfficialChecklistSpecies {
+  return {
+    id: sp.id,
+    scientificName: sp.scientificName,
+    authority: sp.authority,
+    enName: '',
+    zhName: sp.zhNameTw,
+    zhNameTw: sp.zhNameTw,
+    zhNameSource: '《臺灣蝶類誌》',
+    kingdom: 'Animalia',
+    kingdomZh: '動物界',
+    phylum: 'Arthropoda',
+    phylumZh: '節肢動物門',
+    className: 'Insecta',
+    classZh: '昆蟲綱',
+    order: 'Lepidoptera',
+    orderZh: '鱗翅目',
+    family: sp.family,
+    familyZh: sp.familyZh,
+    genus: sp.genus || extractGenusName(sp.scientificName),
+    genusZh: sp.genusZh || '',
+    pdfPage: sp.bookPage,
+    checklistEn: 'Butterfly Fauna of Taiwan (Vol. I–V)',
+    checklistZh: '《臺灣蝶類誌》學習種',
+    sourceKind: 'tw_butterflies_fauna',
+    regionCode: sp.inHK ? 'HK' : 'TW',
+  };
 }
 
 export function resolveOfficialInsectForHostRow(

@@ -4,12 +4,17 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   findCnBirdAccount,
+  findCnBirdFamilyOverview,
+  findCnBirdOrderOverview,
   findCnButterflyGenusProfile,
   findCnDragonflyAccount,
   findCnSpiderAccount,
+  findCollinsBirdAccount,
   findDragonflyBookAccount,
   findHkscBirdAccount,
+  findHkscBirdFamilyProfiles,
   findReelsAssessmentForSpecies,
+  findTwButterflyAccount,
   matchCuratedSpeciesId,
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
@@ -20,10 +25,12 @@ import type {
   CnButterfliesIndexBundle,
   CnDragonfliesIndexBundle,
   CnSpidersIndexBundle,
+  CollinsBirdsBundle,
   DragonflyBooksIndexBundle,
   HostRelationRecord,
   JidfDragonflyIndexBundle,
   OfficialChecklistSpecies,
+  TwButterfliesBundle,
 } from '../../types/biodiversity';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -204,11 +211,11 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
 
-    // Verify all 31 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    // Verify all 33 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
     const encFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'data'))
       .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
-    expect(encFiles.length).toBe(31);
+    expect(encFiles.length).toBe(33);
     expect(encFiles).toContain('vault-vn-odonata.enc.json');
     expect(encFiles).toContain('vault-sssi.enc.json');
     expect(encFiles).toContain('vault-sssi-maps.enc.json');
@@ -227,6 +234,8 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(encFiles).toContain('vault-cn-birds-plates.enc.json');
     expect(encFiles).toContain('vault-cn-butterflies-index.enc.json');
     expect(encFiles).toContain('vault-cn-butterflies-plates.enc.json');
+    expect(encFiles).toContain('vault-collins-birds.enc.json');
+    expect(encFiles).toContain('vault-tw-butterflies.enc.json');
     const salts = new Set(
       encFiles.map((f) => {
         const parsed = JSON.parse(
@@ -370,6 +379,25 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
           familyZh: '鳳蝶科',
         },
       ],
+      extraCollinsBirdFamilies: [
+        {
+          family: 'Spheniscidae',
+          zhName: '企鵝科',
+          enName: 'Penguins',
+          order: 'Sphenisciformes',
+          orderZh: '企鵝目',
+          speciesCount: 18,
+        },
+      ],
+      extraTwButterflyGenera: [
+        {
+          genus: 'Agehana',
+          genusZh: '寬尾鳳蝶屬',
+          family: 'Papilionidae',
+          familyZh: '鳳蝶科',
+          speciesCount: 1,
+        },
+      ],
     });
     const araneae = tree.byKey['order:Araneae'];
     expect(araneae).toBeDefined();
@@ -386,6 +414,10 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(tree.byKey['genus:Tetraophasis'].studySourceTag).toBe('中國鳥類手冊');
     expect(tree.byKey['genus:Teinopalpus'].isStudyReferenceOnly).toBe(true);
     expect(tree.byKey['genus:Teinopalpus'].studySourceTag).toBe('中國蝴蝶分類');
+    expect(tree.byKey['family:Spheniscidae'].isStudyReferenceOnly).toBe(true);
+    expect(tree.byKey['family:Spheniscidae'].studySourceTag).toBe('世界鳥科');
+    expect(tree.byKey['genus:Agehana'].isStudyReferenceOnly).toBe(true);
+    expect(tree.byKey['genus:Agehana'].studySourceTag).toBe('臺灣蝶類誌');
 
     const mockCnSpiders: CnSpidersIndexBundle = {
       generatedAt: '2026-12-29T08:00:00Z',
@@ -498,6 +530,20 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
         },
       ],
       hkscBySci: { 'platalea minor': 0 },
+      hkscFamiliesByName: {
+        gaviidae: [
+          {
+            family: 'Gaviidae',
+            bookFamilyRaw: 'Gaviidae',
+            zhName: '潛鳥科',
+            enName: 'LOONS',
+            descriptionZh: '體型大，主要吃魚，用腳推動游泳及潛水。',
+            bookPage: 28,
+            pdfPage: 41,
+            chapterId: 'hksc-sp-nonpasserine-1',
+          },
+        ],
+      },
       cnSpecies: [
         {
           id: 'cnbird-1',
@@ -522,6 +568,29 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
         },
       ],
       cnBySci: { 'platalea minor': 0 },
+      cnOrdersByName: {
+        anseriformes: {
+          rank: 'order',
+          name: 'Anseriformes',
+          zhName: '雁形目',
+          descriptionZh: '大中型游禽，全球廣佈。',
+          statsNoteZh: '全世界共 3 科 56 屬 178 種。',
+          bookPage: 30,
+          pdfPage: 31,
+          chapterId: 'cnbird-anseriformes',
+        },
+      },
+      cnFamiliesByName: {
+        phylloscopidae: {
+          rank: 'family',
+          name: 'Phylloscopidae',
+          zhName: '柳鶯科',
+          descriptionZh: '小型食蟲鳴禽。',
+          bookPage: 384,
+          pdfPage: 385,
+          chapterId: 'cnbird-passeriformes',
+        },
+      },
       cnGeneraList: [],
       hkscChapters: [],
       cnChapters: [],
@@ -531,6 +600,84 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     );
     expect(findCnBirdAccount(mockCnBirds, 'Platalea minor')?.lengthCm).toBe(
       '60-78cm'
+    );
+    expect(findHkscBirdFamilyProfiles(mockCnBirds, 'Gaviidae')[0]?.zhName).toBe(
+      '潛鳥科'
+    );
+    expect(findCnBirdOrderOverview(mockCnBirds, 'Anseriformes')?.zhName).toBe(
+      '雁形目'
+    );
+    expect(
+      findCnBirdFamilyOverview(mockCnBirds, 'Phylloscopidae')?.zhName
+    ).toBe('柳鶯科');
+
+    const mockCollins: CollinsBirdsBundle = {
+      generatedAt: '2026-12-29T16:00:00Z',
+      sourceTitle: 'Collins Birds of the World',
+      publisher: 'William Collins',
+      totalFamilies: 1,
+      totalSpecies: 1,
+      hkMatchedCount: 0,
+      familiesList: [],
+      familiesByName: {},
+      species: [
+        {
+          id: 'collins-1',
+          scientificName: 'Aptenodytes forsteri',
+          enName: 'Emperor Penguin',
+          family: 'Spheniscidae',
+          familyZh: '企鵝科',
+          order: 'Sphenisciformes',
+          orderZh: '企鵝目',
+          genus: 'Aptenodytes',
+          sizeCm: '120cm',
+          notesEn: 'Largest penguin.',
+          distributionEn: 'Southern Ocean.',
+          pdfPage: 80,
+          chapterId: 'collins-sphenisciformes',
+        },
+      ],
+      bySci: { 'aptenodytes forsteri': 0 },
+      chapters: [],
+    };
+    expect(
+      findCollinsBirdAccount(mockCollins, 'Aptenodytes forsteri')?.enName
+    ).toBe('Emperor Penguin');
+
+    const mockTwButt: TwButterfliesBundle = {
+      generatedAt: '2026-12-29T16:00:00Z',
+      sourceTitle: '《臺灣蝶類誌》',
+      sourceTitleEn: 'Butterfly Fauna of Taiwan',
+      authors: '徐堉峰等',
+      publisher: '農委會林務局',
+      totalVolumes: 5,
+      totalFamilies: 5,
+      totalGenera: 1,
+      totalSpecies: 1,
+      hkMatchedCount: 1,
+      familiesByName: {},
+      generaByName: {},
+      generaList: [],
+      species: [
+        {
+          id: 'twbutt-v1-1',
+          scientificName: 'Papilio polytes',
+          zhNameTw: '玉帶鳳蝶',
+          volume: 1,
+          family: 'Papilionidae',
+          familyZh: '鳳蝶科',
+          genus: 'Papilio',
+          hostPlantsZh: '芸香科：柑橘屬植物。',
+          bookPage: 97,
+          chapterId: 'twbutt-vol1-papilionidae',
+          inHK: true,
+        },
+      ],
+      bySci: { 'papilio polytes': 0 },
+      chapters: [],
+    };
+    expect(findTwButterflyAccount(mockTwButt, 'Papilio polytes')?.zhNameTw).toBe(
+      '玉帶鳳蝶'
     );
 
     const mockCnButt: CnButterfliesIndexBundle = {

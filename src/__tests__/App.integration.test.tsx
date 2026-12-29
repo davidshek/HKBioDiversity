@@ -1195,6 +1195,20 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
             },
           ],
           hkscBySci: { 'avis spoonbillia': 0 },
+          hkscFamiliesByName: {
+            exampleidae: [
+              {
+                family: 'Exampleidae',
+                bookFamilyRaw: 'Exampleidae',
+                zhName: '示例科',
+                enName: 'SPOONBILLS',
+                descriptionZh: '中至大型涉水鳥類，具匙狀長嘴。',
+                bookPage: 62,
+                pdfPage: 75,
+                chapterId: 'hksc-ch-1',
+              },
+            ],
+          },
           cnSpecies: [
             {
               id: 'cnbird-demo-1',
@@ -1219,6 +1233,19 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
             },
           ],
           cnBySci: { 'avis spoonbillia': 0 },
+          cnOrdersByName: {
+            pelecaniformes: {
+              rank: 'order',
+              name: 'Pelecaniformes',
+              zhName: '鵜形目',
+              descriptionZh: '中到大型涉禽與游禽。',
+              statsNoteZh: '全世界共 5 科 36 屬 118 種。',
+              bookPage: 96,
+              pdfPage: 97,
+              chapterId: 'cnbird-ch-1',
+            },
+          },
+          cnFamiliesByName: {},
           cnGeneraList: [],
           hkscChapters: [
             {
@@ -1361,6 +1388,169 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
                 {
                   p: 1,
                   text: '鳳蝶科 Papilionidae 中至大型蝶類，前翅 R4 與 R5 共柄。',
+                  mentions: [],
+                },
+              ],
+            },
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-collins-birds.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T16:00:00.000Z',
+          sourceTitle: 'Collins Birds of the World',
+          publisher: 'William Collins',
+          totalFamilies: 1,
+          totalSpecies: 1,
+          hkMatchedCount: 1,
+          familiesList: [
+            {
+              family: 'Exampleidae',
+              enName: 'Sample Spoonbills',
+              zhName: '示例科',
+              order: 'Pelecaniformes',
+              orderZh: '鵜形目',
+              speciesCount: 1,
+              firstPlate: 42,
+              firstPdfPage: 120,
+              chapterId: 'collins-pelecaniformes',
+            },
+          ],
+          familiesByName: {
+            exampleidae: {
+              family: 'Exampleidae',
+              enName: 'Sample Spoonbills',
+              zhName: '示例科',
+              order: 'Pelecaniformes',
+              orderZh: '鵜形目',
+              speciesCount: 1,
+              firstPlate: 42,
+              firstPdfPage: 120,
+              chapterId: 'collins-pelecaniformes',
+            },
+          },
+          species: [
+            {
+              id: 'collins-demo-1',
+              scientificName: 'Avis spoonbillia',
+              enName: 'Sample Spoonbill',
+              family: 'Exampleidae',
+              familyZh: '示例科',
+              order: 'Pelecaniformes',
+              orderZh: '鵜形目',
+              genus: 'Avis',
+              sizeCm: '74cm',
+              notesEn: 'Distinctive spatulate bill; wades in shallow mudflats.',
+              voiceEn: 'Usually silent.',
+              habitatEn: 'Coastal estuaries and marshes.',
+              distributionEn: 'East Asia.',
+              plateNumber: 42,
+              pdfPage: 120,
+              chapterId: 'collins-pelecaniformes',
+              inHK: true,
+            },
+          ],
+          bySci: { 'avis spoonbillia': 0 },
+          chapters: [
+            {
+              id: 'collins-pelecaniformes',
+              issueNumber: 1,
+              issueLabel: '鵜形目 Pelecaniformes',
+              dateLabel: '1 頁',
+              filename: 'Collins Birds of the World.pdf',
+              highlightTitle: 'Collins Birds of the World — Pelecaniformes',
+              pageCount: 1,
+              mentionedSpeciesCount: 1,
+              mentionedSpecies: [
+                { k: 'avis spoonbillia', s: 'Avis spoonbillia', z: 'Sample Spoonbill' },
+              ],
+              pages: [
+                {
+                  p: 120,
+                  text: '1 SAMPLE SPOONBILL Avis spoonbillia 74cm Distinctive spatulate bill.',
+                  mentions: [],
+                },
+              ],
+            },
+          ],
+        },
+        key,
+        salt,
+        5000
+      ),
+      'vault-tw-butterflies.enc.json': await encryptVaultEnvelope(
+        {
+          generatedAt: '2026-12-29T16:00:00.000Z',
+          sourceTitle: '《臺灣蝶類誌》（第一至五卷）',
+          sourceTitleEn: 'Butterfly Fauna of Taiwan (Vol. I–V)',
+          authors: '徐堉峰等著',
+          publisher: '行政院農業委員會林務局',
+          totalVolumes: 5,
+          totalFamilies: 1,
+          totalGenera: 1,
+          totalSpecies: 1,
+          hkMatchedCount: 1,
+          familiesByName: {
+            papilionidae: {
+              rank: 'family',
+              name: 'Papilionidae',
+              zhName: '鳳蝶科',
+              volume: 1,
+              family: 'Papilionidae',
+              familyZh: '鳳蝶科',
+              descriptionZh: '鳳蝶科全球約 550 至 600 種，色澤鮮豔。',
+              bookPage: 1,
+              chapterId: 'twbutt-vol1-papilionidae',
+            },
+          },
+          generaByName: {},
+          generaList: [
+            {
+              genus: 'Papiliona',
+              genusZh: '示例鳳蝶屬',
+              family: 'Papilionidae',
+              familyZh: '鳳蝶科',
+              speciesCount: 1,
+            },
+          ],
+          species: [
+            {
+              id: 'twbutt-demo-1',
+              scientificName: 'Papiliona alpha',
+              zhNameTw: '臺灣權威示例鳳蝶',
+              volume: 1,
+              family: 'Papilionidae',
+              familyZh: '鳳蝶科',
+              genus: 'Papiliona',
+              hostPlantsZh: '馬兜鈴科與芸香科多種植物。',
+              taiwanDistZh: '全島低中海拔林緣普遍分布。',
+              biologyZh: '一年多世代，以蛹越冬。',
+              bookPage: 25,
+              chapterId: 'twbutt-vol1-papilionidae',
+              inHK: true,
+            },
+          ],
+          bySci: { 'papiliona alpha': 0 },
+          chapters: [
+            {
+              id: 'twbutt-vol1-papilionidae',
+              issueNumber: 1,
+              issueLabel: '第一卷 鳳蝶科 Papilionidae',
+              dateLabel: '2018 · 1 種',
+              filename: '第一卷 鳳蝶科.pdf',
+              highlightTitle: '《臺灣蝶類誌》第一卷 鳳蝶科',
+              pageCount: 1,
+              mentionedSpeciesCount: 1,
+              mentionedSpecies: [
+                { k: 'papiliona alpha', s: 'Papiliona alpha', z: '臺灣權威示例鳳蝶' },
+              ],
+              pages: [
+                {
+                  p: 25,
+                  text: '臺灣權威示例鳳蝶 Papiliona alpha 寄主植物：馬兜鈴科與芸香科多種植物。',
                   mentions: [],
                 },
               ],
@@ -1675,9 +1865,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.20.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.21.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.20.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.21.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1811,7 +2001,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
       ).not.toBeInTheDocument();
       expect(screen.getByText(/熱帶雨林小型池塘/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('tab', { name: '鳥類 (2)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '鳥類 (3)' }));
     fireEvent.click(screen.getByRole('tab', { name: '《中國鳥類觀察手冊》' }));
     await waitFor(() => {
       expect(
@@ -1819,12 +2009,26 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
       ).not.toBeInTheDocument();
       expect(screen.getByText(/體長 74cm/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('tab', { name: '蝴蝶' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Collins Birds of the World' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/正在按需解密並載入專著全文文獻庫/)
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(/Distinctive spatulate bill/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('tab', { name: '蝴蝶 (2)' }));
     await waitFor(() => {
       expect(
         screen.queryByText(/正在按需解密並載入專著全文文獻庫/)
       ).not.toBeInTheDocument();
       expect(screen.getByText(/前翅 R4 與 R5 共柄/)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('tab', { name: '《臺灣蝶類誌》全五卷' }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/正在按需解密並載入專著全文文獻庫/)
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(/馬兜鈴科與芸香科多種植物/)).toBeInTheDocument();
     });
 
     // Return to Species Guide -> expand 14-day eBird sightings drawer & open rare notable bird!
@@ -1863,9 +2067,10 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         const ebCard = within(dialog).getByLabelText('eBird 香港官方檔案與近 14 日鳥訊');
         expect(within(ebCard).getByText('code: demospo1')).toBeInTheDocument();
         expect(within(ebCard).getByText(/eBird 香港 1–12 月清單出現頻率/)).toBeInTheDocument();
-        // Also verifies Books #12 & #13 dual bird handbook cards!
+        // Also verifies Books #12, #13 & #11 Collins triple bird handbook cards!
         expect(within(dialog).getByLabelText('中國香港及華南鳥類野外手冊檔案')).toBeInTheDocument();
         expect(within(dialog).getByLabelText('中國鳥類觀察手冊檔案')).toBeInTheDocument();
+        expect(within(dialog).getByLabelText('Collins 世界鳥類檔案')).toBeInTheDocument();
       },
       { timeout: 3500 }
     );
@@ -2026,12 +2231,21 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
     expect(within(childListSection).getByText('沼蜻屬')).toBeInTheDocument();
 
-    // 3) Jump to Family Papilionidae -> verify #17 butterfly dichotomous key + 1-click toggle Visual Photo Mode!
+    // 2b) Jump to Bird Family Exampleidae -> verify #12 family overview & #11 Collins family card render on TreeOfLife!
+    fireEvent.change(treeSearch, { target: { value: 'Exampleidae' } });
+    fireEvent.click(await screen.findByRole('button', { name: /示例科/ }));
+    expect(
+      screen.getByLabelText('中國香港及華南鳥類野外手冊科級記述')
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Collins 世界鳥類科級檔案')).toBeInTheDocument();
+
+    // 3) Jump to Family Papilionidae -> verify #17 butterfly dichotomous key + #20-25 Taiwan Butterflies family card + 1-click toggle Visual Photo Mode!
     fireEvent.change(treeSearch, { target: { value: 'Papilionidae' } });
     fireEvent.click(await screen.findByRole('button', { name: /鳳蝶科/ }));
     expect(
       screen.getByText(/《中國蝴蝶分類與鑑定》（周堯）內建檢索表/)
     ).toBeInTheDocument();
+    expect(screen.getByLabelText('臺灣蝶類誌科屬檔案')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '切換成香港圖鑑（圖示）' }));
     await waitFor(
       () => {

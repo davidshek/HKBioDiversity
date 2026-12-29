@@ -17,6 +17,8 @@ import {
   buildCnBirdOfficialRecord,
   buildCnDragonflyOfficialRecord,
   buildCnSpiderOfficialRecord,
+  buildCollinsBirdOfficialRecord,
+  buildTwButterflyOfficialRecord,
   loadAllOfficialBiodiversity,
   loadCnBirdsIndex,
   loadCnBirdsPlates,
@@ -26,11 +28,13 @@ import {
   loadCnDragonfliesPlates,
   loadCnSpidersIndex,
   loadCnSpidersPlates,
+  loadCollinsBirdsBundle,
   loadDragonflyBooksFull,
   loadDragonflyBooksIndex,
   loadJidfDragonflyFull,
   loadJidfTablePlates,
   loadLiteratureFull,
+  loadTwButterfliesBundle,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import type {
@@ -39,6 +43,7 @@ import type {
   CnButterfliesIndexBundle,
   CnDragonfliesIndexBundle,
   CnSpidersIndexBundle,
+  CollinsBirdsBundle,
   DragonflyAnatomyDiagram,
   DragonflyBooksFullBundle,
   JidfDragonflyFullBundle,
@@ -48,6 +53,7 @@ import type {
   LiteratureJumpRequest,
   LiteraturePageMention,
   OfficialChecklistSpecies,
+  TwButterfliesBundle,
 } from '../../types/biodiversity';
 
 type LiteratureCollectionId =
@@ -59,7 +65,9 @@ type LiteratureCollectionId =
   | 'cn-dragonflies-2019'
   | 'hksc-birds'
   | 'cn-birds-2021'
-  | 'cn-butterflies-1998';
+  | 'collins-birds'
+  | 'cn-butterflies-1998'
+  | 'tw-butterflies';
 
 type LiteratureGroupId =
   | 'general'
@@ -140,7 +148,7 @@ const COLLECTION_GROUPS: Array<{
   },
   {
     id: 'birds',
-    label: '鳥類 (2)',
+    label: '鳥類 (3)',
     collections: [
       {
         id: 'hksc-birds',
@@ -156,11 +164,18 @@ const COLLECTION_GROUPS: Array<{
         idleClass:
           'border border-blue-500/35 bg-blue-500/10 text-blue-800 hover:bg-blue-500/20 dark:text-blue-300',
       },
+      {
+        id: 'collins-birds',
+        label: 'Collins Birds of the World',
+        activeClass: 'bg-indigo-700 text-white',
+        idleClass:
+          'border border-indigo-500/35 bg-indigo-500/10 text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-300',
+      },
     ],
   },
   {
     id: 'butterflies',
-    label: '蝴蝶',
+    label: '蝴蝶 (2)',
     collections: [
       {
         id: 'cn-butterflies-1998',
@@ -168,6 +183,13 @@ const COLLECTION_GROUPS: Array<{
         activeClass: 'bg-rose-700 text-white',
         idleClass:
           'border border-rose-500/35 bg-rose-500/10 text-rose-800 hover:bg-rose-500/20 dark:text-rose-300',
+      },
+      {
+        id: 'tw-butterflies',
+        label: '《臺灣蝶類誌》全五卷',
+        activeClass: 'bg-pink-700 text-white',
+        idleClass:
+          'border border-pink-500/35 bg-pink-500/10 text-pink-800 hover:bg-pink-500/20 dark:text-pink-300',
       },
     ],
   },
@@ -293,6 +315,12 @@ export function LiteratureView({
   >([]);
   const [loadingCnButterfliesPlates, setLoadingCnButterfliesPlates] =
     useState(false);
+  const [collinsBirdsBundle, setCollinsBirdsBundle] =
+    useState<CollinsBirdsBundle | null>(null);
+  const [loadingCollinsBirds, setLoadingCollinsBirds] = useState(false);
+  const [twButterfliesBundle, setTwButterfliesBundle] =
+    useState<TwButterfliesBundle | null>(null);
+  const [loadingTwButterflies, setLoadingTwButterflies] = useState(false);
   const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -516,6 +544,50 @@ export function LiteratureView({
     };
   }, [activeCollection, cnButterfliesBundle]);
 
+  // Lazy-load Collins Birds of the World (10th collection)
+  useEffect(() => {
+    if (activeCollection !== 'collins-birds' || collinsBirdsBundle) {
+      setLoadingCollinsBirds(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCollinsBirds(true);
+    loadCollinsBirdsBundle()
+      .then((res) => {
+        if (cancelled) return;
+        setCollinsBirdsBundle(res);
+        setLoadingCollinsBirds(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingCollinsBirds(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, collinsBirdsBundle]);
+
+  // Lazy-load Butterfly Fauna of Taiwan Vol. I-V (11th collection)
+  useEffect(() => {
+    if (activeCollection !== 'tw-butterflies' || twButterfliesBundle) {
+      setLoadingTwButterflies(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingTwButterflies(true);
+    loadTwButterfliesBundle()
+      .then((res) => {
+        if (cancelled) return;
+        setTwButterfliesBundle(res);
+        setLoadingTwButterflies(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingTwButterflies(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, twButterfliesBundle]);
+
   // Lazy-load Chinese Spiders / Dragonflies / Birds / Butterflies plates ONLY when user opens 'cn-plates' view
   useEffect(() => {
     if (viewMode !== 'cn-plates') return;
@@ -609,6 +681,12 @@ export function LiteratureView({
     if (activeCollection === 'cn-butterflies-1998') {
       return cnButterfliesBundle?.chapters ?? [];
     }
+    if (activeCollection === 'collins-birds') {
+      return collinsBirdsBundle?.chapters ?? [];
+    }
+    if (activeCollection === 'tw-butterflies') {
+      return twButterfliesBundle?.chapters ?? [];
+    }
     return dfBooksFull?.collections[activeCollection]?.chapters ?? [];
   }, [
     activeCollection,
@@ -619,6 +697,8 @@ export function LiteratureView({
     cnDfBundle,
     cnBirdsBundle,
     cnButterfliesBundle,
+    collinsBirdsBundle,
+    twButterfliesBundle,
   ]);
 
   // Apply incoming jump from SpeciesDetailModal or TreeOfLifeView
@@ -638,6 +718,8 @@ export function LiteratureView({
         return;
       }
       if (targetCol === 'cn-butterflies-1998' && !cnButterfliesBundle) return;
+      if (targetCol === 'collins-birds' && !collinsBirdsBundle) return;
+      if (targetCol === 'tw-butterflies' && !twButterfliesBundle) return;
       if (
         (targetCol === 'dragonflies-1995' || targetCol === 'dragonflies-2004') &&
         !dfBooksFull
@@ -660,7 +742,11 @@ export function LiteratureView({
                   ? cnBirdsBundle?.cnChapters ?? []
                   : targetCol === 'cn-butterflies-1998'
                     ? cnButterfliesBundle?.chapters ?? []
-                    : dfBooksFull?.collections[targetCol]?.chapters ?? [];
+                    : targetCol === 'collins-birds'
+                      ? collinsBirdsBundle?.chapters ?? []
+                      : targetCol === 'tw-butterflies'
+                        ? twButterfliesBundle?.chapters ?? []
+                        : dfBooksFull?.collections[targetCol]?.chapters ?? [];
     if (pool.length === 0) return;
 
     const matchIssue =
@@ -696,6 +782,8 @@ export function LiteratureView({
     cnDfBundle,
     cnBirdsBundle,
     cnButterfliesBundle,
+    collinsBirdsBundle,
+    twButterfliesBundle,
     activeCollection,
     onConsumeJump,
   ]);
@@ -754,6 +842,28 @@ export function LiteratureView({
       if (typeof idx === 'number' && cnBirdsBundle.cnSpecies[idx]) {
         onOpenOfficialSpecies(
           buildCnBirdOfficialRecord(cnBirdsBundle.cnSpecies[idx])
+        );
+        return;
+      }
+    }
+    if (activeCollection === 'collins-birds' && collinsBirdsBundle) {
+      const idx =
+        collinsBirdsBundle.bySci[sciKey.toLowerCase()] ??
+        collinsBirdsBundle.bySci[normalizeBinomialKey(sciName)];
+      if (typeof idx === 'number' && collinsBirdsBundle.species[idx]) {
+        onOpenOfficialSpecies(
+          buildCollinsBirdOfficialRecord(collinsBirdsBundle.species[idx])
+        );
+        return;
+      }
+    }
+    if (activeCollection === 'tw-butterflies' && twButterfliesBundle) {
+      const idx =
+        twButterfliesBundle.bySci[sciKey.toLowerCase()] ??
+        twButterfliesBundle.bySci[normalizeBinomialKey(sciName)];
+      if (typeof idx === 'number' && twButterfliesBundle.species[idx]) {
+        onOpenOfficialSpecies(
+          buildTwButterflyOfficialRecord(twButterfliesBundle.species[idx])
         );
         return;
       }
@@ -898,6 +1008,12 @@ export function LiteratureView({
     ) {
       setSelectedIssueId(cnButterfliesBundle.chapters[0].id);
       setSelectedPage(cnButterfliesBundle.chapters[0].pages[0]?.p || 1);
+    } else if (col === 'collins-birds' && collinsBirdsBundle?.chapters.length) {
+      setSelectedIssueId(collinsBirdsBundle.chapters[0].id);
+      setSelectedPage(collinsBirdsBundle.chapters[0].pages[0]?.p || 1);
+    } else if (col === 'tw-butterflies' && twButterfliesBundle?.chapters.length) {
+      setSelectedIssueId(twButterfliesBundle.chapters[0].id);
+      setSelectedPage(twButterfliesBundle.chapters[0].pages[0]?.p || 1);
     } else if (
       (col === 'dragonflies-1995' || col === 'dragonflies-2004') &&
       dfBooksFull
@@ -1007,7 +1123,13 @@ export function LiteratureView({
       loadingCnBirds) ||
     (activeCollection === 'cn-butterflies-1998' &&
       !cnButterfliesBundle &&
-      loadingCnButterflies);
+      loadingCnButterflies) ||
+    (activeCollection === 'collins-birds' &&
+      !collinsBirdsBundle &&
+      loadingCollinsBirds) ||
+    (activeCollection === 'tw-butterflies' &&
+      !twButterfliesBundle &&
+      loadingTwButterflies);
 
   const activeCnPlates =
     activeCollection === 'cn-spiders-2017'
@@ -1111,7 +1233,11 @@ export function LiteratureView({
                           ? '《中國鳥類觀察手冊》（劉陽、陳水華 主編 · 湖南科學技術出版社）'
                           : activeCollection === 'cn-butterflies-1998'
                             ? '《中國蝴蝶分類與鑑定》（周堯 著 · 河南科學技術出版社）'
-                            : activeCollection === 'dragonflies-2004'
+                            : activeCollection === 'collins-birds'
+                              ? 'Collins Birds of the World（Norman Arlott & Ber van Perlo · William Collins）'
+                              : activeCollection === 'tw-butterflies'
+                                ? '《臺灣蝶類誌》第一至五卷（徐堉峰等著 · 農委會林務局）'
+                                : activeCollection === 'dragonflies-2004'
                               ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
                               : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
             </h2>
@@ -1198,6 +1324,30 @@ export function LiteratureView({
                   </>
                 ) : (
                   '正在按需解密《中國蝴蝶分類與鑑定》全文與檢索表…'
+                )
+              ) : activeCollection === 'collins-birds' ? (
+                collinsBirdsBundle ? (
+                  <>
+                    完整收錄全球 {collinsBirdsBundle.totalFamilies} 個世界鳥科共{' '}
+                    <strong className="text-indigo-700 dark:text-indigo-300">
+                      {collinsBirdsBundle.totalSpecies.toLocaleString()} 種
+                    </strong>{' '}
+                    世界鳥類（含香港配對 {collinsBirdsBundle.hkMatchedCount} 種）· 按鳥綱各目分章收錄體長、鳴聲、生境與全球分佈
+                  </>
+                ) : (
+                  '正在按需解密《Collins Birds of the World》全球鳥類全文…'
+                )
+              ) : activeCollection === 'tw-butterflies' ? (
+                twButterfliesBundle ? (
+                  <>
+                    中英雙語收錄全 5 卷（鳳蝶／粉蝶／弄蝶／灰蝶／蛺蝶＋圖版標本產地索引）共{' '}
+                    <strong className="text-pink-700 dark:text-pink-300">
+                      {twButterfliesBundle.totalSpecies.toLocaleString()} 種
+                    </strong>{' '}
+                    臺灣及東亞蝶類（含香港配對 {twButterfliesBundle.hkMatchedCount} 種）· 附權威臺灣俗名、幼蟲寄主植物與生物學記述
+                  </>
+                ) : (
+                  '正在按需解密《臺灣蝶類誌》全五卷雙語文獻庫…'
                 )
               ) : dfBooksFull ? (
                 <>

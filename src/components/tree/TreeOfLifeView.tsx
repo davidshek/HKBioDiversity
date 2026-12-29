@@ -36,7 +36,12 @@ import {
   buildCnBirdOfficialRecord,
   buildCnDragonflyOfficialRecord,
   buildCnSpiderOfficialRecord,
+  buildCollinsBirdOfficialRecord,
+  buildTwButterflyOfficialRecord,
   extractGenusName,
+  findCnBirdFamilyOverview,
+  findCnBirdOrderOverview,
+  findHkscBirdFamilyProfiles,
   loadBiodiversityForRegion,
   loadCnBirdsIndex,
   loadCnBirdsPlates,
@@ -46,10 +51,12 @@ import {
   loadCnDragonfliesPlates,
   loadCnSpidersIndex,
   loadCnSpidersPlates,
+  loadCollinsBirdsBundle,
   loadDragonflyBooksIndex,
   loadEBirdHKBundle,
   loadSpiderBooksIndex,
   loadSpiderPlatesBundle,
+  loadTwButterfliesBundle,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import {
@@ -93,6 +100,7 @@ import type {
   BuiltinDichotomousKey,
   CnAtlasPlateItem,
   CnBirdsIndexBundle,
+  CnBirdTaxonOverviewProfile,
   CnButterfliesIndexBundle,
   CnButterflyFamilyProfile,
   CnButterflyGenusProfile,
@@ -100,12 +108,16 @@ import type {
   CnDragonflyTaxonProfile,
   CnSpiderFamilyProfile,
   CnSpidersIndexBundle,
+  CollinsBirdFamilyProfile,
+  CollinsBirdsBundle,
   DichotomousKey,
   DichotomousKeyCouplet,
   DragonflyAnatomyDiagram,
   DragonflyBooksIndexBundle,
   EcoSpot,
   GenusHKPhotoSpecies,
+  HkscBirdFamilyProfile,
+  LiteratureJumpRequest,
   OfficialChecklistSpecies,
   PersonalTaxonNotesMap,
   SpeciesMapFocusRequest,
@@ -114,6 +126,8 @@ import type {
   TaxonAuthoritativeSummary,
   TaxonHKGalleryResult,
   TaxonomyFilterJumpRequest,
+  TwButterfliesBundle,
+  TwButterflyTaxonProfile,
 } from '../../types/biodiversity';
 
 interface TreeOfLifeViewProps {
@@ -126,6 +140,7 @@ interface TreeOfLifeViewProps {
   onSelectOfficialSpecies: (item: OfficialChecklistSpecies) => void;
   onJumpToTaxonomy?: (req: TaxonomyFilterJumpRequest) => void;
   onShowSpeciesOnMap?: (req: SpeciesMapFocusRequest) => void;
+  onJumpToLiterature?: (req: LiteratureJumpRequest) => void;
 }
 
 interface MergedTaxonSpeciesCard {
@@ -167,6 +182,7 @@ export function TreeOfLifeView({
   onSelectOfficialSpecies,
   onJumpToTaxonomy,
   onShowSpeciesOnMap,
+  onJumpToLiterature,
 }: TreeOfLifeViewProps) {
   const [initialNav] = useState(() => loadTreeNavState());
 
@@ -337,6 +353,12 @@ export function TreeOfLifeView({
   const [showCnButterflyPlatesDrawer, setShowCnButterflyPlatesDrawer] =
     useState(false);
 
+  // Collins Birds of the World (~234 world bird families + 10,412 global species) & Butterfly Fauna of Taiwan (Vol. 1-5)
+  const [collinsBirdsBundle, setCollinsBirdsBundle] =
+    useState<CollinsBirdsBundle | null>(null);
+  const [twButterfliesBundle, setTwButterfliesBundle] =
+    useState<TwButterfliesBundle | null>(null);
+
   // 1-click toggle to hide/show non-HK study genera/families/species (中國大圖鑑 / 世界蜘蛛科)
   const [hideNonHkStudy, setHideNonHkStudy] = useState(false);
 
@@ -417,14 +439,22 @@ export function TreeOfLifeView({
       activeRegion === 'HK'
         ? loadCnButterfliesIndex().catch(() => null)
         : Promise.resolve(null),
+      activeRegion === 'HK'
+        ? loadCollinsBirdsBundle().catch(() => null)
+        : Promise.resolve(null),
+      activeRegion === 'HK'
+        ? loadTwButterfliesBundle().catch(() => null)
+        : Promise.resolve(null),
     ])
-      .then(([all, ebirdBundle, spiderIdx, cnSpIdx, cnDfIdx, cnBirdsIdx, cnButtIdx]) => {
+      .then(([all, ebirdBundle, spiderIdx, cnSpIdx, cnDfIdx, cnBirdsIdx, cnButtIdx, collinsIdx, twButtIdx]) => {
         if (cancelled) return;
         setSpiderBooksIndex(spiderIdx);
         setCnSpidersIndex(cnSpIdx);
         setCnDragonfliesIndex(cnDfIdx);
         setCnBirdsIndex(cnBirdsIdx);
         setCnButterfliesIndex(cnButtIdx);
+        setCollinsBirdsBundle(collinsIdx);
+        setTwButterfliesBundle(twButtIdx);
         const ebirdOrderBySci: Record<string, number> = {};
         if (ebirdBundle?.bySci) {
           for (const [sci, meta] of Object.entries(ebirdBundle.bySci)) {
@@ -440,6 +470,8 @@ export function TreeOfLifeView({
           extraCnDragonflyGenera: cnDfIdx?.generaList,
           extraCnBirdGenera: cnBirdsIdx?.cnGeneraList,
           extraCnButterflyGenera: cnButtIdx?.generaList,
+          extraCollinsBirdFamilies: collinsIdx?.familiesList,
+          extraTwButterflyGenera: twButtIdx?.generaList,
         });
         setTreeIndex(built);
         setSelectedKey((prev) => {
@@ -593,6 +625,52 @@ export function TreeOfLifeView({
     const key = selectedNode.scientificName.toLowerCase();
     return cnButterfliesIndex.generaByName[key] ?? null;
   }, [selectedNode, cnButterfliesIndex, isInsideLepidoptera]);
+
+  const currentHkscBirdFamilies = useMemo<HkscBirdFamilyProfile[]>(() => {
+    if (!selectedNode || selectedNode.rank !== 'family' || !cnBirdsIndex || !isInsideAves) {
+      return [];
+    }
+    return findHkscBirdFamilyProfiles(cnBirdsIndex, selectedNode.scientificName);
+  }, [selectedNode, cnBirdsIndex, isInsideAves]);
+
+  const currentCnBirdTaxonOverview = useMemo<CnBirdTaxonOverviewProfile | null>(() => {
+    if (!selectedNode || !cnBirdsIndex || !isInsideAves) return null;
+    if (selectedNode.rank === 'order') {
+      return findCnBirdOrderOverview(cnBirdsIndex, selectedNode.scientificName);
+    }
+    if (selectedNode.rank === 'family') {
+      return findCnBirdFamilyOverview(cnBirdsIndex, selectedNode.scientificName);
+    }
+    return null;
+  }, [selectedNode, cnBirdsIndex, isInsideAves]);
+
+  const currentCollinsBirdFamily = useMemo<CollinsBirdFamilyProfile | null>(() => {
+    if (
+      !selectedNode ||
+      selectedNode.rank !== 'family' ||
+      !collinsBirdsBundle ||
+      !isInsideAves
+    ) {
+      return null;
+    }
+    return (
+      collinsBirdsBundle.familiesByName[
+        selectedNode.scientificName.toLowerCase()
+      ] ?? null
+    );
+  }, [selectedNode, collinsBirdsBundle, isInsideAves]);
+
+  const currentTwButterflyTaxon = useMemo<TwButterflyTaxonProfile | null>(() => {
+    if (!selectedNode || !twButterfliesBundle || !isInsideLepidoptera) return null;
+    const key = selectedNode.scientificName.toLowerCase();
+    if (selectedNode.rank === 'family') {
+      return twButterfliesBundle.familiesByName[key] ?? null;
+    }
+    if (selectedNode.rank === 'genus') {
+      return twButterfliesBundle.generaByName[key] ?? null;
+    }
+    return null;
+  }, [selectedNode, twButterfliesBundle, isInsideLepidoptera]);
 
   async function handleToggleCnBirdPlatesDrawer() {
     if (showCnBirdPlatesDrawer) {
@@ -902,8 +980,42 @@ export function TreeOfLifeView({
         }
       }
     }
+    if (twButterfliesBundle) {
+      let twHits = 0;
+      for (const sp of twButterfliesBundle.species) {
+        if (
+          sp.scientificName.toLowerCase().includes(q) ||
+          sp.zhNameTw.toLowerCase().includes(q)
+        ) {
+          out.push(buildTwButterflyOfficialRecord(sp));
+          twHits++;
+          if (twHits >= 5) break;
+        }
+      }
+    }
+    if (collinsBirdsBundle && out.length < 18) {
+      let colHits = 0;
+      for (const sp of collinsBirdsBundle.species) {
+        if (
+          sp.scientificName.toLowerCase().includes(q) ||
+          sp.enName.toLowerCase().includes(q)
+        ) {
+          out.push(buildCollinsBirdOfficialRecord(sp));
+          colHits++;
+          if (colHits >= 5) break;
+        }
+      }
+    }
     return out;
-  }, [jumpQuery, activeRegion, cnSpidersIndex, cnDragonfliesIndex, cnBirdsIndex]);
+  }, [
+    jumpQuery,
+    activeRegion,
+    cnSpidersIndex,
+    cnDragonfliesIndex,
+    cnBirdsIndex,
+    twButterfliesBundle,
+    collinsBirdsBundle,
+  ]);
 
   // Fetch Wikipedia authoritative summary when selectedNode changes (preserves restored visual mode!)
   useEffect(() => {
@@ -1366,6 +1478,65 @@ export function TreeOfLifeView({
           });
         }
       }
+      if (
+        collinsBirdsBundle &&
+        isInsideAves &&
+        (selectedNode.rank === 'family' || selectedNode.rank === 'genus')
+      ) {
+        for (const sp of collinsBirdsBundle.species) {
+          const matchesNode =
+            (selectedNode.rank === 'family' &&
+              sp.family.toLowerCase() === targetNameLower) ||
+            (selectedNode.rank === 'genus' &&
+              sp.genus.toLowerCase() === targetNameLower);
+          if (!matchesNode) continue;
+          const bin = normalizeBinomialKey(sp.scientificName);
+          if (officialBins.has(bin) || matchedInatBins.has(bin)) continue;
+          officialBins.add(bin);
+          const inatMatch = inatByBinomial.get(bin);
+          merged.push({
+            key: `collins:${sp.id}`,
+            scientificName: sp.scientificName,
+            zhName: sp.enName,
+            enName: sp.sizeCm || '',
+            official: buildCollinsBirdOfficialRecord(sp),
+            inat: inatMatch,
+            hasPhoto: Boolean(inatMatch?.photoUrl),
+            hkObsCount: inatMatch?.hkObsCount ?? 0,
+            isInatOnly: false,
+            isCnAtlasStudy: true,
+            matchedSpatioTemporal: Boolean(inatMatch),
+          });
+        }
+      }
+      if (twButterfliesBundle && isInsideLepidoptera) {
+        for (const sp of twButterfliesBundle.species) {
+          const matchesNode =
+            selectedNode.rank === 'order' ||
+            (selectedNode.rank === 'family' &&
+              sp.family.toLowerCase() === targetNameLower) ||
+            (selectedNode.rank === 'genus' &&
+              sp.genus.toLowerCase() === targetNameLower);
+          if (!matchesNode) continue;
+          const bin = normalizeBinomialKey(sp.scientificName);
+          if (officialBins.has(bin) || matchedInatBins.has(bin)) continue;
+          officialBins.add(bin);
+          const inatMatch = inatByBinomial.get(bin);
+          merged.push({
+            key: `twbutt:${sp.id}`,
+            scientificName: sp.scientificName,
+            zhName: sp.zhNameTw,
+            enName: '',
+            official: buildTwButterflyOfficialRecord(sp),
+            inat: inatMatch,
+            hasPhoto: Boolean(inatMatch?.photoUrl),
+            hkObsCount: inatMatch?.hkObsCount ?? 0,
+            isInatOnly: false,
+            isCnAtlasStudy: true,
+            matchedSpatioTemporal: Boolean(inatMatch),
+          });
+        }
+      }
     }
 
     return merged;
@@ -1379,9 +1550,12 @@ export function TreeOfLifeView({
     cnSpidersIndex,
     cnDragonfliesIndex,
     cnBirdsIndex,
+    collinsBirdsBundle,
+    twButterfliesBundle,
     isInsideAraneae,
     isInsideOdonata,
     isInsideAves,
+    isInsideLepidoptera,
   ]);
 
   const galleryStats = useMemo(() => {
@@ -2617,6 +2791,241 @@ export function TreeOfLifeView({
                         <strong>寄主植物：</strong>
                         {currentCnButterflyGenus.hostPlantsZh}
                       </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 1f. Book #12 HK & South China Birds Family Descriptions (supports multi-section & 2001->modern mapping) */}
+                {currentHkscBirdFamilies.length > 0 && (
+                  <div
+                    aria-label="中國香港及華南鳥類野外手冊科級記述"
+                    className="min-w-0 rounded-lg border border-cyan-500/35 bg-cyan-500/5 p-3 text-xs space-y-2.5"
+                  >
+                    {currentHkscBirdFamilies.map((famProf, idx) => (
+                      <div
+                        key={`${famProf.zhName}-${famProf.bookPage}-${idx}`}
+                        className={
+                          idx > 0
+                            ? 'border-t border-cyan-500/20 pt-2.5 space-y-1.5'
+                            : 'space-y-1.5'
+                        }
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded bg-cyan-600/15 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800 dark:text-cyan-300">
+                                《中國香港及華南鳥類野外手冊》科級記述（P.{famProf.bookPage}）
+                              </span>
+                              {famProf.mappingNoteZh && (
+                                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
+                                  {famProf.mappingNoteZh}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                              {famProf.zhName}{' '}
+                              {famProf.enName && (
+                                <span className="text-xs font-normal text-[var(--text-secondary)]">
+                                  {famProf.enName}
+                                </span>
+                              )}{' '}
+                              <span className="font-mono-sci text-xs font-normal italic text-[var(--text-muted)]">
+                                {famProf.bookFamilyRaw}
+                              </span>
+                            </p>
+                          </div>
+                          {onJumpToLiterature && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onJumpToLiterature({
+                                  collectionId: 'hksc-birds',
+                                  issueId: famProf.chapterId,
+                                  page: famProf.bookPage,
+                                  highlightTerm: famProf.zhName,
+                                  speciesLabel: famProf.zhName,
+                                })
+                              }
+                              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-semibold text-cyan-800 hover:bg-cyan-500/20 dark:text-cyan-300"
+                            >
+                              前往文獻 P.{famProf.bookPage}{' '}
+                              <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="leading-relaxed text-[var(--text-primary)]">
+                          {famProf.descriptionZh}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 1g. Book #13 China Birdwatching Handbook Order / Passerine Family Overview */}
+                {currentCnBirdTaxonOverview && (
+                  <div
+                    aria-label="中國鳥類觀察手冊目科總論"
+                    className="min-w-0 rounded-lg border border-blue-500/35 bg-blue-500/5 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="rounded bg-blue-600/15 px-1.5 py-0.5 text-[10px] font-bold text-blue-800 dark:text-blue-300">
+                          《中國鳥類觀察手冊》
+                          {currentCnBirdTaxonOverview.rank === 'order' ? '目級總論' : '科級總論'}
+                          （P.{currentCnBirdTaxonOverview.bookPage}）
+                        </span>
+                        <p className="mt-1 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                          {currentCnBirdTaxonOverview.zhName}{' '}
+                          <span className="font-mono-sci text-xs font-normal text-[var(--text-secondary)]">
+                            {currentCnBirdTaxonOverview.name}
+                          </span>
+                        </p>
+                      </div>
+                      {onJumpToLiterature && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              collectionId: 'cn-birds-2021',
+                              issueId: currentCnBirdTaxonOverview.chapterId,
+                              page: currentCnBirdTaxonOverview.bookPage,
+                              highlightTerm: currentCnBirdTaxonOverview.name,
+                              speciesLabel: currentCnBirdTaxonOverview.zhName,
+                            })
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-500/40 bg-blue-500/10 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-500/20 dark:text-blue-300"
+                        >
+                          前往文獻 P.{currentCnBirdTaxonOverview.bookPage}{' '}
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    {currentCnBirdTaxonOverview.descriptionZh && (
+                      <p className="leading-relaxed text-[var(--text-primary)]">
+                        {currentCnBirdTaxonOverview.descriptionZh}
+                      </p>
+                    )}
+                    {currentCnBirdTaxonOverview.statsNoteZh && (
+                      <p className="rounded-md bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-blue-800 dark:text-blue-300">
+                        {currentCnBirdTaxonOverview.statsNoteZh}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 1h. Book #11 Collins Birds of the World Family Overview */}
+                {currentCollinsBirdFamily && (
+                  <div
+                    aria-label="Collins 世界鳥類科級檔案"
+                    className="min-w-0 rounded-lg border border-indigo-500/35 bg-indigo-500/5 p-3 text-xs space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="rounded bg-indigo-600/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 dark:text-indigo-300">
+                          《Collins Birds of the World》世界鳥科（全球收錄{' '}
+                          {currentCollinsBirdFamily.speciesCount} 種
+                          {currentCollinsBirdFamily.firstPlate
+                            ? ` · Plate ${currentCollinsBirdFamily.firstPlate}`
+                            : ''}
+                          ）
+                        </span>
+                        <p className="mt-1 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                          {currentCollinsBirdFamily.zhName}{' '}
+                          <span className="text-xs font-normal text-[var(--text-secondary)]">
+                            {currentCollinsBirdFamily.enName}
+                          </span>{' '}
+                          <span className="font-mono-sci text-xs font-normal italic text-[var(--text-muted)]">
+                            {currentCollinsBirdFamily.family}
+                          </span>
+                        </p>
+                      </div>
+                      {onJumpToLiterature && currentCollinsBirdFamily.chapterId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              collectionId: 'collins-birds',
+                              issueId: currentCollinsBirdFamily.chapterId!,
+                              page: currentCollinsBirdFamily.firstPdfPage,
+                              highlightTerm: currentCollinsBirdFamily.family,
+                              speciesLabel: currentCollinsBirdFamily.zhName,
+                            })
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-300"
+                        >
+                          前往文獻{' '}
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      點上方「切換成香港圖鑑（圖示）」即可於本科瀏覽全數{' '}
+                      {currentCollinsBirdFamily.speciesCount} 種全球鳥類檔案與 iNaturalist 實拍圖（可隨時一鍵「只看香港」收埋非香港種）。
+                    </p>
+                  </div>
+                )}
+
+                {/* 1i. Books #20-25 Butterfly Fauna of Taiwan Family / Genus Card */}
+                {currentTwButterflyTaxon && (
+                  <div
+                    aria-label="臺灣蝶類誌科屬檔案"
+                    className="min-w-0 rounded-lg border border-pink-500/35 bg-pink-500/5 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="rounded bg-pink-600/15 px-1.5 py-0.5 text-[10px] font-bold text-pink-800 dark:text-pink-300">
+                          《臺灣蝶類誌》第 {currentTwButterflyTaxon.volume} 卷
+                          {currentTwButterflyTaxon.rank === 'family' ? '科級' : '屬級'}
+                          雙語檔案（徐堉峰等 · P.{currentTwButterflyTaxon.bookPage}）
+                        </span>
+                        <p className="mt-1 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
+                          {currentTwButterflyTaxon.zhName}{' '}
+                          <span className="font-mono-sci text-xs font-normal italic text-[var(--text-secondary)]">
+                            {currentTwButterflyTaxon.name}
+                          </span>
+                        </p>
+                      </div>
+                      {onJumpToLiterature && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              collectionId: 'tw-butterflies',
+                              issueId: currentTwButterflyTaxon.chapterId,
+                              page: currentTwButterflyTaxon.bookPage,
+                              highlightTerm: currentTwButterflyTaxon.name,
+                              speciesLabel: currentTwButterflyTaxon.zhName,
+                            })
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-pink-500/40 bg-pink-500/10 px-2 py-0.5 text-[11px] font-semibold text-pink-800 hover:bg-pink-500/20 dark:text-pink-300"
+                        >
+                          前往文獻 P.{currentTwButterflyTaxon.bookPage}{' '}
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    {currentTwButterflyTaxon.typeSpecies && (
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        <strong>模式種：</strong>
+                        <span className="font-mono-sci italic">
+                          {currentTwButterflyTaxon.typeSpecies}
+                        </span>
+                      </p>
+                    )}
+                    {currentTwButterflyTaxon.descriptionZh && (
+                      <p className="leading-relaxed text-[var(--text-primary)]">
+                        {currentTwButterflyTaxon.descriptionZh}
+                      </p>
+                    )}
+                    {currentTwButterflyTaxon.descriptionEn && (
+                      <details className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+                        <summary className="cursor-pointer font-semibold text-pink-800 dark:text-pink-300">
+                          展開英文專業描述（English Taxon Account）
+                        </summary>
+                        <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                          {currentTwButterflyTaxon.descriptionEn}
+                        </p>
+                      </details>
                     )}
                   </div>
                 )}
@@ -3904,19 +4313,23 @@ export function TreeOfLifeView({
                             }`}
                           >
                             {card.official
-                              ? card.official.sourceKind === 'cn_birds_handbook'
-                                ? '中國鳥類手冊'
-                                : card.official.sourceKind === 'cn_spiders_atlas' ||
-                                    card.official.sourceKind ===
-                                      'cn_dragonflies_atlas'
-                                  ? '中國大圖鑑'
-                                  : card.official.sourceKind === 'hkbih'
-                                    ? 'HKBIH'
-                                    : card.official.sourceKind === 'ebird'
-                                      ? 'eBird HK'
-                                      : activeRegion === 'HK'
-                                        ? 'AFCD 名錄'
-                                        : `${regionMeta.zhName}名錄`
+                              ? card.official.sourceKind === 'collins_world_birds'
+                                ? 'Collins 世界鳥類'
+                                : card.official.sourceKind === 'tw_butterflies_fauna'
+                                  ? '臺灣蝶類誌'
+                                  : card.official.sourceKind === 'cn_birds_handbook'
+                                    ? '中國鳥類手冊'
+                                    : card.official.sourceKind === 'cn_spiders_atlas' ||
+                                        card.official.sourceKind ===
+                                          'cn_dragonflies_atlas'
+                                      ? '中國大圖鑑'
+                                      : card.official.sourceKind === 'hkbih'
+                                        ? 'HKBIH'
+                                        : card.official.sourceKind === 'ebird'
+                                          ? 'eBird HK'
+                                          : activeRegion === 'HK'
+                                            ? 'AFCD 名錄'
+                                            : `${regionMeta.zhName}名錄`
                               : 'iNat'}
                           </span>
                           {onShowSpeciesOnMap && (

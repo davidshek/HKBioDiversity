@@ -186,8 +186,67 @@ const BIRD_FAMILIES_ZH = new Map([
   ['Motacillidae', '鶺鴒科'],
   ['Fringillidae', '燕雀科'],
   ['Calcariidae', '鐵爪鵐科'],
-  ['Emberizidae', '鵐科'],
+  ['Urocynchramidae', '朱鵐科'],
+  ['Cettiidae', '樹鶯科'],
+  ['Cacatuidae', '鳳頭鸚鵡科'],
+  ['Psittacidae', '鸚鵡科'],
+  ['Oceanitidae', '洋海燕科'],
 ]);
+
+// Book #12 (2001 taxonomy) -> modern Clements/eBird/AFCD family mappings (zero misses!)
+const HKSC_EXTRA_MODERN_TARGETS = {
+  sylviidae: [
+    { fam: 'Phylloscopidae', note: '原書依 2001 分類歸入廣義「鶯科 Sylviidae」（現拆分為柳鶯科）' },
+    { fam: 'Acrocephalidae', note: '原書依 2001 分類歸入廣義「鶯科 Sylviidae」（現拆分為葦鶯科）' },
+    { fam: 'Locustellidae', note: '原書依 2001 分類歸入廣義「鶯科 Sylviidae」（現拆分為蝗鶯科）' },
+    { fam: 'Scotocercidae', note: '原書依 2001 分類歸入廣義「鶯科 Sylviidae」（現拆分為樹鶯科）' },
+  ],
+  timaliidae: [
+    { fam: 'Leiothrichidae', note: '原書依 2001 分類歸入廣義「畫眉科 Timaliidae」（現拆分為噪鶥科）' },
+    { fam: 'Pellorneidae', note: '原書依 2001 分類歸入廣義「畫眉科 Timaliidae」（現拆分為幽鶥科）' },
+  ],
+  panuridae: [
+    { fam: 'Paradoxornithidae', note: '原書歸入「鴉雀科 Panuridae」（現代分類拆分出鴉雀科 Paradoxornithidae）' },
+  ],
+  oceanitidae: [
+    { fam: 'Hydrobatidae', note: '原書將所有海燕統歸「海燕科 Oceanitidae」（現代拆分為海燕科與洋海燕科）' },
+  ],
+  psittacidae: [
+    { fam: 'Psittaculidae', note: '原書將舊大陸鸚鵡歸入「鸚鵡科 Psittacidae」（現代細分為長尾鸚鵡科 Psittaculidae）' },
+    { fam: 'Cacatuidae', note: '原書與鸚鵡科並列記述（鳳頭鸚鵡科 Cacatuidae）' },
+  ],
+  passeridae: [
+    { fam: 'Ploceidae', note: '原書於雀科相關章節涵蓋織布鳥類' },
+  ],
+};
+
+// Direct OCR typo overrides for Book #12 Latin family names
+const HKSC_LATIN_FAM_FIX = {
+  podicipidae: 'Podicipedidae',
+  threskiomnithidae: 'Threskiornithidae',
+  accipiridae: 'Accipitridae',
+  haemaopidae: 'Haematopodidae',
+  stercoraridae: 'Stercorariidae',
+  pitidae: 'Pittidae',
+  coracidae: 'Coraciidae',
+  psitacidae: 'Psittacidae',
+  cacatudidae: 'Cacatuidae',
+  pyenonotidae: 'Pycnonotidae',
+  sylvidae: 'Sylviidae',
+  monarchinae: 'Monarchidae',
+  rhipidurinae: 'Rhipiduridae',
+  sitidae: 'Sittidae',
+  estrildae: 'Estrildidae',
+  procellaridae: 'Procellariidae',
+  phalacrocoraeidae: 'Phalacrocoracidae',
+  charadridae: 'Charadriidae',
+  scolopaeidae: 'Scolopacidae',
+  hirundinidae: 'Hirundinidae',
+  muscicapidae: 'Muscicapidae',
+  sturnidae: 'Sturnidae',
+  anatidae: 'Anatidae',
+  phasianidae: 'Phasianidae',
+};
 
 function proofBirdZh(raw) {
   if (!raw) return '';
@@ -239,6 +298,9 @@ function proofBirdZh(raw) {
     .replace(/都陽湖/g, '鄱陽湖')
     .replace(/肉蒙古|肉內蒙占/g, '內蒙古')
     .replace(/越冬干/g, '越冬於')
+    .replace(/洗水鳥/g, '涉水鳥')
+    .replace(/冀大|冀較|冀長|冀尖|冀短|冀上|尾冀/g, (m) => m.replace('冀', '翼'))
+    .replace(/尾開又/g, '尾開叉')
     .replace(/前(?=[觀鳥類地方形頭臉白黑灰紅棕黃藍綠翼嘴羽尾腳])/g, '的')
     .replace(/約(?=「|“|“|小|大|白|黑|尖|短|長|高|低|粗|細)/g, '的')
     .replace(/[ \t]{2,}/g, ' ')
@@ -513,9 +575,96 @@ function ingestBook12(lexicon) {
     current = null;
   }
 
+  // Also extract Book #12 Family intro paragraphs (~70+ families across odd pages P.41..243)
+  const hkscFamiliesByName = {};
+  const famHeadRe =
+    /^([\u4e00-\u9fff]{0,10}科)(?:[（(][^）)]{1,18}[）)])?[\s•·、]*([A-Z][A-Z\s,'’.\-\/&a-z]{2,45}?)\s+([A-Z][a-z]{3,22}(?:idae|inae|dae|dae\.|idac|idee|ldae|eae))\b([\s\S]*)$/;
+
+  let curFam = null;
+  function flushFam12() {
+    if (!curFam) return;
+    const rawDesc = curFam.lines.join('').replace(/^[\s、_，,.:：]+/, '').trim();
+    if (rawDesc.length < 8) {
+      curFam = null;
+      return;
+    }
+    const rawLatLower = curFam.latinRaw.toLowerCase().replace(/[^a-z]/g, '');
+    const fixedFam =
+      HKSC_LATIN_FAM_FIX[rawLatLower] ||
+      resolveCanonicalFamily(curFam.latinRaw) ||
+      curFam.latinRaw;
+    if (!fixedFam || fixedFam.length < 5) {
+      curFam = null;
+      return;
+    }
+
+    const bookPage = Math.max(1, curFam.pdfPage - 13);
+    const chapBucket =
+      curFam.pdfPage <= 105
+        ? 'hksc-sp-nonpasserine-1'
+        : curFam.pdfPage <= 171
+          ? 'hksc-sp-nonpasserine-2'
+          : 'hksc-sp-passerines';
+
+    // Repair OCR-garbled zh family label using canonical map when clearly garbled (e.g. "科" or "鸭科" for Pycnonotidae)
+    let zhName = proofBirdZh(curFam.zhRaw);
+    const canonZh = BIRD_FAMILIES_ZH.get(fixedFam);
+    if (
+      !zhName ||
+      zhName === '科' ||
+      (fixedFam === 'Pycnonotidae' && zhName.includes('鴨')) ||
+      (fixedFam === 'Emberizidae' && zhName.includes('鷗')) ||
+      (fixedFam === 'Sittidae' && zhName.includes('鴯')) ||
+      (fixedFam === 'Sylviidae' && zhName.includes('營')) ||
+      (fixedFam === 'Strigidae' && zhName.includes('號')) ||
+      (fixedFam === 'Tytonidae' && zhName === '草科') ||
+      (fixedFam === 'Monarchidae' && zhName.includes('鵝')) ||
+      (fixedFam === 'Rhipiduridae' && zhName.includes('鵝'))
+    ) {
+      zhName = canonZh || zhName;
+    }
+
+    const baseProfile = {
+      family: fixedFam,
+      bookFamilyRaw: curFam.latinRaw,
+      zhName,
+      enName: curFam.enRaw.replace(/[•·]/g, '').replace(/\s+/g, ' ').trim(),
+      descriptionZh: proofBirdZh(rawDesc).slice(0, 1400),
+      bookPage,
+      pdfPage: curFam.pdfPage,
+      chapterId: chapBucket,
+    };
+
+    const pushProfile = (targetFam, profileObj) => {
+      const k = targetFam.toLowerCase();
+      if (!hkscFamiliesByName[k]) hkscFamiliesByName[k] = [];
+      if (
+        !hkscFamiliesByName[k].some(
+          (x) => x.zhName === profileObj.zhName && x.bookPage === profileObj.bookPage
+        )
+      ) {
+        hkscFamiliesByName[k].push(profileObj);
+      }
+    };
+
+    pushProfile(fixedFam, baseProfile);
+    const extras = HKSC_EXTRA_MODERN_TARGETS[fixedFam.toLowerCase()];
+    if (extras) {
+      for (const ex of extras) {
+        pushProfile(ex.fam, {
+          ...baseProfile,
+          family: ex.fam,
+          mappingNoteZh: ex.note,
+        });
+      }
+    }
+    curFam = null;
+  }
+
   for (const item of fullSpeciesStream) {
     const m = item.text.match(headerRe);
     if (m && !m[1].endsWith('科')) {
+      flushFam12();
       flush12();
       current = {
         zhRaw: m[1].trim(),
@@ -526,15 +675,33 @@ function ingestBook12(lexicon) {
       };
       continue;
     }
-    // Family intro line breaks previous species
-    if (/^[\u4e00-\u9fff]{1,6}科\s+[A-Z]{3,}/.test(item.text)) {
+    // Check if this line starts a Book #12 Family intro paragraph
+    const fm = item.text.match(famHeadRe);
+    if (fm) {
+      flushFam12();
+      flush12();
+      curFam = {
+        zhRaw: fm[1].trim(),
+        enRaw: fm[2].trim(),
+        latinRaw: fm[3].replace(/\.$/, '').trim(),
+        pdfPage: item.pdfPage,
+        lines: [fm[4].trim()],
+      };
+      continue;
+    }
+    // Fallback family line breaks previous species even if OCR garbled Latin family suffix
+    if (/^[\u4e00-\u9fff]{1,6}科(?:[（(][^）)]+[）)])?\s+[A-Z]{3,}/.test(item.text)) {
+      flushFam12();
       flush12();
       continue;
     }
-    if (current) {
+    if (curFam) {
+      curFam.lines.push(item.text);
+    } else if (current) {
       current.lines.push(item.text);
     }
   }
+  flushFam12();
   flush12();
 
   // Build #12 Literature Chapters (Front Matter + 3 Species Account Parts)
@@ -592,7 +759,7 @@ function ingestBook12(lexicon) {
     buildChapter('hksc-sp-passerines', 7, '物種記述（三）雀形目鳴禽與海南島鳥種', '書頁 P.159–230', '燕、鶺鴒、鵯、鶇、鶯、鶲、畫眉、繡眼、雀鵐記述', (p) => p.page >= 173 && p.page <= 243 && p.page % 2 === 1, 13),
   ].filter((c) => c.pageCount > 0);
 
-  return { hkscSpecies, hkscBySci, hkscChapters };
+  return { hkscSpecies, hkscBySci, hkscFamiliesByName, hkscChapters };
 }
 
 /**
@@ -834,7 +1001,96 @@ function ingestBook13(lexicon) {
     });
   }
 
-  return { cnSpecies, cnBySci, cnGeneraList, cnChapters };
+  // Extract Book #13 Order overviews (non-passerines) & Passerine Family overviews from full-page OCR chunks
+  const cnOrdersByName = {};
+  const cnFamiliesByName = {};
+  const fullChunks13 = fs
+    .readdirSync(OCR_DIR)
+    .filter((f) => f.startsWith('cn-birds-0') && f.endsWith('.json'))
+    .sort();
+  for (const f of fullChunks13) {
+    const j = JSON.parse(fs.readFileSync(path.join(OCR_DIR, f), 'utf8'));
+    for (const p of j.pages || []) {
+      if (p.page < 31 || p.page > 635) continue;
+      const text = String(p.text || '');
+      if (!/全世界共|金世界共|中国有\s*\d+\s*[科属]/.test(text)) continue;
+
+      const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+      const statsIdx = lines.findIndex((l) => /全世界共|金世界共|中国有\s*\d+\s*[科属]/.test(l));
+      if (statsIdx < 0) continue;
+
+      // Determine whether this overview block is an Order overview or a Passerine Family overview
+      const topBlock = lines.slice(0, Math.min(lines.length, statsIdx + 2)).join('\n');
+      const isPasserinePage = /PASSERIFORMES|雀形目|省形目/.test(lines[0] || '');
+      const headerOrd = resolveCanonicalOrder(topBlock);
+
+      // Collect contiguous prose lines leading up to and including the stats line
+      const proseLines = [];
+      let statsLine = '';
+      for (let i = Math.max(1, statsIdx - 10); i <= Math.min(lines.length - 1, statsIdx + 1); i++) {
+        const l = lines[i];
+        if (i === statsIdx) {
+          statsLine = l;
+          if (lines[i + 1] && /中国有|分布于|广布/.test(lines[i + 1]) && !/^[A-Z][a-z]+\s+[a-z]+/.test(lines[i + 1])) {
+            statsLine += lines[i + 1];
+          }
+          break;
+        }
+        // Skip header title lines & Latin species lines
+        if (/^[A-Z][a-z]+\s+[a-z]+/.test(l)) continue;
+        if (/FORMES\b/.test(l) && l.length < 36) continue;
+        if (/^[\u4e00-\u9fff]{1,8}科\s*[•·]?\s*[A-Z][a-z]+id/.test(l) && l.length < 36) continue;
+        if (/[\u4e00-\u9fff]{6,}/.test(l) && !/生境[：:]|习性[：:]|分布[：:]|鸣声[：:]/.test(l)) {
+          proseLines.push(l);
+        }
+      }
+
+      const descZh = proofBirdZh(proseLines.join(''));
+      const statsZh = proofBirdZh(statsLine);
+      if (descZh.length < 15 && statsZh.length < 10) continue;
+
+      const bookPage = Math.max(1, p.page - 1);
+      if (!isPasserinePage && headerOrd) {
+        const key = headerOrd.toLowerCase();
+        if (!cnOrdersByName[key] || descZh.length > cnOrdersByName[key].descriptionZh.length) {
+          cnOrdersByName[key] = {
+            rank: 'order',
+            name: headerOrd,
+            zhName: BIRD_ORDERS.get(headerOrd) || headerOrd,
+            descriptionZh: descZh || statsZh,
+            ...(statsZh ? { statsNoteZh: statsZh } : {}),
+            bookPage,
+            pdfPage: p.page,
+            chapterId: `cnbird-${key}`,
+          };
+        }
+      } else if (isPasserinePage) {
+        const famTarget = resolveCanonicalFamily(lines.slice(0, Math.min(8, statsIdx + 1)).join(' '));
+        if (famTarget) {
+          const rec = {
+            rank: 'family',
+            name: famTarget,
+            zhName: BIRD_FAMILIES_ZH.get(famTarget) || famTarget,
+            descriptionZh: descZh || statsZh,
+            ...(statsZh ? { statsNoteZh: statsZh } : {}),
+            bookPage,
+            pdfPage: p.page,
+            chapterId: 'cnbird-passeriformes',
+          };
+          const fKey = famTarget.toLowerCase();
+          if (!cnFamiliesByName[fKey] || descZh.length > cnFamiliesByName[fKey].descriptionZh.length) {
+            cnFamiliesByName[fKey] = rec;
+          }
+          // Alias Cettiidae <-> Scotocercidae so modern Clements tree matches cleanly
+          if (famTarget === 'Cettiidae' && !cnFamiliesByName['scotocercidae']) {
+            cnFamiliesByName['scotocercidae'] = { ...rec, name: 'Scotocercidae' };
+          }
+        }
+      }
+    }
+  }
+
+  return { cnSpecies, cnBySci, cnGeneraList, cnOrdersByName, cnFamiliesByName, cnChapters };
 }
 
 function renderBirdPlates() {
@@ -911,9 +1167,12 @@ function renderBirdPlates() {
     quality: 0.65,
   }));
 
-  const jobsPath = path.join(THUMB_DIR, 'thumb-jobs.json');
-  fs.writeFileSync(jobsPath, JSON.stringify(jobs, null, 2));
-  execFileSync(HELPER_BIN, ['--batch-thumbs', jobsPath], { stdio: 'inherit' });
+  const missingJobs = jobs.filter((j) => !fs.existsSync(j.out));
+  if (missingJobs.length > 0) {
+    const jobsPath = path.join(THUMB_DIR, 'thumb-jobs.json');
+    fs.writeFileSync(jobsPath, JSON.stringify(missingJobs, null, 2));
+    execFileSync(HELPER_BIN, ['--batch-thumbs', jobsPath], { stdio: 'inherit' });
+  }
 
   const hkscPlates = [];
   const cnPlates = [];
@@ -940,12 +1199,15 @@ function main() {
   const lexicon = buildReferenceBirdLexicon();
   console.log(`Built bird lexicon with ${lexicon.knownSci.size} authoritative scientific names.`);
 
-  const { hkscSpecies, hkscBySci, hkscChapters } = ingestBook12(lexicon);
-  const { cnSpecies, cnBySci, cnGeneraList, cnChapters } = ingestBook13(lexicon);
+  const { hkscSpecies, hkscBySci, hkscFamiliesByName, hkscChapters } = ingestBook12(lexicon);
+  const { cnSpecies, cnBySci, cnGeneraList, cnOrdersByName, cnFamiliesByName, cnChapters } = ingestBook13(lexicon);
   const { hkscPlates, cnPlates, plates } = renderBirdPlates();
 
   const cnFamiliesSet = new Set(cnSpecies.map((s) => s.family));
   const hkMatchedCount = cnSpecies.filter((s) => s.inHK).length;
+  const hkscFamilyCount = Object.keys(hkscFamiliesByName).length;
+  const cnOrderOverviewCount = Object.keys(cnOrdersByName).length;
+  const cnFamilyOverviewCount = Object.keys(cnFamiliesByName).length;
 
   const indexBundle = {
     generatedAt: new Date().toISOString(),
@@ -954,6 +1216,7 @@ function main() {
       authors: '尹璉、費嘉倫、林超英 著',
       publisher: '湖南教育出版社 / 香港觀鳥會',
       totalSpecies: hkscSpecies.length,
+      totalFamilies: hkscFamilyCount,
     },
     cnMeta: {
       sourceTitle: '《中國鳥類觀察手冊》',
@@ -963,11 +1226,16 @@ function main() {
       totalGenera: cnGeneraList.length,
       totalSpecies: cnSpecies.length,
       hkMatchedCount,
+      totalOrderOverviews: cnOrderOverviewCount,
+      totalFamilyOverviews: cnFamilyOverviewCount,
     },
     hkscSpecies,
     hkscBySci,
+    hkscFamiliesByName,
     cnSpecies,
     cnBySci,
+    cnOrdersByName,
+    cnFamiliesByName,
     cnGeneraList,
     hkscChapters,
     cnChapters,
@@ -991,8 +1259,8 @@ function main() {
   const pltMb = (fs.statSync(pltOut).size / 1024 / 1024).toFixed(2);
 
   console.log(`\n=== Books #12 & #13 Chinese Birds Ingestion Complete ===`);
-  console.log(`Book #12 (HK & South China Birds): ${hkscSpecies.length} species, ${hkscChapters.length} chapters`);
-  console.log(`Book #13 (China Birdwatching Handbook): ${cnSpecies.length} species (${hkMatchedCount} HK matched), ${cnFamiliesSet.size} families, ${cnGeneraList.length} genera, ${cnChapters.length} chapters`);
+  console.log(`Book #12 (HK & South China Birds): ${hkscSpecies.length} species, ${hkscFamilyCount} mapped family overviews, ${hkscChapters.length} chapters`);
+  console.log(`Book #13 (China Birdwatching Handbook): ${cnSpecies.length} species (${hkMatchedCount} HK matched), ${cnFamiliesSet.size} families, ${cnGeneraList.length} genera, ${cnOrderOverviewCount} order overviews, ${cnFamilyOverviewCount} passerine family overviews, ${cnChapters.length} chapters`);
   console.log(`Bird morphology plates: ${plates.length}`);
   console.log(`Output sizes: index=${idxMb} MB, plates=${pltMb} MB`);
 }

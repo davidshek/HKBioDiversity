@@ -152,6 +152,24 @@ export function SourcesAndEthicsView() {
               周堯（Prof. Chou Io）著，<em>Classification and Identification of Chinese Butterflies《中國蝴蝶分類與鑑定》</em>。收錄中國 12 傳統蝶科（對應現代 6 大蝶科）各科／亞科／族／屬形態與寄主特徵、系統互動二歧檢索表及各科代表翅脈線圖。
             </p>
           </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《Collins Birds of the World》（Norman Arlott &amp; Ber van Perlo · William Collins / HarperCollins）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              完整收錄全球 234 個世界鳥科與逾萬種世界鳥類之體長、形態辨識、鳴聲（V）、生境（H）與全球分佈（D），掛載至生命樹鳥綱世界鳥科、物種詳情頁（支援香港、中國及全球 GBIF 導入鳥種）及「文獻」鳥類書系。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《臺灣蝶類誌》第一至五卷（徐堉峰等著 · 行政院農業委員會林務局，2018–2021）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              徐堉峰、黃嘉龍、梁家源、黃智偉、沈宗諭 著，<em>Butterfly Fauna of Taiwan Vol. I–V</em>（鳳蝶科、粉蝶科、弄蝶科、灰蝶科、蛺蝶科解說篇及圖版標本產地索引）。提供權威臺灣中文俗名、中英雙語幼蟲寄主植物、分佈、生物學與標本採集飼養紀錄。
+            </p>
+          </div>
         </div>
       </section>
 

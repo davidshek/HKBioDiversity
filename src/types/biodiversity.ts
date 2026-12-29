@@ -286,7 +286,9 @@ export interface OfficialChecklistSpecies {
     | 'gbif_country'
     | 'cn_spiders_atlas'
     | 'cn_dragonflies_atlas'
-    | 'cn_birds_handbook';
+    | 'cn_birds_handbook'
+    | 'collins_world_birds'
+    | 'tw_butterflies_fauna';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
   ebirdSpeciesCode?: string;
@@ -621,7 +623,9 @@ export interface LiteratureJumpRequest {
     | 'cn-dragonflies-2019'
     | 'hksc-birds'
     | 'cn-birds-2021'
-    | 'cn-butterflies-1998';
+    | 'cn-butterflies-1998'
+    | 'collins-birds'
+    | 'tw-butterflies';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -1307,6 +1311,29 @@ export interface CnBirdAccount {
   inHK?: boolean;
 }
 
+export interface HkscBirdFamilyProfile {
+  family: string;
+  bookFamilyRaw: string;
+  zhName: string;
+  enName?: string;
+  descriptionZh: string;
+  mappingNoteZh?: string;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+}
+
+export interface CnBirdTaxonOverviewProfile {
+  rank: 'order' | 'family';
+  name: string;
+  zhName: string;
+  descriptionZh: string;
+  statsNoteZh?: string;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+}
+
 export interface CnBirdsIndexBundle {
   generatedAt: string;
   hkscMeta: {
@@ -1314,6 +1341,7 @@ export interface CnBirdsIndexBundle {
     authors: string;
     publisher: string;
     totalSpecies: number;
+    totalFamilies?: number;
   };
   cnMeta: {
     sourceTitle: string;
@@ -1323,11 +1351,16 @@ export interface CnBirdsIndexBundle {
     totalGenera: number;
     totalSpecies: number;
     hkMatchedCount: number;
+    totalOrderOverviews?: number;
+    totalFamilyOverviews?: number;
   };
   hkscSpecies: HkscBirdAccount[];
   hkscBySci: Record<string, number>;
+  hkscFamiliesByName?: Record<string, HkscBirdFamilyProfile[]>;
   cnSpecies: CnBirdAccount[];
   cnBySci: Record<string, number>;
+  cnOrdersByName?: Record<string, CnBirdTaxonOverviewProfile>;
+  cnFamiliesByName?: Record<string, CnBirdTaxonOverviewProfile>;
   cnGeneraList: Array<{
     genus: string;
     family: string;
@@ -1405,4 +1438,114 @@ export interface CnButterfliesPlatesBundle {
   totalPlates: number;
   byFamily: Record<string, CnAtlasPlateItem>;
   plates: CnAtlasPlateItem[];
+}
+
+export interface CollinsBirdFamilyProfile {
+  family: string;
+  enName: string;
+  zhName: string;
+  order: string;
+  orderZh: string;
+  speciesCount: number;
+  firstPlate?: number;
+  firstPdfPage?: number;
+  chapterId?: string;
+  summaryEn?: string;
+}
+
+export interface CollinsBirdSpeciesAccount {
+  id: string;
+  scientificName: string;
+  enName: string;
+  family: string;
+  familyZh: string;
+  order: string;
+  orderZh: string;
+  genus: string;
+  sizeCm?: string;
+  notesEn: string;
+  voiceEn?: string;
+  habitatEn?: string;
+  distributionEn?: string;
+  plateNumber?: number;
+  pdfPage: number;
+  chapterId: string;
+  inHK?: boolean;
+}
+
+export interface CollinsBirdsBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  publisher: string;
+  totalFamilies: number;
+  totalSpecies: number;
+  hkMatchedCount: number;
+  familiesList: CollinsBirdFamilyProfile[];
+  familiesByName: Record<string, CollinsBirdFamilyProfile>;
+  species: CollinsBirdSpeciesAccount[];
+  bySci: Record<string, number>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface TwButterflyTaxonProfile {
+  rank: 'family' | 'genus';
+  name: string;
+  zhName: string;
+  volume: 1 | 2 | 3 | 4 | 5;
+  family: string;
+  familyZh: string;
+  typeSpecies?: string;
+  descriptionZh?: string;
+  descriptionEn?: string;
+  bookPage: number;
+  chapterId: string;
+}
+
+export interface TwButterflySpeciesAccount {
+  id: string;
+  scientificName: string;
+  authority?: string;
+  zhNameTw: string;
+  altNamesTw?: string[];
+  volume: 1 | 2 | 3 | 4 | 5;
+  family: string;
+  familyZh: string;
+  genus: string;
+  genusZh?: string;
+  globalDistZh?: string;
+  taiwanDistZh?: string;
+  hostPlantsZh?: string;
+  hostPlantsEn?: string;
+  biologyZh?: string;
+  variationZh?: string;
+  remarksZh?: string;
+  specimenRecordsZh?: string;
+  bookPage: number;
+  chapterId: string;
+  inHK?: boolean;
+}
+
+export interface TwButterfliesBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceTitleEn: string;
+  authors: string;
+  publisher: string;
+  totalVolumes: number;
+  totalFamilies: number;
+  totalGenera: number;
+  totalSpecies: number;
+  hkMatchedCount: number;
+  familiesByName: Record<string, TwButterflyTaxonProfile>;
+  generaByName: Record<string, TwButterflyTaxonProfile>;
+  generaList: Array<{
+    genus: string;
+    genusZh: string;
+    family: string;
+    familyZh: string;
+    speciesCount: number;
+  }>;
+  species: TwButterflySpeciesAccount[];
+  bySci: Record<string, number>;
+  chapters: LiteratureIssueFull[];
 }
