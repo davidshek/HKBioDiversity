@@ -148,7 +148,14 @@ async function loadBirdLexicon() {
       if (!entry.family && sp.family) entry.family = sp.family;
       if (!entry.familyZh && sp.familyZh) entry.familyZh = sp.familyZh;
       bySci.set(key, entry);
-      if (sp.zhName && sp.zhName.length >= 2) {
+      if (
+        sp.zhName &&
+        sp.zhName.length >= 2 &&
+        sp.zhName.length <= 7 &&
+        /^[\u4e00-\u9fff]+$/.test(sp.zhName) &&
+        !['東方', '西方', '北方', '南方', '普通', '中華', '白頭', '黑頭'].includes(sp.zhName) &&
+        !/(的|則|發現|靜止|棲息|活動|樹林|濕地)/.test(sp.zhName)
+      ) {
         byZh.set(sp.zhName, entry);
         byZh.set(cn2hk(sp.zhName), entry);
       }
@@ -158,7 +165,14 @@ async function loadBirdLexicon() {
       const sci = sp.scientificName.trim();
       const key = sci.toLowerCase();
       const existing = bySci.get(key);
-      if (existing && sp.zhName && sp.zhName.length >= 2) {
+      if (
+        existing &&
+        sp.zhName &&
+        sp.zhName.length >= 2 &&
+        sp.zhName.length <= 7 &&
+        /^[\u4e00-\u9fff]+$/.test(sp.zhName) &&
+        !['東方', '西方', '北方', '南方', '普通', '中華', '白頭', '黑頭'].includes(sp.zhName)
+      ) {
         byZh.set(sp.zhName, existing);
         byZh.set(cn2hk(sp.zhName), existing);
       }
@@ -287,6 +301,20 @@ async function main() {
         new Set(matches.map((m) => m.family).filter(Boolean))
       );
 
+      const isCleanBirdZh = (z) =>
+        Boolean(z) &&
+        z.length >= 2 &&
+        z.length <= 7 &&
+        /^[\u4e00-\u9fff]+$/.test(z) &&
+        !/(的|則|發現|靜止|棲息|活動|樹林|濕地)/.test(z);
+
+      const compactMatches = matches.map((m) => ({
+        scientificName: m.scientificName,
+        zhName: isCleanBirdZh(m.zhName) ? m.zhName : (m.enName || m.scientificName),
+        family: m.family,
+        inHK: m.inHK,
+      }));
+
       let titleZh = `${vol.titleZh} 第 ${p} 頁`;
       if (p === 1) titleZh = `${vol.titleZh} 封面`;
       else if (textZh.includes('版權聲明') || textZh.includes('版权声明'))
@@ -295,23 +323,16 @@ async function main() {
         titleZh = '羽區基本結構與標註說明';
       else if (textZh.includes('中英文名稱對照表'))
         titleZh = '中英文名稱對照表';
-      else if (matches.length > 0) {
-        const preview = matches
+      else if (compactMatches.length > 0) {
+        const preview = compactMatches
           .slice(0, 4)
           .map((m) => m.zhName)
           .join('・');
         titleZh =
-          matches.length > 4
-            ? `${preview} 等 ${matches.length} 種對比圖版`
+          compactMatches.length > 4
+            ? `${preview} 等 ${compactMatches.length} 種對比圖版`
             : `${preview} 辨識圖版`;
       }
-
-      const compactMatches = matches.map((m) => ({
-        scientificName: m.scientificName,
-        zhName: m.zhName,
-        family: m.family,
-        inHK: m.inHK,
-      }));
 
       for (const m of compactMatches) {
         const k = m.scientificName.toLowerCase();

@@ -1865,9 +1865,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.23.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.24.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.23.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.24.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -2449,6 +2449,19 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     const spDialog = await screen.findByRole('dialog', {
       name: /示例琵鷺 物種詳細檔案/,
     });
+    // v2.24.0: Verify all-section collapse/expand controls exist and toggle cleanly
+    const expandAllBtn = within(spDialog).getByRole('button', { name: '全部展開' });
+    const collapseAllBtn = within(spDialog).getByRole('button', { name: '全部收合' });
+    const overviewSection = within(spDialog).getByLabelText('參考實拍相片與基本檔案');
+    const overviewToggle = within(overviewSection).getByRole('button', {
+      name: /參考實拍相片與基本檔案/,
+    });
+    expect(overviewToggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(collapseAllBtn);
+    expect(overviewToggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(expandAllBtn);
+    expect(overviewToggle).toHaveAttribute('aria-expanded', 'true');
+
     // Open inline quick-trip panel without closing modal, create 八仙嶺 trip, and add species
     fireEvent.click(
       within(spDialog).getByRole('button', { name: /加入野外鑑定行程清單/ })

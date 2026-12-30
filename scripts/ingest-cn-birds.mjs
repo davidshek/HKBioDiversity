@@ -606,30 +606,95 @@ function ingestBook12(lexicon) {
           ? 'hksc-sp-nonpasserine-2'
           : 'hksc-sp-passerines';
 
-    // Repair OCR-garbled zh family label using canonical map when clearly garbled (e.g. "科" or "鸭科" for Pycnonotidae)
-    let zhName = proofBirdZh(curFam.zhRaw);
+    // Repair OCR-garbled zh family label using canonical map when clearly garbled
+    let zhName = proofBirdZh(curFam.zhRaw)
+      .replace(/燕徜科/g, '燕鴴科')
+      .replace(/繡眼烏科/g, '繡眼鳥科');
     const canonZh = BIRD_FAMILIES_ZH.get(fixedFam);
     if (
       !zhName ||
       zhName === '科' ||
       (fixedFam === 'Pycnonotidae' && zhName.includes('鴨')) ||
-      (fixedFam === 'Emberizidae' && zhName.includes('鷗')) ||
+      (fixedFam === 'Emberizidae' && (zhName.includes('鷗') || zhName === '鷗科')) ||
       (fixedFam === 'Sittidae' && zhName.includes('鴯')) ||
       (fixedFam === 'Sylviidae' && zhName.includes('營')) ||
       (fixedFam === 'Strigidae' && zhName.includes('號')) ||
       (fixedFam === 'Tytonidae' && zhName === '草科') ||
       (fixedFam === 'Monarchidae' && zhName.includes('鵝')) ||
-      (fixedFam === 'Rhipiduridae' && zhName.includes('鵝'))
+      (fixedFam === 'Rhipiduridae' && zhName.includes('鵝')) ||
+      (fixedFam === 'Glareolidae' && zhName.includes('徜')) ||
+      (fixedFam === 'Zosteropidae' && zhName.includes('烏'))
     ) {
       zhName = canonZh || zhName;
     }
+
+    const cleanEnName = curFam.enRaw
+      .replace(/[•·]/g, '')
+      .replace(/^[A-Z]\s+(?=[A-Z]{3,})/, '')
+      .replace(/\bAVOCEIS\b/g, 'AVOCETS')
+      .replace(/\bIBISE'?S\b/g, 'IBISES')
+      .replace(/\bSPOONBILIS\b/g, 'SPOONBILLS')
+      .replace(/\bBUTTON-QUAIIS\b/g, 'BUTTON-QUAILS')
+      .replace(/\bJAGANAS\b/g, 'JACANAS')
+      .replace(/\bRAIIS\b/g, 'RAILS')
+      .replace(/\bOYSTERGATCHERS\b/g, 'OYSTERCATCHERS')
+      .replace(/\bPETREIS\b/g, 'PETRELS')
+      .replace(/\bOL\.D\b/g, 'OLD')
+      .replace(/\bFANTAIIS\b/g, 'FANTAILS')
+      .replace(/\bPARROTBILIS\b/g, 'PARROTBILLS')
+      .replace(/\bWHITE-E\.YES\b/g, 'WHITE-EYES')
+      .replace(/\bMIYNAS\b/g, 'MYNAS')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const cleanDescZh = proofBirdZh(rawDesc)
+      .replace(/形態優準、黑日相國的涉離。脾長/g, '形態優美、黑白相間的涉禽。腳長')
+      .replace(/仁立/g, '佇立')
+      .replace(/雌馬/g, '雌鳥')
+      .replace(/雄馬/g, '雄鳥')
+      .replace(/雄烏/g, '雄鳥')
+      .replace(/食蟲馬科/g, '食蟲鳥科')
+      .replace(/獨特烏科/g, '獨特鳥科')
+      .replace(/闖人/g, '闖入')
+      .replace(/歸人/g, '歸入')
+      .replace(/俯衝人海/g, '俯衝入海')
+      .replace(/草從/g, '草叢')
+      .replace(/灌從/g, '灌叢')
+      .replace(/人類釣干擾/g, '人類的干擾')
+      .replace(/較大釣開闊/g, '較大的開闊')
+      .replace(/可持續昀繁殖/g, '可持續的繁殖')
+      .replace(/大家熟悉前水鳥/g, '大家熟悉的水鳥')
+      .replace(/披非繁殖羽前潛鳥/g, '披非繁殖羽的潛鳥')
+      .replace(/追捕猜物/g, '追捕獵物')
+      .replace(/捕提昆蟲/g, '捕捉昆蟲')
+      .replace(/不斷髮出/g, '不斷發出')
+      .replace(/行臧/g, '行藏')
+      .replace(/辦別/g, '辨別')
+      .replace(/不見其能/g, '不見其蹤')
+      .replace(/組成整產隊伍/g, '組成整齊隊伍')
+      .replace(/尾開深又/g, '尾開深叉')
+      .replace(/安態優雅/g, '姿態優雅')
+      .replace(/炒燕/g, '燕鷗')
+      .replace(/鶴鶉/g, '鵪鶉')
+      .replace(/扁半/g, '扁平')
+      .replace(/飛行時預伸直/g, '飛行時頸伸直')
+      .replace(/飛行時領和腳伸直/g, '飛行時頸和腳伸直')
+      .replace(/鵬鷓/g, '鷿鷈')
+      .replace(/長嘴_鸚的嘴/g, '長嘴。䴉的嘴')
+      .replace(/醬果/g, '漿果')
+      .replace(/\bsawhills\b/g, 'sawbills')
+      .replace(/\bBTTERN\b/g, 'BITTERN')
+      .replace(/\bWAXBILIS\b/g, 'WAXBILLS')
+      .replace(/K亞大陸/g, '歐亞大陸')
+      .replace(/spp\.o$/g, 'spp.。')
+      .slice(0, 1400);
 
     const baseProfile = {
       family: fixedFam,
       bookFamilyRaw: curFam.latinRaw,
       zhName,
-      enName: curFam.enRaw.replace(/[•·]/g, '').replace(/\s+/g, ' ').trim(),
-      descriptionZh: proofBirdZh(rawDesc).slice(0, 1400),
+      enName: cleanEnName,
+      descriptionZh: cleanDescZh,
       bookPage,
       pdfPage: curFam.pdfPage,
       chapterId: chapBucket,

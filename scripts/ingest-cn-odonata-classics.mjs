@@ -179,8 +179,33 @@ function extractKeysFromBook(book, pages, genusToFamily) {
   const keys = [];
   const familyNameRe = /\b(Gomphidae|Aeshnidae|Libellulidae|Corduliidae|Macromiidae|Cordulegastridae|Chlorogomphidae|Calopterygidae|Euphaeidae|Chlorocyphidae|Coenagrionidae|Platycnemididae|Lestidae|Synlestidae|Megapodagrionidae|Platystictidae|Protoneuridae|Rhipidolestidae)\b/i;
 
+  const GENUS_OCR_FIX = {
+    ancx: 'Anax',
+    anux: 'Anax',
+    gromplus: 'Gomphus',
+    gromphus: 'Gomphus',
+    onychogomplaus: 'Onychogomphus',
+    asiagomphius: 'Asiagomphus',
+    licrogomphus: 'Microgomphus',
+    brachgdiplas: 'Brachydiplax',
+    agrioenemis: 'Agriocnemis',
+    epitheoa: 'Epitheca',
+  };
+
   let currentGenus = '';
+  let currentGenusZh = '';
+  let currentSubfamilyZh = '';
   let currentFamily = book.id === 'gomphidae' ? 'Gomphidae' : '';
+
+  const isCleanKeyHeading = (line) => {
+    const t = line.trim();
+    if (t.length < 3 || t.length > 30) return false;
+    // Reject prose sentences, bibliographic citations, years, and mid-sentence mentions
+    if (/[。，、；：「」『』?!]|19\d\d|18\d\d|Zool\.|Needham|區別|所述|記載|錯誤|稱|見檢索表|在檢索表|檢索表中|檢索表裏/.test(t)) {
+      return false;
+    }
+    return /(?:分科|分亞科|分族|分屬|分種|亞科|屬及亞屬|亞屬|科|屬|種)?檢索表?\*?$/.test(t);
+  };
 
   for (let i = 0; i < pages.length; i++) {
     const pg = pages[i];
@@ -189,32 +214,65 @@ function extractKeysFromBook(book, pages, genusToFamily) {
     const famMatch = pg.text.match(familyNameRe);
     if (famMatch) currentFamily = famMatch[1];
 
-    const genMatch = pg.text.match(/(?:^\d+\.|屬\s*[（(])\s*[^\n]{0,20}[（(]([A-Z][a-z]{3,22})[）)]/m);
-    if (genMatch && !genMatch[1].endsWith('idae')) {
-      currentGenus = genMatch[1];
+    const extractCleanSubfam = (txt) => {
+      const m = txt.match(/(?:^|[\s、，。])([\u4e00-\u9fff]{2,6}亞科)/);
+      if (!m) return '';
+      if (/(?:本|此|該|各|其他|有|在|為|的|其|甚|易|與|放|應)/.test(m[1])) return '';
+      return m[1];
+    };
+    const extractCleanGenusZh = (txt) => {
+      const m = txt.match(/(?:^|[\s、，。一二三四五六七八九十\d\.])([\u4e00-\u9fff]{1,6}屬)\s*[（(\[〔]?\s*([A-Z][a-z]{3,22})?/);
+      if (!m) return null;
+      if (/(?:本|此|該|各|同|一個|其他|認為|可能|移入|不是|現將|應該|構造|亞屬)/.test(m[1])) return null;
+      if (m[2] && m[2].endsWith('idae')) return null;
+      return { zh: m[1], sci: m[2] ? (GENUS_OCR_FIX[m[2].toLowerCase()] || m[2]) : '' };
+    };
+
+    const sf = extractCleanSubfam(pg.text);
+    if (sf) currentSubfamilyZh = sf;
+
+    const gmPage = extractCleanGenusZh(pg.text);
+    if (gmPage && gmPage.sci) {
+      currentGenusZh = gmPage.zh;
+      currentGenus = gmPage.sci;
     }
 
-    if (!/(檢索表|種檢索|屬檢索|科檢索|亞科檢索)/.test(pg.text)) continue;
+    const pageLines = pg.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const localHeaderIdx = pageLines.findIndex(isCleanKeyHeading);
+    if (localHeaderIdx < 0) continue;
 
-    // Combine current page + next page to capture multi-page keys
-    const combined = `${pg.text}\n${pages[i + 1]?.text || ''}`;
-    const lines = combined.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const headerLine = pageLines[localHeaderIdx].replace(/\*+$/, '').trim();
 
-    const keyHeaderIdx = lines.findIndex((l) =>
-      /(檢索表|種檢索|屬檢索|科檢索|亞科檢索)/.test(l) && l.length <= 45
-    );
-    if (keyHeaderIdx < 0) continue;
+    // Update context from lines immediately preceding the key heading on the same page
+    for (let k = Math.max(0, localHeaderIdx - 6); k < localHeaderIdx; k++) {
+      const prev = pageLines[k];
+      const sm = extractCleanSubfam(prev);
+      if (sm) currentSubfamilyZh = sm;
+      const gm = extractCleanGenusZh(prev);
+      if (gm) {
+        currentGenusZh = gm.zh;
+        if (gm.sci) currentGenus = gm.sci;
+      }
+    }
 
-    const headerLine = lines[keyHeaderIdx];
+    // Combine remainder of current page + next page to capture multi-page keys
+    const nextLines = (pages[i + 1]?.text || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const lines = [...pageLines.slice(localHeaderIdx + 1), ...nextLines];
+
     const couplets = [];
-    let curNum = 1;
+    let curNum = 0;
     let leadA = '';
     let resultA = '';
 
-    for (let j = keyHeaderIdx + 1; j < Math.min(lines.length, keyHeaderIdx + 90); j++) {
+    for (let j = 0; j < Math.min(lines.length, 95); j++) {
       const line = lines[j];
       if (/^[（(]\d+[）)]\s*[\u4e00-\u9fff]/.test(line) && couplets.length >= 2) break;
       if (/^圖\s*\d+/.test(line)) continue;
+      // Reject bibliography / synonymy lines starting with 4-digit year
+      if (/^(?:18|19|20)\d\d[.,．\s]/.test(line)) continue;
 
       const mNum = line.match(/^(\d{1,2})\s*(?:\((\d{1,2})\))?[．.、\s]+(.+)$/);
       const splitLeadResult = (str) => {
@@ -228,10 +286,10 @@ function extractKeysFromBook(book, pages, genusToFamily) {
       };
 
       if (mNum) {
-        if (leadA && !resultA) {
-          leadA = '';
-        }
-        curNum = parseInt(mNum[1], 10);
+        const parsedNum = parseInt(mNum[1], 10);
+        // Must start key at couplet 1!
+        if (couplets.length === 0 && !leadA && parsedNum !== 1) continue;
+        curNum = parsedNum;
         const [desc, res] = splitLeadResult(mNum[3]);
         if (!leadA) {
           leadA = desc;
@@ -264,7 +322,8 @@ function extractKeysFromBook(book, pages, genusToFamily) {
       if (couplets.length >= 28) break;
     }
 
-    if (couplets.length < 2) continue;
+    // Strict validation: must start at couplet 1 and have at least 2 valid couplets
+    if (couplets.length < 2 || couplets[0].number !== '1') continue;
 
     let targetRank = 'order';
     let targetName = 'Odonata';
@@ -287,6 +346,18 @@ function extractKeysFromBook(book, pages, genusToFamily) {
       targetName = currentFamily;
     }
 
+    // Enrich generic headings ("屬檢索表", "種檢索") with contextual subfamily/genus + page
+    let displayTitle = headerLine;
+    if (/^(?:分?種檢索表?|雄性分種檢索表?|雌性分種檢索表?)$/.test(headerLine)) {
+      const prefix = currentGenusZh || currentGenus || targetName;
+      displayTitle = `${prefix} ${headerLine}`;
+    } else if (/^(?:分?屬檢索表?|屬及亞屬檢索表?)$/.test(headerLine)) {
+      const prefix = currentSubfamilyZh || currentFamily || targetName;
+      displayTitle = `${prefix} ${headerLine}`;
+    } else if (/^分?亞科檢索表?$/.test(headerLine)) {
+      displayTitle = `${book.id === 'gomphidae' ? '春蜓科' : currentFamily || '蜻蛉目'} ${headerLine}`;
+    }
+
     const chapterIdx = Math.floor((pg.page - 1) / 50) + 1;
     keys.push({
       id: `${book.id}-key-p${pg.page}-${keys.length + 1}`,
@@ -294,10 +365,7 @@ function extractKeysFromBook(book, pages, genusToFamily) {
       bookTitleZh: book.titleZh,
       targetRank,
       targetName,
-      titleZh:
-        headerLine.length >= 4
-          ? headerLine
-          : `${targetName} ${headerLine}`,
+      titleZh: displayTitle,
       couplets,
       bookPage: pg.page,
       chapterId: `${book.id}-ch-${String(chapterIdx).padStart(2, '0')}`,

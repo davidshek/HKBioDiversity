@@ -151,18 +151,152 @@ export function parseImportedTaxonNotesJson(
   return out;
 }
 
+export type TaxonNotesMergeMode = 'smart_merge' | 'prefer_newer' | 'only_new';
+
+export function mergePersonalTaxonNotesWithStats(
+  current: PersonalTaxonNotesMap,
+  imported: PersonalTaxonNotesMap,
+  mode: TaxonNotesMergeMode = 'smart_merge'
+): {
+  map: PersonalTaxonNotesMap;
+  addedCount: number;
+  mergedCount: number;
+  skippedCount: number;
+} {
+  const merged: PersonalTaxonNotesMap = { ...current };
+  let addedCount = 0;
+  let mergedCount = 0;
+  let skippedCount = 0;
+
+  for (const [k, imp] of Object.entries(imported)) {
+    const existing = merged[k];
+    if (!existing) {
+      merged[k] = imp;
+      addedCount++;
+      continue;
+    }
+
+    if (mode === 'only_new') {
+      skippedCount++;
+      continue;
+    }
+
+    if (mode === 'prefer_newer') {
+      if (imp.updatedAt >= existing.updatedAt) {
+        merged[k] = imp;
+        mergedCount++;
+      } else {
+        skippedCount++;
+      }
+      continue;
+    }
+
+    // smart_merge: preserve existing summary/traits/refs/keys and non-destructively append/dedup new content
+    const existingSummary = existing.summary.trim();
+    const impSummary = imp.summary.trim();
+    let nextSummary = existingSummary;
+    if (impSummary && !existingSummary) {
+      nextSummary = impSummary;
+    } else if (
+      impSummary &&
+      existingSummary &&
+      !existingSummary.includes(impSummary) &&
+      impSummary !== existingSummary
+    ) {
+      nextSummary = `${existingSummary}\n\n---\n${impSummary}`;
+    }
+
+    const traitSet = new Set(existing.diagnosticTraits.map((t) => t.trim()).filter(Boolean));
+    const nextTraits = [...existing.diagnosticTraits];
+    for (const t of imp.diagnosticTraits) {
+      const clean = t.trim();
+      if (clean && !traitSet.has(clean)) {
+        traitSet.add(clean);
+        nextTraits.push(clean);
+      }
+    }
+
+    const existingRefs = existing.references.trim();
+    const impRefs = imp.references.trim();
+    let nextRefs = existingRefs;
+    if (impRefs && !existingRefs) {
+      nextRefs = impRefs;
+    } else if (impRefs && existingRefs && !existingRefs.includes(impRefs)) {
+      nextRefs = `${existingRefs}；${impRefs}`;
+    }
+
+    const existingKeys = existing.keys ?? [];
+    const keyTitles = new Set(
+      existingKeys.map((kk) => kk.title.trim().toLowerCase())
+    );
+    const nextKeys = [...existingKeys];
+    for (const kk of imp.keys ?? []) {
+      const tk = kk.title.trim().toLowerCase();
+      if (tk && !keyTitles.has(tk)) {
+        keyTitles.add(tk);
+        nextKeys.push(kk);
+      }
+    }
+
+    merged[k] = {
+      ...existing,
+      zhName: existing.zhName || imp.zhName,
+      summary: nextSummary,
+      diagnosticTraits: nextTraits,
+      references: nextRefs,
+      keys: nextKeys,
+      updatedAt:
+        imp.updatedAt > existing.updatedAt ? imp.updatedAt : new Date().toISOString(),
+    };
+    mergedCount++;
+  }
+
+  return { map: merged, addedCount, mergedCount, skippedCount };
+}
+
 export function mergePersonalTaxonNotes(
   current: PersonalTaxonNotesMap,
   imported: PersonalTaxonNotesMap
 ): PersonalTaxonNotesMap {
-  const merged: PersonalTaxonNotesMap = { ...current };
-  for (const [k, imp] of Object.entries(imported)) {
-    const existing = merged[k];
-    if (!existing || imp.updatedAt >= existing.updatedAt) {
-      merged[k] = imp;
-    }
+  return mergePersonalTaxonNotesWithStats(current, imported, 'prefer_newer').map;
+}
+
+export function filterTaxonNotesByKeys(
+  map: PersonalTaxonNotesMap,
+  keys: string[]
+): PersonalTaxonNotesMap {
+  const out: PersonalTaxonNotesMap = {};
+  for (const k of keys) {
+    if (map[k]) out[k] = map[k];
   }
-  return merged;
+  return out;
+}
+
+export function searchPersonalTaxonNotes(
+  map: PersonalTaxonNotesMap,
+  query: string,
+  rankFilter: 'all' | TreeTaxonRank = 'all'
+): PersonalTaxonNote[] {
+  const q = query.trim().toLowerCase();
+  return Object.values(map)
+    .filter((note) => {
+      if (rankFilter !== 'all' && note.rank !== rankFilter) return false;
+      if (!q) return true;
+      const keyTexts = (note.keys ?? [])
+        .map(
+          (k) =>
+            `${k.title} ${k.source ?? ''} ${k.couplets
+              .map(
+                (c) =>
+                  `${c.leadA.description} ${c.leadA.resultTaxon ?? ''} ${c.leadB.description} ${c.leadB.resultTaxon ?? ''}`
+              )
+              .join(' ')}`
+        )
+        .join(' ');
+      const hay = `${note.zhName} ${note.scientificName} ${note.summary} ${note.diagnosticTraits.join(' ')} ${note.references} ${keyTexts}`.toLowerCase();
+      return hay.includes(q);
+    })
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export function serializeTaxonNotesToMarkdown(

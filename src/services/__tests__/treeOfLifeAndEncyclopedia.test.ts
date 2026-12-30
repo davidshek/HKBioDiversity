@@ -22,10 +22,13 @@ import {
 import { fetchTaxonAuthoritativeSummary } from '../taxonEncyclopedia';
 import {
   deletePersonalTaxonNote,
+  filterTaxonNotesByKeys,
   loadPersonalTaxonNotes,
   mergePersonalTaxonNotes,
+  mergePersonalTaxonNotesWithStats,
   parseImportedTaxonNotesJson,
   savePersonalTaxonNotes,
+  searchPersonalTaxonNotes,
   serializeTaxonNotesToJson,
   serializeTaxonNotesToMarkdown,
   upsertPersonalTaxonNote,
@@ -859,5 +862,109 @@ describe('Tree of Life Builder, Personal Taxon Notes & Authoritative Lookup', ()
     const afterDelete = deleteCustomRegionBatch(saved, batch.id);
     expect(afterDelete).toHaveLength(0);
     expect(getAvailableRegions(afterDelete).map((r) => r.code)).toEqual(['HK', 'VN']);
+  });
+
+  it('supports Taxon Notes full-text search, partial-key export filtering, and 3-mode multi-file merge', () => {
+    let notes = upsertPersonalTaxonNote({}, {
+      nodeKey: 'family:Gomphidae',
+      rank: 'family',
+      scientificName: 'Gomphidae',
+      zhName: '春蜓科',
+      summary: '複眼分離、腹部末端常膨大',
+      diagnosticTraits: ['後翅翅三角橫長'],
+      references: '《中國春蜓分類》',
+      keys: [
+        {
+          id: 'k-1',
+          title: '分屬檢索表',
+          updatedAt: '2026-12-30T10:00:00.000Z',
+          couplets: [
+            {
+              number: 1,
+              leadA: { label: '1a', description: '翅三角有橫脈', nextCouplet: 2 },
+              leadB: { label: '1b', description: '翅三角無橫脈', resultTaxon: 'Genus B' },
+            },
+          ],
+        },
+      ],
+    });
+    notes = upsertPersonalTaxonNote(notes, {
+      nodeKey: 'genus:Papilio',
+      rank: 'genus',
+      scientificName: 'Papilio',
+      zhName: '鳳蝶屬',
+      summary: '多具尾突，幼蟲食芸香科',
+      diagnosticTraits: ['後翅常有紅斑'],
+      references: '《臺灣蝶類誌》',
+    });
+
+    // Full-text search across zhName, summary, diagnosticTraits, references & rank filter
+    expect(searchPersonalTaxonNotes(notes, '芸香科')).toHaveLength(1);
+    expect(searchPersonalTaxonNotes(notes, '芸香科')[0].nodeKey).toBe('genus:Papilio');
+    expect(searchPersonalTaxonNotes(notes, '春蜓', 'family')).toHaveLength(1);
+    expect(searchPersonalTaxonNotes(notes, '春蜓', 'genus')).toHaveLength(0);
+
+    // Partial selection filter for export
+    const subset = filterTaxonNotesByKeys(notes, ['family:Gomphidae']);
+    expect(Object.keys(subset)).toEqual(['family:Gomphidae']);
+
+    // Multi-file merge: smart_merge combines distinct paragraphs, traits & references
+    const incomingBatch = {
+      'family:Gomphidae': {
+        nodeKey: 'family:Gomphidae',
+        rank: 'family' as const,
+        scientificName: 'Gomphidae',
+        zhName: '春蜓科',
+        summary: '常停棲於溪邊石面或岸邊葉片',
+        diagnosticTraits: ['後翅翅三角橫長', '雄蟲肛附器發達'],
+        references: '《中國春蜓分類》\nWilson 1995',
+        updatedAt: '2026-12-30T18:00:00.000Z',
+      },
+      'order:Odonata': {
+        nodeKey: 'order:Odonata',
+        rank: 'order' as const,
+        scientificName: 'Odonata',
+        zhName: '蜻蛉目',
+        summary: '水生稚蟲，具可伸縮下唇',
+        diagnosticTraits: ['具翅痣'],
+        references: '',
+        updatedAt: '2026-12-30T18:00:00.000Z',
+      },
+    };
+
+    const smart = mergePersonalTaxonNotesWithStats(notes, incomingBatch, 'smart_merge');
+    expect(smart.addedCount).toBe(1);
+    expect(smart.mergedCount).toBe(1);
+    expect(smart.skippedCount).toBe(0);
+    expect(smart.map['family:Gomphidae'].summary).toContain('複眼分離');
+    expect(smart.map['family:Gomphidae'].summary).toContain('常停棲於溪邊石面');
+    expect(smart.map['family:Gomphidae'].diagnosticTraits).toEqual([
+      '後翅翅三角橫長',
+      '雄蟲肛附器發達',
+    ]);
+    expect(smart.map['family:Gomphidae'].references).toContain('Wilson 1995');
+
+    // only_new preserves existing Gomphidae untouched and only adds Odonata
+    const onlyNew = mergePersonalTaxonNotesWithStats(notes, incomingBatch, 'only_new');
+    expect(onlyNew.addedCount).toBe(1);
+    expect(onlyNew.mergedCount).toBe(0);
+    expect(onlyNew.skippedCount).toBe(1);
+    expect(onlyNew.map['family:Gomphidae'].summary).toBe('複眼分離、腹部末端常膨大');
+
+    // prefer_newer overwrites Gomphidae if incoming timestamp is newer
+    const preferNewer = mergePersonalTaxonNotesWithStats(
+      {
+        ...notes,
+        'family:Gomphidae': {
+          ...notes['family:Gomphidae'],
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      },
+      incomingBatch,
+      'prefer_newer'
+    );
+    expect(preferNewer.addedCount).toBe(1);
+    expect(preferNewer.mergedCount).toBe(1);
+    expect(preferNewer.map['family:Gomphidae'].summary).toBe('常停棲於溪邊石面或岸邊葉片');
   });
 });

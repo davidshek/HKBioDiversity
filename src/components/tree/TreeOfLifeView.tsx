@@ -85,6 +85,7 @@ import {
   serializeTaxonNotesToMarkdown,
   upsertPersonalTaxonNote,
 } from '../../services/taxonNotesStorage';
+import { TaxonNotesManagerModal } from './TaxonNotesManagerModal';
 import {
   buildINatSupplementarySpecies,
   buildPhylogeneticRankMaps,
@@ -380,6 +381,8 @@ export function TreeOfLifeView({
 
   // 1-click toggle to hide/show non-HK study genera/families/species (中國大圖鑑 / 世界蜘蛛科)
   const [hideNonHkStudy, setHideNonHkStudy] = useState(false);
+  const [onlyWithLiterature, setOnlyWithLiterature] = useState(false);
+  const [notesManagerOpen, setNotesManagerOpen] = useState(false);
 
   // Visual HK Field-Guide (Order / Family / Genus via iNaturalist HK place_id=7613)
   const [taxonGallery, setTaxonGallery] = useState<TaxonHKGalleryResult | null>(
@@ -1466,10 +1469,110 @@ export function TreeOfLifeView({
   );
 
   // Child nodes for current level (Kingdoms if root, otherwise selectedNode.childrenKeys)
+  function getNodeLiteratureBadges(node: TreeTaxonNode): {
+    litCount: number;
+    keyCount: number;
+    hasPlates: boolean;
+  } {
+    const k = node.scientificName.trim().toLowerCase();
+    const baseKey = node.key.split('@@')[0].toLowerCase();
+    const sciLookup = `${node.rank}:${k}`;
+    let litCount = 0;
+    let keyCount = taxonNotesMap[node.key]?.keys?.length ?? 0;
+    let hasPlates = false;
+
+    if (node.rank === 'order') {
+      if (cnBirdsIndex?.cnOrdersByName?.[k]) litCount++;
+      if (k === 'odonata' && (dfBooksIndex || cnDragonfliesIndex || cnOdoClassicsBundle)) {
+        litCount += 2;
+      }
+      if (k === 'araneae' && (spiderBooksIndex || cnSpidersIndex)) {
+        litCount += 2;
+        if (spiderBooksIndex?.keys?.length) keyCount += spiderBooksIndex.keys.length;
+      }
+      if (k === 'lepidoptera' && (cnButterfliesIndex || twButterfliesBundle || cnButtMonoBundle)) {
+        litCount += 2;
+      }
+    } else if (node.rank === 'family') {
+      if (cnBirdsIndex?.hkscFamiliesByName?.[k]?.length) litCount++;
+      if (cnBirdsIndex?.cnFamiliesByName?.[k]) litCount++;
+      if (collinsBirdsBundle?.familiesByName?.[k]) litCount++;
+      if (cnWaterbirdsBundle?.byFamily?.[k]?.length) {
+        litCount++;
+        hasPlates = true;
+      }
+      if (spiderBooksIndex?.byFamily?.[k]) litCount++;
+      if (cnSpidersIndex?.familiesByName?.[k]) {
+        litCount++;
+        hasPlates = true;
+      }
+      if (cnDragonfliesIndex?.familiesByName?.[k]) litCount++;
+      if (cnButterfliesIndex?.familiesByName?.[k]) {
+        litCount++;
+        hasPlates = true;
+      }
+      if (twButterfliesBundle?.familiesByName?.[k]) litCount++;
+    } else if (node.rank === 'genus') {
+      if (cnDragonfliesIndex?.generaByName?.[k]) litCount++;
+      if (cnButterfliesIndex?.generaByName?.[k]) litCount++;
+      if (twButterfliesBundle?.generaByName?.[k]) litCount++;
+    }
+
+    // Built-in dichotomous keys across monographs
+    if (dfBooksIndex?.keysByNodeKey) {
+      keyCount +=
+        (dfBooksIndex.keysByNodeKey[baseKey]?.length ?? 0) ||
+        (dfBooksIndex.keysByNodeKey[sciLookup]?.length ?? 0);
+    }
+    if (cnButterfliesIndex?.keysByNodeKey) {
+      keyCount +=
+        (cnButterfliesIndex.keysByNodeKey[baseKey]?.length ?? 0) ||
+        (cnButterfliesIndex.keysByNodeKey[sciLookup]?.length ?? 0);
+    }
+    if (cnOdoClassicsBundle?.keysByTarget) {
+      keyCount += cnOdoClassicsBundle.keysByTarget[sciLookup]?.length ?? 0;
+    }
+    if (cnButtMonoBundle?.keysByTarget) {
+      keyCount += cnButtMonoBundle.keysByTarget[sciLookup]?.length ?? 0;
+    }
+
+    return { litCount, keyCount, hasPlates };
+  }
+
+  function getSpeciesLiteratureBadges(sciName: string): {
+    litCount: number;
+    hasPlates: boolean;
+  } {
+    const exact = sciName.trim().toLowerCase();
+    const bin = normalizeBinomialKey(sciName);
+    let litCount = 0;
+    let hasPlates = false;
+    if (cnBirdsIndex?.hkscBySci?.[exact] !== undefined || cnBirdsIndex?.hkscBySci?.[bin] !== undefined) litCount++;
+    if (cnBirdsIndex?.cnBySci?.[exact] !== undefined || cnBirdsIndex?.cnBySci?.[bin] !== undefined) litCount++;
+    if (collinsBirdsBundle?.bySci?.[exact] !== undefined || collinsBirdsBundle?.bySci?.[bin] !== undefined) litCount++;
+    if (cnWaterbirdsBundle?.bySci?.[exact]?.length || cnWaterbirdsBundle?.bySci?.[bin]?.length) {
+      litCount++;
+      hasPlates = true;
+    }
+    if (cnDragonfliesIndex?.bySci?.[exact] !== undefined || cnDragonfliesIndex?.bySci?.[bin] !== undefined) litCount++;
+    if (cnOdoClassicsBundle?.bySci?.[exact]?.length || cnOdoClassicsBundle?.bySci?.[bin]?.length) litCount++;
+    if (dfBooksIndex?.bySci?.[exact] || dfBooksIndex?.bySci?.[bin]) litCount++;
+    if (cnSpidersIndex?.bySci?.[exact] !== undefined || cnSpidersIndex?.bySci?.[bin] !== undefined) litCount++;
+    if (twButterfliesBundle?.bySci?.[exact] !== undefined || twButterfliesBundle?.bySci?.[bin] !== undefined) litCount++;
+    if (cnButtMonoBundle?.bySci?.[exact]?.length || cnButtMonoBundle?.bySci?.[bin]?.length) litCount++;
+    return { litCount, hasPlates };
+  }
+
   const visibleChildren = useMemo<TreeTaxonNode[]>(() => {
-    const base = hideNonHkStudy
+    let base = hideNonHkStudy
       ? rawCurrentChildren.filter((n) => !n.isStudyReferenceOnly)
       : rawCurrentChildren;
+    if (onlyWithLiterature) {
+      base = base.filter((n) => {
+        const b = getNodeLiteratureBadges(n);
+        return b.litCount > 0 || b.keyCount > 0 || b.hasPlates;
+      });
+    }
     const q = childFilter.trim().toLowerCase();
     const filtered = q
       ? base.filter((n) =>
@@ -1477,7 +1580,25 @@ export function TreeOfLifeView({
         )
       : base;
     return sortTreeChildNodes(filtered, childSort);
-  }, [rawCurrentChildren, hideNonHkStudy, childFilter, childSort]);
+  }, [
+    rawCurrentChildren,
+    hideNonHkStudy,
+    onlyWithLiterature,
+    childFilter,
+    childSort,
+    cnBirdsIndex,
+    collinsBirdsBundle,
+    cnWaterbirdsBundle,
+    spiderBooksIndex,
+    cnSpidersIndex,
+    cnDragonfliesIndex,
+    cnButterfliesIndex,
+    twButterfliesBundle,
+    dfBooksIndex,
+    cnOdoClassicsBundle,
+    cnButtMonoBundle,
+    taxonNotesMap,
+  ]);
 
   const phyloMaps = useMemo(
     () => (treeIndex ? buildPhylogeneticRankMaps(treeIndex) : null),
@@ -1957,9 +2078,14 @@ export function TreeOfLifeView({
                 <Globe2 className="h-3 w-3" /> GBIF 導入國家類群
               </button>
             )}
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-1 font-medium text-amber-800 dark:text-amber-300">
-              <NotebookPen className="h-3 w-3" /> 分類筆記 {totalPersonalNotes}
-            </span>
+            <button
+              type="button"
+              onClick={() => setNotesManagerOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/45 bg-amber-500/12 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
+              title="快速搜尋分類筆記、一次導出或勾選分次整合"
+            >
+              <NotebookPen className="h-3 w-3" /> 分類筆記庫 ({totalPersonalNotes})
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -3746,7 +3872,17 @@ export function TreeOfLifeView({
                                   ? '世界蜘蛛科專著內建檢索表（Jocqué & Dippenaar-Schoeman 2007）'
                                   : activeBuiltinKey.bookId === 'cn-butterflies-1998'
                                     ? '《中國蝴蝶分類與鑑定》（周堯）內建檢索表'
-                                    : '專著內建檢索表（AFCD 2004 / Wilson 1995）'}
+                                    : activeBuiltinKey.bookId === 'cn-gomphidae'
+                                      ? '《中國春蜓分類》（趙修復）內建檢索表'
+                                      : activeBuiltinKey.bookId === 'odo-1984'
+                                        ? '《中國習見蜻蜓》（1984）內建檢索表'
+                                        : activeBuiltinKey.bookId === 'odo-2007'
+                                          ? '《中國常見蜻蜓圖說》（2007）內建檢索表'
+                                          : activeBuiltinKey.bookId === 'cn-huidie'
+                                            ? '《中國灰蝶志》（王敏・范驍凌）內建檢索表'
+                                            : activeBuiltinKey.bookId === 'cn-dielei'
+                                              ? '《中國蝶類志》（周堯）內建檢索表'
+                                              : '專著內建檢索表（AFCD 2004 / Wilson 1995）'}
                               </span>
                               <p className="mt-1 break-words font-bold text-[var(--text-primary)]">
                                 {activeBuiltinKey.title}
@@ -4522,35 +4658,60 @@ export function TreeOfLifeView({
                         </button>
 
                         <div className="flex min-w-0 items-center justify-between gap-1 border-t border-[var(--border-subtle)] px-2 py-1.5 text-[9px] text-[var(--text-muted)]">
-                          <span
-                            className={`truncate rounded px-1.5 py-0.5 font-semibold ${
-                              card.isInatOnly
-                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                                : card.isCnAtlasStudy
-                                  ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
-                                  : 'bg-[var(--bg-muted)] font-medium'
-                            }`}
-                          >
-                            {card.official
-                              ? card.official.sourceKind === 'collins_world_birds'
-                                ? 'Collins 世界鳥類'
-                                : card.official.sourceKind === 'tw_butterflies_fauna'
-                                  ? '臺灣蝶類誌'
-                                  : card.official.sourceKind === 'cn_birds_handbook'
-                                    ? '中國鳥類手冊'
-                                    : card.official.sourceKind === 'cn_spiders_atlas' ||
-                                        card.official.sourceKind ===
-                                          'cn_dragonflies_atlas'
-                                      ? '中國大圖鑑'
-                                      : card.official.sourceKind === 'hkbih'
-                                        ? 'HKBIH'
-                                        : card.official.sourceKind === 'ebird'
-                                          ? 'eBird HK'
-                                          : activeRegion === 'HK'
-                                            ? 'AFCD 名錄'
-                                            : `${regionMeta.zhName}名錄`
-                              : 'iNat'}
-                          </span>
+                          <div className="flex min-w-0 flex-wrap items-center gap-1">
+                            <span
+                              className={`truncate rounded px-1.5 py-0.5 font-semibold ${
+                                card.isInatOnly
+                                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                  : card.isCnAtlasStudy
+                                    ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                                    : 'bg-[var(--bg-muted)] font-medium'
+                              }`}
+                            >
+                              {card.official
+                                ? card.official.sourceKind === 'collins_world_birds'
+                                  ? 'Collins 世界鳥類'
+                                  : card.official.sourceKind === 'tw_butterflies_fauna'
+                                    ? '臺灣蝶類誌'
+                                    : card.official.sourceKind === 'cn_birds_handbook'
+                                      ? '中國鳥類手冊'
+                                      : card.official.sourceKind === 'cn_spiders_atlas' ||
+                                          card.official.sourceKind ===
+                                            'cn_dragonflies_atlas'
+                                        ? '中國大圖鑑'
+                                        : card.official.sourceKind === 'hkbih'
+                                          ? 'HKBIH'
+                                          : card.official.sourceKind === 'ebird'
+                                            ? 'eBird HK'
+                                            : activeRegion === 'HK'
+                                              ? 'AFCD 名錄'
+                                              : `${regionMeta.zhName}名錄`
+                                : 'iNat'}
+                            </span>
+                            {(() => {
+                              const spBadges = getSpeciesLiteratureBadges(card.scientificName);
+                              return (
+                                <>
+                                  {spBadges.litCount > 0 && (
+                                    <span
+                                      title={`收錄 ${spBadges.litCount} 本專著文獻檔案`}
+                                      className="rounded bg-blue-500/12 px-1 py-0.5 font-semibold text-blue-700 dark:text-blue-300"
+                                    >
+                                      文獻{spBadges.litCount > 1 ? `×${spBadges.litCount}` : ''}
+                                    </span>
+                                  )}
+                                  {spBadges.hasPlates && (
+                                    <span
+                                      title="配有水鳥辨識對比圖版"
+                                      className="rounded bg-sky-500/15 px-1 py-0.5 font-semibold text-sky-700 dark:text-sky-300"
+                                    >
+                                      圖版
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
                           {onShowSpeciesOnMap && (
                             <button
                               type="button"
@@ -4609,6 +4770,23 @@ export function TreeOfLifeView({
                   </h3>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {selectedNode &&
+                      (selectedNode.rank === 'class' ||
+                        selectedNode.rank === 'order' ||
+                        selectedNode.rank === 'family') && (
+                        <button
+                          type="button"
+                          onClick={() => setOnlyWithLiterature((v) => !v)}
+                          aria-pressed={onlyWithLiterature}
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                            onlyWithLiterature
+                              ? 'border-blue-600 bg-blue-600 text-white'
+                              : 'border-blue-500/40 bg-blue-500/10 text-blue-800 hover:bg-blue-500/20 dark:text-blue-300'
+                          }`}
+                        >
+                          {onlyWithLiterature ? '✓ 只看有文獻' : '只看有文獻'}
+                        </button>
+                      )}
                     {studyOnlyChildrenCount > 0 && (
                       <button
                         type="button"
@@ -4655,7 +4833,7 @@ export function TreeOfLifeView({
                 <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
                   {visibleChildren.map((child) => {
                     const hasNote = Boolean(taxonNotesMap[child.key]);
-                    const keyCount = taxonNotesMap[child.key]?.keys?.length ?? 0;
+                    const litBadges = getNodeLiteratureBadges(child);
                     const isGenus = child.rank === 'genus';
                     return (
                       <button
@@ -4697,9 +4875,19 @@ export function TreeOfLifeView({
                                 已記筆記
                               </span>
                             )}
-                            {keyCount > 0 && (
+                            {litBadges.litCount > 0 && (
+                              <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-blue-800 dark:text-blue-300">
+                                文獻{litBadges.litCount > 1 ? `×${litBadges.litCount}` : ''}
+                              </span>
+                            )}
+                            {litBadges.keyCount > 0 && (
                               <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 dark:text-indigo-300">
-                                檢索表 {keyCount}
+                                檢索表 {litBadges.keyCount}
+                              </span>
+                            )}
+                            {litBadges.hasPlates && (
+                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-800 dark:text-sky-300">
+                                圖版
                               </span>
                             )}
                           </div>
@@ -4842,6 +5030,32 @@ export function TreeOfLifeView({
             </div>
           </div>
         </div>
+      )}
+      {/* Taxon Notes Manager Modal (Full-text Search, Partial/All Export & Multi-file Smart Merge) */}
+      {notesManagerOpen && (
+        <TaxonNotesManagerModal
+          notesMap={taxonNotesMap}
+          onClose={() => setNotesManagerOpen(false)}
+          onJumpToNode={(nodeKey) => {
+            if (treeIndex?.byKey[nodeKey]) {
+              selectTreeNode(nodeKey);
+              const node = treeIndex.byKey[nodeKey];
+              setExpandedSidebarKeys((prev) => {
+                const next = new Set(prev);
+                for (const anc of node.ancestorKeys) next.add(anc);
+                next.add(nodeKey);
+                return next;
+              });
+            }
+          }}
+          onReplaceNotesMap={(next) => {
+            setTaxonNotesMap(next);
+            setBackupNotice('已更新並整合分類筆記。');
+          }}
+          onDeleteNote={(nodeKey) =>
+            setTaxonNotesMap((prev) => deletePersonalTaxonNote(prev, nodeKey))
+          }
+        />
       )}
     </div>
   );

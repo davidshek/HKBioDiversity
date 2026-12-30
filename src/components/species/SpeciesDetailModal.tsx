@@ -11,6 +11,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Circle,
   Clock,
   Compass,
@@ -31,6 +33,7 @@ import {
   Sprout,
   Tag,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
 import { ACTIVITY_META, MONTH_LABELS } from '../../data/constants';
@@ -148,7 +151,9 @@ import {
   TaxonBadge,
   VerifiedPhotoBox,
 } from '../common/Badges';
+import { CollapsibleDetailCard } from '../common/CollapsibleDetailCard';
 import { SpeciesAudioSection } from '../common/SpeciesAudioSection';
+import { isVocalSpeciesTaxon } from '../../services/soundRecordings';
 
 interface SpeciesDetailModalProps {
   species?: Species | null;
@@ -196,6 +201,46 @@ interface SpeciesDetailModalProps {
 }
 
 type TaxonRankKey = 'phylum' | 'class' | 'order' | 'family' | 'genus';
+
+const ALL_DETAIL_SECTION_IDS = [
+  'overview',
+  'formerNames',
+  'regionalProfile',
+  'personalTags',
+  'photoProgress',
+  'officialTree',
+  'dragonflyBooks',
+  'cnDragonfly',
+  'odonataClassics',
+  'cnSpider',
+  'reelsAssessment',
+  'hkbih',
+  'literature',
+  'audio',
+  'ebird',
+  'hkscBird',
+  'cnBird',
+  'collinsBird',
+  'waterbirdPlates',
+  'twButterfly',
+  'butterflyMonographs',
+  'cnButterflyGenus',
+  'curatedTraits',
+  'hkDragonflyGuide',
+  'synonyms',
+  'hostRelations',
+  'seasonality',
+  'spots',
+  'similar',
+  'liveDatabases',
+  'citations',
+] as const;
+
+type DetailSectionId = (typeof ALL_DETAIL_SECTION_IDS)[number];
+
+const DEFAULT_OPEN_SECTIONS: Partial<Record<DetailSectionId, boolean>> = {
+  overview: true,
+};
 
 export function SpeciesDetailModal({
   species,
@@ -345,8 +390,24 @@ export function SpeciesDetailModal({
   const [butterflyMonoAccounts, setButterflyMonoAccounts] = useState<
     ClassicMonographSpeciesAccount[]
   >([]);
+  const [openSections, setOpenSections] = useState<
+    Partial<Record<DetailSectionId, boolean>>
+  >(() => ({ ...DEFAULT_OPEN_SECTIONS }));
 
   const activeOfficial = officialSpecies ?? autoOfficial;
+
+  const isSectionOpen = (id: DetailSectionId) => Boolean(openSections[id]);
+  const toggleSection = (id: DetailSectionId) => {
+    setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+  const expandAllSections = () => {
+    const next: Partial<Record<DetailSectionId, boolean>> = {};
+    for (const id of ALL_DETAIL_SECTION_IDS) next[id] = true;
+    setOpenSections(next);
+  };
+  const collapseAllSections = () => {
+    setOpenSections({});
+  };
 
   const primaryTitle =
     species?.zhName ||
@@ -356,6 +417,27 @@ export function SpeciesDetailModal({
   const secondaryEn = species?.enName || activeOfficial?.enName || '';
   const scientificName =
     species?.scientificName || activeOfficial?.scientificName || '';
+  const isVocalTaxon = useMemo(
+    () =>
+      isVocalSpeciesTaxon({
+        kingdom: activeOfficial?.kingdom,
+        className: activeOfficial?.className,
+        order: activeOfficial?.order,
+        family: activeOfficial?.family,
+        taxonGroup: species?.taxonGroup,
+      }),
+    [
+      activeOfficial?.kingdom,
+      activeOfficial?.className,
+      activeOfficial?.order,
+      activeOfficial?.family,
+      species?.taxonGroup,
+    ]
+  );
+
+  useEffect(() => {
+    setOpenSections({ ...DEFAULT_OPEN_SECTIONS });
+  }, [scientificName, species?.id]);
   const isInsect =
     species?.taxonGroup === 'insects' ||
     activeOfficial?.sourceKind === 'afcd_insects_2nd_ed';
@@ -1518,7 +1600,7 @@ export function SpeciesDetailModal({
         </header>
 
         {/* Scrollable Content */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
+        <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
           {tripToast && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
               <span className="inline-flex items-center gap-1.5">
@@ -1686,12 +1768,138 @@ export function SpeciesDetailModal({
 
           {species?.locationSensitivity === 'high' && <SensitivityNotice />}
 
+          {/* Collapsible Directory Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
+            <span className="text-[11px] font-medium text-[var(--text-muted)]">
+              各欄目皆可點擊收合或展開，方便閱讀
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={expandAllSections}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+              >
+                <ChevronsUpDown className="h-3.5 w-3.5" />
+                全部展開
+              </button>
+              <button
+                type="button"
+                onClick={collapseAllSections}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+              >
+                <ChevronsDownUp className="h-3.5 w-3.5" />
+                全部收合
+              </button>
+            </div>
+          </div>
+
+          {/* Reference Photo + Curated Metadata (DEFAULT EXPANDED, also collapsible) */}
+          {(species || displayPhoto) && (
+            <CollapsibleDetailCard
+              title="參考實拍相片與基本檔案"
+              subtitle={
+                species
+                  ? `${species.sizeRange} · ${ACTIVITY_META[species.activityPeriod].zh} · ${species.localStatus}`
+                  : 'iNaturalist 參考實拍與官方名錄摘要'
+              }
+              icon={<Camera className="h-4 w-4 text-[var(--accent-primary)]" />}
+              isOpen={isSectionOpen('overview')}
+              onToggle={() => toggleSection('overview')}
+              ariaLabel="參考實拍相片與基本檔案"
+            >
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                {displayPhoto && (
+                  <div className={species ? 'md:col-span-6' : 'md:col-span-5'}>
+                    <VerifiedPhotoBox
+                      photo={displayPhoto}
+                      alt={`${primaryTitle} (${scientificName})`}
+                      aspectClass="aspect-[4/3]"
+                      showFullCredit
+                    />
+                  </div>
+                )}
+
+                {species ? (
+                  <div className="space-y-3 md:col-span-6">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                          <Ruler className="h-3.5 w-3.5" /> 參考體型
+                        </div>
+                        <p className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                          {species.sizeRange}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                        <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                          <Clock className="h-3.5 w-3.5" /> 活動節律
+                        </div>
+                        <p className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                          {ACTIVITY_META[species.activityPeriod].zh}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+                      <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                        <ShieldCheck className="h-4 w-4 text-[var(--accent-primary)]" />
+                        本地狀態與法律保護
+                      </div>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        本地狀態：{species.localStatus}
+                      </p>
+                      <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
+                        {species.hkProtection.map((law) => (
+                          <li key={law}>{law}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+                      <p className="mb-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                        典型生境
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {species.habitats.map((h) => (
+                          <HabitatBadge key={h} habitat={h} />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 text-xs leading-relaxed text-[var(--text-secondary)] md:col-span-7">
+                    <p className="font-semibold text-[var(--text-primary)]">
+                      官方名錄條目說明
+                    </p>
+                    <p className="mt-1.5">
+                      {activeOfficial?.isPart2Fallback
+                        ? `此條目摘自漁農自然護理署《香港昆蟲名錄（第二版）》Part II 生態關聯附錄（P.${activeOfficial.pdfPage}），並未獨立列載於 Part I 主名錄（多屬僅鑑定至屬 sp. 或附錄沿用名）。`
+                        : '此物種收錄於香港特別行政區漁農自然護理署官方名錄。'}
+                      上方參考實拍相片與下方香港觀察數據由本系統按學名{' '}
+                      <span className="font-mono-sci italic">{scientificName}</span>{' '}
+                      即時向 iNaturalist 與 GBIF 公開資料庫檢索載入。
+                    </p>
+                  </div>
+                )}
+              </div>
+            </CollapsibleDetailCard>
+          )}
+
           {/* Former Names & Taxonomic Changes Reference (e.g. AFCD 2011 HK Dragonfly Book old names) */}
           {formerNameNotes.length > 0 && (
-            <section className="rounded-xl border border-amber-500/35 bg-amber-500/8 p-3.5 text-xs space-y-1.5">
-              <h3 className="font-bold text-amber-900 dark:text-amber-200">
-                舊名與分類變遷參考（保留對照）
-              </h3>
+            <CollapsibleDetailCard
+              title="舊名與分類變遷參考（保留對照）"
+              badge={
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                  {formerNameNotes.length} 筆
+                </span>
+              }
+              borderClassName="border-amber-500/35"
+              bgClassName="bg-amber-500/8"
+              bodyClassName="space-y-1.5 text-xs"
+              isOpen={isSectionOpen('formerNames')}
+              onToggle={() => toggleSection('formerNames')}
+            >
               <ul className="space-y-1 text-[var(--text-secondary)]">
                 {formerNameNotes.map((note) => (
                   <li key={note} className="leading-relaxed">
@@ -1699,7 +1907,7 @@ export function SpeciesDetailModal({
                   </li>
                 ))}
               </ul>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Vietnam / Regional Detailed Checklist Profile (IUCN, North/Central/South Provinces, COI Barcode, HK Overlap) */}
@@ -1708,43 +1916,43 @@ export function SpeciesDetailModal({
             activeOfficial?.coiBarcodeAvailable != null ||
             activeOfficial?.sharedWithHK ||
             activeOfficial?.gbifOccurrenceCount != null) && (
-            <section
-              aria-label="地區物種詳細檔案"
-              className="rounded-xl border border-teal-500/35 bg-teal-500/6 p-3.5 text-xs space-y-2.5"
+            <CollapsibleDetailCard
+              title={`${regionMeta.flag} ${regionMeta.zhName}（${regionMeta.enName}）地區詳細檔案`}
+              ariaLabel="地區物種詳細檔案"
+              borderClassName="border-teal-500/35"
+              bgClassName="bg-teal-500/6"
+              bodyClassName="space-y-2.5 text-xs"
+              isOpen={isSectionOpen('regionalProfile')}
+              onToggle={() => toggleSection('regionalProfile')}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-bold text-teal-900 dark:text-teal-200">
-                  {regionMeta.flag} {regionMeta.zhName}（{regionMeta.enName}）地區詳細檔案
-                </h3>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {activeOfficial.iucnCategory && (
-                    <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-bold text-amber-900 dark:text-amber-200">
-                      IUCN {activeOfficial.iucnCategory}
-                    </span>
-                  )}
-                  {activeOfficial.coiBarcodeAvailable != null && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        activeOfficial.coiBarcodeAvailable
-                          ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-[var(--bg-muted)] text-[var(--text-muted)]'
-                      }`}
-                    >
-                      COI 條碼：
-                      {activeOfficial.coiBarcodeAvailable ? '已有序列 (Yes)' : '暫無 (No)'}
-                    </span>
-                  )}
-                  {activeOfficial.sharedWithHK && (
-                    <span className="rounded-full border border-[var(--accent-primary)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
-                      🇭🇰 港越共有種
-                    </span>
-                  )}
-                  {typeof activeOfficial.gbifOccurrenceCount === 'number' && (
-                    <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
-                      GBIF {regionMeta.code}：{activeOfficial.gbifOccurrenceCount.toLocaleString()} 筆
-                    </span>
-                  )}
-                </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeOfficial.iucnCategory && (
+                  <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                    IUCN {activeOfficial.iucnCategory}
+                  </span>
+                )}
+                {activeOfficial.coiBarcodeAvailable != null && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      activeOfficial.coiBarcodeAvailable
+                        ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-[var(--bg-muted)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    COI 條碼：
+                    {activeOfficial.coiBarcodeAvailable ? '已有序列 (Yes)' : '暫無 (No)'}
+                  </span>
+                )}
+                {activeOfficial.sharedWithHK && (
+                  <span className="rounded-full border border-[var(--accent-primary)]/35 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
+                    🇭🇰 港越共有種
+                  </span>
+                )}
+                {typeof activeOfficial.gbifOccurrenceCount === 'number' && (
+                  <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
+                    GBIF {regionMeta.code}：{activeOfficial.gbifOccurrenceCount.toLocaleString()} 筆
+                  </span>
+                )}
               </div>
 
               {activeOfficial.regionDistribution && (
@@ -1781,32 +1989,32 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Personal Species Tags & Order-Specific Photo Recording Progress */}
           {(onToggleSpeciesTag || onTogglePhotoTrait) && scientificName && (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
               {/* Personal Tags Box */}
               {onToggleSpeciesTag && (
-                <section
-                  aria-label="個人物種標籤"
-                  className="rounded-xl border border-sky-500/25 bg-[var(--bg-surface)] p-3.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
-                      <Tag className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                      個人標籤（Tag）
-                    </h3>
-                    {currentTags.length > 0 && (
+                <CollapsibleDetailCard
+                  title="個人標籤（Tag）"
+                  icon={<Tag className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />}
+                  badge={
+                    currentTags.length > 0 ? (
                       <span className="rounded-full bg-sky-500/12 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
                         {currentTags.length} 個
                       </span>
-                    )}
-                  </div>
-
+                    ) : null
+                  }
+                  borderClassName="border-sky-500/25"
+                  ariaLabel="個人物種標籤"
+                  bodyClassName="space-y-2.5"
+                  isOpen={isSectionOpen('personalTags')}
+                  onToggle={() => toggleSection('personalTags')}
+                >
                   {/* Quick Suggested Tags: 見過、認得、已記錄 */}
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {SUGGESTED_SPECIES_TAGS.map((tag) => {
                       const active = currentTags.includes(tag);
                       return (
@@ -1852,7 +2060,7 @@ export function SpeciesDetailModal({
                   {onAddSpeciesTag && (
                     <form
                       onSubmit={handleCustomTagSubmit}
-                      className="mt-2.5 flex items-center gap-1.5"
+                      className="flex items-center gap-1.5"
                     >
                       <input
                         type="text"
@@ -1870,62 +2078,57 @@ export function SpeciesDetailModal({
                       </button>
                     </form>
                   )}
-                </section>
+                </CollapsibleDetailCard>
               )}
 
               {/* Order / Class Specific Photo Recording Progress Box */}
               {onTogglePhotoTrait && (
-                <section
-                  aria-label="拍攝記錄進度"
-                  className="rounded-xl border border-teal-500/25 bg-[var(--bg-surface)] p-3.5"
+                <CollapsibleDetailCard
+                  title="拍攝記錄進度"
+                  subtitle={photoSummary.template.label}
+                  icon={<Camera className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />}
+                  badge={
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono-sci text-[10px] font-semibold ${
+                        photoSummary.isComplete
+                          ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                      }`}
+                    >
+                      {photoSummary.completed}/{photoSummary.total} ·{' '}
+                      {photoSummary.percent}%
+                    </span>
+                  }
+                  borderClassName="border-teal-500/25"
+                  ariaLabel="拍攝記錄進度"
+                  bodyClassName="space-y-2.5"
+                  isOpen={isSectionOpen('photoProgress')}
+                  onToggle={() => toggleSection('photoProgress')}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)]">
-                        <Camera className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                        拍攝記錄進度
-                      </h3>
-                      <p className="truncate text-[10px] text-[var(--text-muted)]">
-                        {photoSummary.template.label}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span
-                        className={`rounded-full px-2 py-0.5 font-mono-sci text-[10px] font-semibold ${
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-muted)]">
+                      <div
+                        className={`h-full rounded-full transition-all ${
                           photoSummary.isComplete
-                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                            ? 'bg-emerald-500'
+                            : 'bg-teal-500'
                         }`}
-                      >
-                        {photoSummary.completed}/{photoSummary.total} ·{' '}
-                        {photoSummary.percent}%
-                      </span>
-                      {photoSummary.completed > 0 && onClearPhotoProgress && (
-                        <button
-                          type="button"
-                          onClick={() => onClearPhotoProgress(scientificName)}
-                          className="text-[10px] text-[var(--text-muted)] hover:text-red-500"
-                        >
-                          清除
-                        </button>
-                      )}
+                        style={{ width: `${photoSummary.percent}%` }}
+                      />
                     </div>
-                  </div>
-
-                  {/* Thin progress bar */}
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        photoSummary.isComplete
-                          ? 'bg-emerald-500'
-                          : 'bg-teal-500'
-                      }`}
-                      style={{ width: `${photoSummary.percent}%` }}
-                    />
+                    {photoSummary.completed > 0 && onClearPhotoProgress && (
+                      <button
+                        type="button"
+                        onClick={() => onClearPhotoProgress(scientificName)}
+                        className="shrink-0 text-[10px] text-[var(--text-muted)] hover:text-red-500"
+                      >
+                        清除
+                      </button>
+                    )}
                   </div>
 
                   {/* Trait Checklist Toggle Buttons */}
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {photoSummary.template.traits.map((trait) => {
                       const checked = photoSummary.checked.includes(trait);
                       return (
@@ -1952,23 +2155,26 @@ export function SpeciesDetailModal({
                       );
                     })}
                   </div>
-                </section>
+                </CollapsibleDetailCard>
               )}
             </div>
           )}
 
           {/* Interactive Official AFCD Taxonomic Tree (門 › 綱 › 目 › 科 › 屬 › 種) */}
           {activeOfficial && (
-            <section
-              aria-label="漁護署官方分類樹"
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5"
+            <CollapsibleDetailCard
+              title="漁護署官方分類樹"
+              subtitle={`${activeOfficial.orderZh || activeOfficial.order} › ${activeOfficial.familyZh || activeOfficial.family}${activeOfficial.genus ? ` › ${activeOfficial.genus}` : ''}`}
+              icon={<Layers className="h-4 w-4 text-[var(--accent-primary)]" />}
+              ariaLabel="漁護署官方分類樹"
+              bodyClassName="space-y-2"
+              isOpen={isSectionOpen('officialTree')}
+              onToggle={() => toggleSection('officialTree')}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)]">
-                  漁護署官方分類樹（點擊任一上級分類即可瀏覽香港同類成員）
-                </p>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+              <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)]">
+                點擊任一上級分類即可瀏覽香港同類成員
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 {(
                   [
                     {
@@ -2187,25 +2393,24 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Classic HK Dragonfly Monographs: Wilson (1995) & AFCD Field Guide (2nd ed., 2004) */}
           {dragonflyBookAccount && (
-            <section
-              aria-label="香港蜻蜓經典專著檔案（1995 與 2004）"
-              className="rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="《香港蜻蜓》經典專著檔案（Wilson 1995 & AFCD 2004）"
+              subtitle="整合 1995 市政局英文原典與 2004 漁護署第二版圖鑑"
+              icon={<BookOpen className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+              borderClassName="border-amber-500/35"
+              ariaLabel="香港蜻蜓經典專著檔案（1995 與 2004）"
+              isOpen={isSectionOpen('dragonflyBooks')}
+              onToggle={() => toggleSection('dragonflyBooks')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <BookOpen className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                    《香港蜻蜓》經典專著檔案（Wilson 1995 &amp; AFCD 2004）
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    整合 1995 市政局英文原典與 2004 漁護署第二版圖鑑（已自動銜接 2021 最新分類學名）
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  已自動銜接 2021 最新分類學名
+                </p>
                 <div className="flex flex-wrap gap-1.5">
                   {dragonflyBookAccount.book2004 && onJumpToLiterature && (
                     <button
@@ -2457,31 +2662,30 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Chinese Dragonflies Illustrated Atlas Card (Zhang Haomiao, Vol. 1 & 2) */}
           {cnDragonflyAccount && (
-            <section
-              aria-label="中國蜻蜓大圖鑑權威檔案"
-              className="rounded-xl border border-sky-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title={`《中國蜻蜓大圖鑑》權威雙語檔案（第 ${cnDragonflyAccount.volume === 1 ? '上' : '下'}冊 P.${cnDragonflyAccount.bookPage}）`}
+              subtitle={`張浩淼 著 · 原書中文名：${cnDragonflyAccount.zhName}`}
+              icon={<BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
+              borderClassName="border-sky-500/35"
+              ariaLabel="中國蜻蜓大圖鑑權威檔案"
+              isOpen={isSectionOpen('cnDragonfly')}
+              onToggle={() => toggleSection('cnDragonfly')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <BookOpen className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-                    《中國蜻蜓大圖鑑》權威雙語檔案（第 {cnDragonflyAccount.volume === 1 ? '上' : '下'}冊 P.{cnDragonflyAccount.bookPage}）
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    張浩淼 著（重慶大學出版社）· 原書中文名：
-                    <strong className="text-[var(--text-primary)]">
-                      {cnDragonflyAccount.zhName}
-                    </strong>
-                    {cnDragonflyAccount.familyZh
-                      ? ` · ${cnDragonflyAccount.familyZh} ${cnDragonflyAccount.family}`
-                      : ''}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  張浩淼 著（重慶大學出版社）· 原書中文名：
+                  <strong className="text-[var(--text-primary)]">
+                    {cnDragonflyAccount.zhName}
+                  </strong>
+                  {cnDragonflyAccount.familyZh
+                    ? ` · ${cnDragonflyAccount.familyZh} ${cnDragonflyAccount.family}`
+                    : ''}
+                </p>
                 {onJumpToLiterature && (
                   <button
                     type="button"
@@ -2569,19 +2773,26 @@ export function SpeciesDetailModal({
                   </p>
                 </details>
               )}
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* v2.23.0: Collapsible Chinese Odonata Classic Monographs Accordion (1984 / 2007 / Gomphidae) */}
           {odonataClassicAccounts.length > 0 && (
-            <section
-              aria-label="中國蜻蜓經典專著補充檔案"
-              className="rounded-xl border border-teal-500/35 bg-[var(--bg-surface)] p-3.5 shadow-xs space-y-2"
+            <CollapsibleDetailCard
+              title="經典蜻蜓專著補充檔案"
+              subtitle="1984《中國蜻蜓》· 2007《中國蜻蜓分類》·《中國春蜓分類》"
+              icon={<BookOpen className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />}
+              badge={
+                <span className="rounded-full bg-teal-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-teal-800 dark:text-teal-300">
+                  {odonataClassicAccounts.length} 筆
+                </span>
+              }
+              borderClassName="border-teal-500/35"
+              ariaLabel="中國蜻蜓經典專著補充檔案"
+              bodyClassName="space-y-2"
+              isOpen={isSectionOpen('odonataClassics')}
+              onToggle={() => toggleSection('odonataClassics')}
             >
-              <h3 className="flex items-center gap-1.5 font-serif-editorial text-xs font-bold text-[var(--text-primary)]">
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                經典蜻蜓專著補充檔案（共 {odonataClassicAccounts.length} 筆 · 點按展開）
-              </h3>
               <div className="space-y-1.5">
                 {odonataClassicAccounts.map((acc) => {
                   const colId =
@@ -2634,31 +2845,30 @@ export function SpeciesDetailModal({
                   );
                 })}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Chinese Spiders Illustrated Atlas Card (Zhang Zhisheng & Wang Luyu) */}
           {cnSpiderAccount && (
-            <section
-              aria-label="中國蜘蛛生態大圖鑑權威檔案"
-              className="rounded-xl border border-violet-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title={`《中國蜘蛛生態大圖鑑》權威檔案（P.${cnSpiderAccount.bookPage}）`}
+              subtitle={`張志升、王露雨 主編 · ${cnSpiderAccount.zhName}`}
+              icon={<BookOpen className="h-4 w-4 text-violet-600 dark:text-violet-400" />}
+              borderClassName="border-violet-500/35"
+              ariaLabel="中國蜘蛛生態大圖鑑權威檔案"
+              isOpen={isSectionOpen('cnSpider')}
+              onToggle={() => toggleSection('cnSpider')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <BookOpen className="h-4 w-4 shrink-0 text-violet-600 dark:text-violet-400" />
-                    《中國蜘蛛生態大圖鑑》權威檔案（P.{cnSpiderAccount.bookPage}）
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    張志升、王露雨 主編（重慶大學出版社）· 原書中文名：
-                    <strong className="text-[var(--text-primary)]">
-                      {cnSpiderAccount.zhName}
-                    </strong>
-                    {cnSpiderAccount.familyZh
-                      ? ` · ${cnSpiderAccount.familyZh} ${cnSpiderAccount.family}`
-                      : ''}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  張志升、王露雨 主編（重慶大學出版社）· 原書中文名：
+                  <strong className="text-[var(--text-primary)]">
+                    {cnSpiderAccount.zhName}
+                  </strong>
+                  {cnSpiderAccount.familyZh
+                    ? ` · ${cnSpiderAccount.familyZh} ${cnSpiderAccount.family}`
+                    : ''}
+                </p>
                 {onJumpToLiterature && (
                   <button
                     type="button"
@@ -2712,25 +2922,31 @@ export function SpeciesDetailModal({
                   </div>
                 )}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Reels (2019 / 2020) IDF Hong Kong Conservation Value & 33-Site Survey Occurrence Card */}
           {reelsAssessment && jidfIndex && (
-            <section
-              aria-label="Reels 2019 2020 香港蜻蜓保育評估與調查點實錄"
-              className="rounded-xl border border-emerald-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="Reels (2019 / 2020) 本地保育評估與 33 調查點實錄"
+              subtitle="Journal of the International Dragonfly Fund (IDF Nos. 30–31)"
+              icon={<ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+              badge={
+                reelsAssessment.recordedSiteNumbers.length > 0 ? (
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                    {reelsAssessment.recordedSiteNumbers.length} 處
+                  </span>
+                ) : null
+              }
+              borderClassName="border-emerald-500/35"
+              ariaLabel="Reels 2019 2020 香港蜻蜓保育評估與調查點實錄"
+              isOpen={isSectionOpen('reelsAssessment')}
+              onToggle={() => toggleSection('reelsAssessment')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    Reels (2019 / 2020) 本地保育評估與 33 調查點實錄
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    Graham T. Reels · Journal of the International Dragonfly Fund (IDF Nos. 30–31)
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Graham T. Reels · Journal of the International Dragonfly Fund (IDF Nos. 30–31)
+                </p>
                 {onJumpToLiterature && (
                   <div className="flex flex-wrap gap-1.5">
                     {reelsAssessment.table2Page && (
@@ -2824,27 +3040,26 @@ export function SpeciesDetailModal({
                   </div>
                 </div>
               )}
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* HKBIH (bih.gov.hk) Official Structured Species Profile */}
           {hkbihProfile && (
-            <section
-              aria-label="香港生物多樣性資訊站官方檔案"
-              className="rounded-xl border border-teal-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="香港生物多樣性資訊站（HKBIH）官方檔案"
+              subtitle={`類群：${hkbihProfile.gz}${hkbihProfile.sg ? ` · ${hkbihProfile.sg}` : ''}${hkbihProfile.pt ? ` · ${hkbihProfile.pt}` : ''}`}
+              icon={<ShieldCheck className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
+              borderClassName="border-teal-500/35"
+              ariaLabel="香港生物多樣性資訊站官方檔案"
+              isOpen={isSectionOpen('hkbih')}
+              onToggle={() => toggleSection('hkbih')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div>
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <ShieldCheck className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                    香港生物多樣性資訊站（HKBIH）官方檔案
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    類群：{hkbihProfile.gz}
-                    {hkbihProfile.sg ? ` · ${hkbihProfile.sg}` : ''}
-                    {hkbihProfile.pt ? ` · ${hkbihProfile.pt}` : ''}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  類群：{hkbihProfile.gz}
+                  {hkbihProfile.sg ? ` · ${hkbihProfile.sg}` : ''}
+                  {hkbihProfile.pt ? ` · ${hkbihProfile.pt}` : ''}
+                </p>
                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <a
                     href={hkbihProfile.u}
@@ -3043,30 +3258,32 @@ export function SpeciesDetailModal({
                 {hkbihProfile.dp ? ` · 資料提供者：${hkbihProfile.dp}` : ''}
                 {hkbihProfile.do ? ` · 資料擁有人：${hkbihProfile.do}` : ''}
               </p>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* 《香港物種探索》 Bidirectional Literature & ID Excerpts */}
           {literatureEntry && literatureEntry.excerpts.length > 0 && (
-            <section
-              aria-label="香港物種探索文獻與辨識摘錄"
-              className="rounded-xl border border-indigo-500/30 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="《香港物種探索》文獻與辨識摘錄"
+              subtitle={`第 1–28 期共提及 ${literatureEntry.totalMentions} 頁次`}
+              icon={<FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />}
+              badge={
+                <span className="rounded-full bg-indigo-500/12 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  {literatureEntry.excerpts.length} 摘錄
+                </span>
+              }
+              borderClassName="border-indigo-500/30"
+              ariaLabel="香港物種探索文獻與辨識摘錄"
+              isOpen={isSectionOpen('literature')}
+              onToggle={() => toggleSection('literature')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div>
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    《香港物種探索》文獻與辨識摘錄
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    漁護署《香港物種探索》（第 1–28 期）共提及{' '}
-                    <strong className="text-[var(--text-primary)]">
-                      {literatureEntry.totalMentions}
-                    </strong>{' '}
-                    頁次；以下自動整理最具辨識與生態實用價值的段落：
-                  </p>
-                </div>
-              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                漁護署《香港物種探索》（第 1–28 期）共提及{' '}
+                <strong className="text-[var(--text-primary)]">
+                  {literatureEntry.totalMentions}
+                </strong>{' '}
+                頁次；以下自動整理最具辨識與生態實用價值的段落：
+              </p>
 
               <div className="space-y-2.5">
                 {literatureEntry.excerpts.map((ex, idx) => (
@@ -3162,40 +3379,58 @@ export function SpeciesDetailModal({
                     </div>
                   </div>
                 )}
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Dual-Source Animal Vocalizations & Sonograms (Xeno-canto v3 + iNaturalist; vocal taxa only) */}
-          <SpeciesAudioSection
-            scientificName={scientificName}
-            zhName={primaryTitle}
-            inatTaxonId={effectiveINatId}
-            taxonomy={{
-              kingdom: activeOfficial?.kingdom,
-              className: activeOfficial?.className,
-              order: activeOfficial?.order,
-              family: activeOfficial?.family,
-              taxonGroup: species?.taxonGroup,
-            }}
-          />
+          {isVocalTaxon && (
+            <CollapsibleDetailCard
+              title="動物叫聲與聲譜（Xeno-canto & iNaturalist）"
+              subtitle="鳥類／兩棲／哺乳／鳴蟲實地錄音與聲譜"
+              icon={<Volume2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+              borderClassName="border-emerald-500/30"
+              bodyClassName="p-0"
+              isOpen={isSectionOpen('audio')}
+              onToggle={() => toggleSection('audio')}
+            >
+              <SpeciesAudioSection
+                scientificName={scientificName}
+                zhName={primaryTitle}
+                inatTaxonId={effectiveINatId}
+                taxonomy={{
+                  kingdom: activeOfficial?.kingdom,
+                  className: activeOfficial?.className,
+                  order: activeOfficial?.order,
+                  family: activeOfficial?.family,
+                  taxonGroup: species?.taxonGroup,
+                }}
+              />
+            </CollapsibleDetailCard>
+          )}
 
           {/* eBird Hong Kong Official Profile, 14-Day Sightings & Macaulay Library Links (Birds only) */}
           {isBird && ebirdTaxon && (
-            <section
-              aria-label="eBird 香港官方檔案與近 14 日鳥訊"
-              className="rounded-xl border border-sky-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title={`eBird 香港官方檔案與近 ${ebirdBundle?.recentWindowDays ?? 14} 日鳥訊`}
+              subtitle={`Clements #${ebirdTaxon.to} · code: ${ebirdTaxon.c}`}
+              icon={<Bird className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
+              badge={
+                ebirdSightings.length > 0 ? (
+                  <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                    {ebirdSightings.length} 筆
+                  </span>
+                ) : null
+              }
+              borderClassName="border-sky-500/35"
+              ariaLabel="eBird 香港官方檔案與近 14 日鳥訊"
+              isOpen={isSectionOpen('ebird')}
+              onToggle={() => toggleSection('ebird')}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                    <Bird className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                    eBird 香港官方檔案與近 {ebirdBundle?.recentWindowDays ?? 14} 日鳥訊
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    Cornell Lab of Ornithology · Clements 分類序 #{ebirdTaxon.to}
-                    {ebirdTaxon.zh ? ` · eBird 港名：${ebirdTaxon.zh}` : ''}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Cornell Lab of Ornithology · Clements 分類序 #{ebirdTaxon.to}
+                  {ebirdTaxon.zh ? ` · eBird 港名：${ebirdTaxon.zh}` : ''}
+                </p>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-full border border-sky-500/35 bg-sky-500/12 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
                     code: {ebirdTaxon.c}
@@ -3336,26 +3571,25 @@ export function SpeciesDetailModal({
                 資料出處：eBird API 2.0 (Cornell Lab of Ornithology) · 香港快照更新於{' '}
                 {ebirdBundle?.generatedAt.slice(0, 10) || '近期'}
               </p>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Book #12: 《中國香港及華南鳥類野外手冊》（尹璉、費嘉倫、林超英） */}
           {hkscBirdAccount && (
-            <section
-              aria-label="中國香港及華南鳥類野外手冊檔案"
-              className="rounded-xl border border-cyan-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="《中國香港及華南鳥類野外手冊》野外辨識檔案"
+              subtitle={`尹璉、費嘉倫、林超英 著 · ${hkscBirdAccount.zhName} · P.${hkscBirdAccount.bookPage}`}
+              icon={<Bird className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />}
+              borderClassName="border-cyan-500/35"
+              ariaLabel="中國香港及華南鳥類野外手冊檔案"
+              isOpen={isSectionOpen('hkscBird')}
+              onToggle={() => toggleSection('hkscBird')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <Bird className="h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
-                    《中國香港及華南鳥類野外手冊》野外辨識檔案
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    尹璉、費嘉倫、林超英 著 · 書名：{hkscBirdAccount.zhName}（
-                    {hkscBirdAccount.enName}）· P.{hkscBirdAccount.bookPage}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  尹璉、費嘉倫、林超英 著 · 書名：{hkscBirdAccount.zhName}（
+                  {hkscBirdAccount.enName}）· P.{hkscBirdAccount.bookPage}
+                </p>
                 {onJumpToLiterature && (
                   <button
                     type="button"
@@ -3409,26 +3643,25 @@ export function SpeciesDetailModal({
                   </div>
                 )}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Book #13: 《中國鳥類觀察手冊》（劉陽、陳水華 主編） */}
           {cnBirdAccount && (
-            <section
-              aria-label="中國鳥類觀察手冊檔案"
-              className="rounded-xl border border-blue-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="《中國鳥類觀察手冊》全國觀察檔案"
+              subtitle={`劉陽、陳水華 主編 · ${cnBirdAccount.zhName} · P.${cnBirdAccount.bookPage}`}
+              icon={<BookOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />}
+              borderClassName="border-blue-500/35"
+              ariaLabel="中國鳥類觀察手冊檔案"
+              isOpen={isSectionOpen('cnBird')}
+              onToggle={() => toggleSection('cnBird')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <BookOpen className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
-                    《中國鳥類觀察手冊》全國觀察檔案
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    劉陽、陳水華 主編 · 湖南科學技術出版社 · {cnBirdAccount.zhName}（
-                    {cnBirdAccount.enName}）· P.{cnBirdAccount.bookPage}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  劉陽、陳水華 主編 · 湖南科學技術出版社 · {cnBirdAccount.zhName}（
+                  {cnBirdAccount.enName}）· P.{cnBirdAccount.bookPage}
+                </p>
                 {onJumpToLiterature && (
                   <button
                     type="button"
@@ -3506,30 +3739,29 @@ export function SpeciesDetailModal({
                   </div>
                 )}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Book #11: Collins Birds of the World Global Field Guide Card */}
           {collinsBirdAccount && (
-            <section
-              aria-label="Collins 世界鳥類檔案"
-              className="rounded-xl border border-indigo-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="《Collins Birds of the World》全球野外檔案"
+              subtitle={`${collinsBirdAccount.enName}${collinsBirdAccount.plateNumber ? ` · Plate ${collinsBirdAccount.plateNumber}` : ''}${collinsBirdAccount.sizeCm ? ` · ${collinsBirdAccount.sizeCm}` : ''}`}
+              icon={<Bird className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />}
+              borderClassName="border-indigo-500/35"
+              ariaLabel="Collins 世界鳥類檔案"
+              isOpen={isSectionOpen('collinsBird')}
+              onToggle={() => toggleSection('collinsBird')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <Bird className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                    《Collins Birds of the World》全球野外檔案
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    {collinsBirdAccount.enName} · {collinsBirdAccount.familyZh}{' '}
-                    {collinsBirdAccount.family}
-                    {collinsBirdAccount.plateNumber
-                      ? ` · Plate ${collinsBirdAccount.plateNumber}`
-                      : ''}
-                    {collinsBirdAccount.sizeCm ? ` · ${collinsBirdAccount.sizeCm}` : ''}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {collinsBirdAccount.enName} · {collinsBirdAccount.familyZh}{' '}
+                  {collinsBirdAccount.family}
+                  {collinsBirdAccount.plateNumber
+                    ? ` · Plate ${collinsBirdAccount.plateNumber}`
+                    : ''}
+                  {collinsBirdAccount.sizeCm ? ` · ${collinsBirdAccount.sizeCm}` : ''}
+                </p>
                 {onJumpToLiterature && (
                   <button
                     type="button"
@@ -3592,26 +3824,26 @@ export function SpeciesDetailModal({
                   </div>
                 )}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* v2.23.0: Waterbird Trilogy Visual Comparison Plates (Lazy-Loaded Lightbox) */}
           {waterbirdPlates.length > 0 && (
-            <section
-              aria-label="中國水鳥觀察手冊辨識對比圖版"
-              className="rounded-xl border border-sky-500/35 bg-[var(--bg-surface)] p-3.5 shadow-xs space-y-2.5"
+            <CollapsibleDetailCard
+              title="《中國水鳥觀察手冊三部曲》辨識對比圖版"
+              subtitle="鳥類圖鑑繪畫學習小組 · 點按展開高清晰羽區／飛行對比圖版"
+              icon={<Bird className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
+              badge={
+                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                  {waterbirdPlates.length} 頁圖版
+                </span>
+              }
+              borderClassName="border-sky-500/35"
+              ariaLabel="中國水鳥觀察手冊辨識對比圖版"
+              bodyClassName="space-y-2.5"
+              isOpen={isSectionOpen('waterbirdPlates')}
+              onToggle={() => toggleSection('waterbirdPlates')}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-xs font-bold text-[var(--text-primary)]">
-                    <Bird className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-                    《中國水鳥觀察手冊三部曲》辨識對比圖版（{waterbirdPlates.length} 頁配對）
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    鳥類圖鑑繪畫學習小組 · 點按即按需解密展開高清晰羽區／飛行對比圖版
-                  </p>
-                </div>
-              </div>
               <div className="flex flex-wrap gap-1.5">
                 {waterbirdPlates.map((pg) => (
                   <button
@@ -3644,33 +3876,31 @@ export function SpeciesDetailModal({
                   </button>
                 ))}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Books #20-25: 《臺灣蝶類誌》全五卷雙語專業檔案（寄主植物・臺灣名・生物學・標本紀錄） */}
           {twButterflyAccount && (
-            <section
-              aria-label="臺灣蝶類誌雙語專業檔案"
-              className="rounded-xl border border-pink-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title={`《臺灣蝶類誌》雙語專業檔案（第 ${twButterflyAccount.volume} 卷 · ${twButterflyAccount.familyZh}）`}
+              subtitle={`徐堉峰等著 · 臺灣名：${twButterflyAccount.zhNameTw} · P.${twButterflyAccount.bookPage}`}
+              icon={<Sprout className="h-4 w-4 text-pink-600 dark:text-pink-400" />}
+              borderClassName="border-pink-500/35"
+              ariaLabel="臺灣蝶類誌雙語專業檔案"
+              isOpen={isSectionOpen('twButterfly')}
+              onToggle={() => toggleSection('twButterfly')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <Sprout className="h-4 w-4 shrink-0 text-pink-600 dark:text-pink-400" />
-                    《臺灣蝶類誌》雙語專業檔案（第 {twButterflyAccount.volume} 卷 ·{' '}
-                    {twButterflyAccount.familyZh}）
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    徐堉峰等著 · 林務局 · 臺灣權威名：
-                    <strong className="text-[var(--text-primary)]">
-                      {twButterflyAccount.zhNameTw}
-                    </strong>
-                    {twButterflyAccount.altNamesTw?.length
-                      ? `（別名：${twButterflyAccount.altNamesTw.join('／')}）`
-                      : ''}
-                    {' · '}P.{twButterflyAccount.bookPage}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  徐堉峰等著 · 林務局 · 臺灣權威名：
+                  <strong className="text-[var(--text-primary)]">
+                    {twButterflyAccount.zhNameTw}
+                  </strong>
+                  {twButterflyAccount.altNamesTw?.length
+                    ? `（別名：${twButterflyAccount.altNamesTw.join('／')}）`
+                    : ''}
+                  {' · '}P.{twButterflyAccount.bookPage}
+                </p>
                 {onJumpToLiterature && (
                   <button
                     type="button"
@@ -3761,19 +3991,26 @@ export function SpeciesDetailModal({
                   </div>
                 )}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* v2.23.0: Collapsible Chinese Butterfly Monographs Accordion (蝶類志 + 灰蝶志) */}
           {butterflyMonoAccounts.length > 0 && (
-            <section
-              aria-label="中國蝶類經典專著補充檔案"
-              className="rounded-xl border border-purple-500/35 bg-[var(--bg-surface)] p-3.5 shadow-xs space-y-2"
+            <CollapsibleDetailCard
+              title="經典蝶類專著補充檔案"
+              subtitle="《中國蝶類志》·《中國灰蝶志》"
+              icon={<BookOpen className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />}
+              badge={
+                <span className="rounded-full bg-purple-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-purple-800 dark:text-purple-300">
+                  {butterflyMonoAccounts.length} 筆
+                </span>
+              }
+              borderClassName="border-purple-500/35"
+              ariaLabel="中國蝶類經典專著補充檔案"
+              bodyClassName="space-y-2"
+              isOpen={isSectionOpen('butterflyMonographs')}
+              onToggle={() => toggleSection('butterflyMonographs')}
             >
-              <h3 className="flex items-center gap-1.5 font-serif-editorial text-xs font-bold text-[var(--text-primary)]">
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-purple-600 dark:text-purple-400" />
-                經典蝶類專著補充檔案（共 {butterflyMonoAccounts.length} 筆 · 點按展開）
-              </h3>
               <div className="space-y-1.5">
                 {butterflyMonoAccounts.map((acc) => {
                   const colId =
@@ -3828,30 +4065,29 @@ export function SpeciesDetailModal({
                   );
                 })}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Book #17: 《中國蝴蝶分類與鑑定》（周堯）屬級形態與寄主參考 */}
           {cnButterflyGenusProfile && (
-            <section
-              aria-label="中國蝴蝶分類與鑑定屬級參考"
-              className="rounded-xl border border-rose-500/35 bg-[var(--bg-surface)] p-4 shadow-xs space-y-3"
+            <CollapsibleDetailCard
+              title="《中國蝴蝶分類與鑑定》屬級形態與寄主參考"
+              subtitle={`周堯 著 · ${cnButterflyGenusProfile.zhName} (${cnButterflyGenusProfile.genus}) · P.${cnButterflyGenusProfile.bookPage}`}
+              icon={<BookOpen className="h-4 w-4 text-rose-600 dark:text-rose-400" />}
+              borderClassName="border-rose-500/35"
+              ariaLabel="中國蝴蝶分類與鑑定屬級參考"
+              isOpen={isSectionOpen('cnButterflyGenus')}
+              onToggle={() => toggleSection('cnButterflyGenus')}
             >
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <div className="min-w-0">
-                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-sm font-bold text-[var(--text-primary)]">
-                    <BookOpen className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-                    《中國蝴蝶分類與鑑定》屬級形態與寄主參考
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                    周堯 著 · {cnButterflyGenusProfile.zhName}（
-                    <span className="font-mono-sci italic">
-                      {cnButterflyGenusProfile.genus}
-                    </span>
-                    ）· 原歸 {cnButterflyGenusProfile.traditionalFamilyZh} · P.
-                    {cnButterflyGenusProfile.bookPage}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  周堯 著 · {cnButterflyGenusProfile.zhName}（
+                  <span className="font-mono-sci italic">
+                    {cnButterflyGenusProfile.genus}
+                  </span>
+                  ）· 原歸 {cnButterflyGenusProfile.traditionalFamilyZh} · P.
+                  {cnButterflyGenusProfile.bookPage}
+                </p>
                 {onJumpToLiterature && (
                   <button
                     type="button"
@@ -3917,96 +4153,19 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
-            </section>
-          )}
-
-          {/* Reference Photo + Curated Metadata (when curated or resolved via iNat) */}
-          {(species || displayPhoto) && (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-              {displayPhoto && (
-                <div className={species ? 'md:col-span-6' : 'md:col-span-5'}>
-                  <VerifiedPhotoBox
-                    photo={displayPhoto}
-                    alt={`${primaryTitle} (${scientificName})`}
-                    aspectClass="aspect-[4/3]"
-                    showFullCredit
-                  />
-                </div>
-              )}
-
-              {species ? (
-                <div className="space-y-3 md:col-span-6">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                        <Ruler className="h-3.5 w-3.5" /> 參考體型
-                      </div>
-                      <p className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        {species.sizeRange}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                        <Clock className="h-3.5 w-3.5" /> 活動節律
-                      </div>
-                      <p className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        {ACTIVITY_META[species.activityPeriod].zh}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs">
-                    <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                      <ShieldCheck className="h-4 w-4 text-[var(--accent-primary)]" />
-                      本地狀態與法律保護
-                    </div>
-                    <p className="mt-1 text-[var(--text-secondary)]">
-                      本地狀態：{species.localStatus}
-                    </p>
-                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
-                      {species.hkProtection.map((law) => (
-                        <li key={law}>{law}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
-                    <p className="mb-1.5 text-[11px] font-semibold text-[var(--text-muted)]">
-                      典型生境
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {species.habitats.map((h) => (
-                        <HabitatBadge key={h} habitat={h} />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-xs leading-relaxed text-[var(--text-secondary)] md:col-span-7">
-                  <p className="font-semibold text-[var(--text-primary)]">
-                    官方名錄條目說明
-                  </p>
-                  <p className="mt-1.5">
-                    {activeOfficial?.isPart2Fallback
-                      ? `此條目摘自漁農自然護理署《香港昆蟲名錄（第二版）》Part II 生態關聯附錄（P.${activeOfficial.pdfPage}），並未獨立列載於 Part I 主名錄（多屬僅鑑定至屬 sp. 或附錄沿用名）。`
-                      : '此物種收錄於香港特別行政區漁農自然護理署官方名錄。'}
-                    上方參考實拍相片與下方香港觀察數據由本系統按學名{' '}
-                    <span className="font-mono-sci italic">{scientificName}</span>{' '}
-                    即時向 iNaturalist 與 GBIF 公開資料庫檢索載入。
-                  </p>
-                </div>
-              )}
-            </div>
+            </CollapsibleDetailCard>
           )}
 
           {/* Curated Morphological Traits & Ecology */}
           {species && (
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                <BookOpen className="h-4 w-4 text-[var(--accent-primary)]" />
-                關鍵形態辨識特徵
-              </h3>
-              <ul className="mt-2.5 space-y-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+            <CollapsibleDetailCard
+              title="關鍵形態辨識特徵與生態"
+              subtitle={`共 ${species.diagnosticTraits.length} 項關鍵特徵`}
+              icon={<BookOpen className="h-4 w-4 text-[var(--accent-primary)]" />}
+              isOpen={isSectionOpen('curatedTraits')}
+              onToggle={() => toggleSection('curatedTraits')}
+            >
+              <ul className="space-y-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
                 {species.diagnosticTraits.map((trait, idx) => (
                   <li key={idx} className="flex items-start gap-2">
                     <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)] shrink-0" />
@@ -4014,23 +4173,24 @@ export function SpeciesDetailModal({
                   </li>
                 ))}
               </ul>
-              <div className="mt-3 border-t border-[var(--border-subtle)] pt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
+              <div className="border-t border-[var(--border-subtle)] pt-3 text-sm leading-relaxed text-[var(--text-secondary)]">
                 <p>{species.ecologyNotes}</p>
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* HK Dragonfly (hkdragonfly.com) Detailed Field Profile & VS Comparisons */}
           {dragonflyProfile && (
-            <section
-              aria-label="香港蜻蜓圖鑑檔案"
-              className="rounded-xl border border-amber-500/35 bg-[var(--bg-surface)] p-4 shadow-xs"
+            <CollapsibleDetailCard
+              title="香港蜻蜓圖鑑檔案（hkdragonfly.com）"
+              subtitle={dragonflyProfile.flightSeason || dragonflyProfile.bodyLength || '辨認特徵與相似種對比'}
+              icon={<Bug className="h-4 w-4 text-amber-500" />}
+              borderClassName="border-amber-500/35"
+              ariaLabel="香港蜻蜓圖鑑檔案"
+              isOpen={isSectionOpen('hkDragonflyGuide')}
+              onToggle={() => toggleSection('hkDragonflyGuide')}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2.5">
-                <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                  <Bug className="h-4 w-4 text-amber-500" />
-                  香港蜻蜓圖鑑檔案（hkdragonfly.com）
-                </h3>
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <a
                   href={dragonflyProfile.sourceUrl}
                   target="_blank"
@@ -4041,7 +4201,7 @@ export function SpeciesDetailModal({
                 </a>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
                 {dragonflyProfile.bodyLength && (
                   <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
                     <span className="text-[11px] text-[var(--text-muted)]">體長</span>
@@ -4173,17 +4333,23 @@ export function SpeciesDetailModal({
                   '© 2019 by Ernest Chiu, Tom Li & Nelson Wan'}
                 （相片均即時載自 iNaturalist CC 授權實拍，未複製原站影像）
               </p>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Part I Synonyms (from AFCD Checklist of Insects 2nd Edition) */}
           {activeOfficial?.synonyms && activeOfficial.synonyms.length > 0 && (
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                歷史異名與同物異名（Synonyms · 共 {activeOfficial.synonyms.length}{' '}
-                筆，源自《香港昆蟲名錄 第二版》）
-              </h3>
-              <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1 font-mono-sci text-xs text-[var(--text-secondary)]">
+            <CollapsibleDetailCard
+              title="歷史異名與同物異名（Synonyms）"
+              subtitle="源自《香港昆蟲名錄 第二版》"
+              badge={
+                <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
+                  {activeOfficial.synonyms.length} 筆
+                </span>
+              }
+              isOpen={isSectionOpen('synonyms')}
+              onToggle={() => toggleSection('synonyms')}
+            >
+              <ul className="max-h-40 space-y-1 overflow-y-auto pr-1 font-mono-sci text-xs text-[var(--text-secondary)]">
                 {activeOfficial.synonyms.map((syn, i) => (
                   <li
                     key={i}
@@ -4193,40 +4359,48 @@ export function SpeciesDetailModal({
                   </li>
                 ))}
               </ul>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Part II Ecological Host Relationships (for Insects) */}
           {isInsect && (
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                  <Sprout className="h-4 w-4 text-[var(--accent-primary)]" />
-                  寄主與生態關係（《香港昆蟲名錄 第二版》Part II）
-                </h3>
-                <div className="flex items-center gap-2">
-                  {loadingHosts && (
-                    <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> 查詢寄主記錄…
-                    </span>
-                  )}
-                  {!loadingHosts && totalHostRelCount > 0 && onJumpToEcology && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onJumpToEcology({
-                          tab: getBestEcologyTab(),
-                          query: scientificName,
-                          label: `${primaryTitle} (${scientificName})`,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-white dark:hover:text-[#0c1210]"
-                    >
-                      喺生態關聯表檢索全部 ({totalHostRelCount})
-                      <ArrowUpRight className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
+            <CollapsibleDetailCard
+              title="寄主與生態關係（《香港昆蟲名錄 第二版》Part II）"
+              icon={<Sprout className="h-4 w-4 text-[var(--accent-primary)]" />}
+              badge={
+                loadingHosts ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--text-muted)]" />
+                ) : totalHostRelCount > 0 ? (
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    {totalHostRelCount} 筆
+                  </span>
+                ) : null
+              }
+              isOpen={isSectionOpen('hostRelations')}
+              onToggle={() => toggleSection('hostRelations')}
+            >
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {loadingHosts && (
+                  <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> 查詢寄主記錄…
+                  </span>
+                )}
+                {!loadingHosts && totalHostRelCount > 0 && onJumpToEcology && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJumpToEcology({
+                        tab: getBestEcologyTab(),
+                        query: scientificName,
+                        label: `${primaryTitle} (${scientificName})`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)] hover:text-white dark:hover:text-[#0c1210]"
+                  >
+                    喺生態關聯表檢索全部 ({totalHostRelCount})
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
               </div>
 
               {!loadingHosts && totalHostRelCount === 0 && (
@@ -4378,30 +4552,34 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* 12-Month Regional Seasonality Chart */}
           {(species || histogram) && (
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                  <Calendar className="h-4 w-4 text-[var(--accent-primary)]" />
-                  {regionMeta.zhName}全年季節分佈（1–12月）
-                </h3>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {histogram
-                    ? `長條高度＝iNaturalist ${regionMeta.zhName}歷年可查證月度記錄比例`
-                    : `底點＝${regionMeta.zhName}文獻主要活躍月份`}
-                </span>
-              </div>
+            <CollapsibleDetailCard
+              title={`${regionMeta.zhName}全年季節分佈（1–12月）`}
+              subtitle={
+                histogram
+                  ? `iNaturalist ${regionMeta.zhName}歷年月度記錄比例`
+                  : `${regionMeta.zhName}文獻主要活躍月份`
+              }
+              icon={<Calendar className="h-4 w-4 text-[var(--accent-primary)]" />}
+              isOpen={isSectionOpen('seasonality')}
+              onToggle={() => toggleSection('seasonality')}
+            >
+              <span className="block text-[11px] text-[var(--text-muted)]">
+                {histogram
+                  ? `長條高度＝iNaturalist ${regionMeta.zhName}歷年可查證月度記錄比例`
+                  : `底點＝${regionMeta.zhName}文獻主要活躍月份`}
+              </span>
               {species && (
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                <p className="text-xs text-[var(--text-secondary)]">
                   {species.seasonalNotes}
                 </p>
               )}
 
-              <div className="mt-4 grid grid-cols-12 items-start gap-1 sm:gap-1.5">
+              <div className="grid grid-cols-12 items-start gap-1 sm:gap-1.5">
                 {MONTH_LABELS.map((label, idx) => {
                   const month = idx + 1;
                   const isCuratedActive = species
@@ -4446,18 +4624,25 @@ export function SpeciesDetailModal({
                   );
                 })}
               </div>
-            </section>
+            </CollapsibleDetailCard>
           )}
 
           {/* Linked HK Eco-Spots & Similar Species (for curated species) */}
           {species && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-                  <MapPin className="h-4 w-4 text-[var(--accent-primary)]" />
-                  香港代表觀察地點（點擊跳轉全地圖）
-                </h3>
-                <div className="mt-2.5 flex flex-wrap gap-2">
+            <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+              <CollapsibleDetailCard
+                title="香港代表觀察地點"
+                subtitle="點擊跳轉全地圖"
+                icon={<MapPin className="h-4 w-4 text-[var(--accent-primary)]" />}
+                badge={
+                  <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
+                    {linkedSpots.length} 處
+                  </span>
+                }
+                isOpen={isSectionOpen('spots')}
+                onToggle={() => toggleSection('spots')}
+              >
+                <div className="flex flex-wrap gap-2">
                   {linkedSpots.map((spot) => (
                     <button
                       key={spot.id}
@@ -4473,15 +4658,23 @@ export function SpeciesDetailModal({
                     </button>
                   ))}
                 </div>
-              </section>
+              </CollapsibleDetailCard>
 
-              <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-                <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
-                  <GitCompare className="h-4 w-4 text-[var(--accent-primary)]" />
-                  易混淆相似物種對比
-                </h3>
+              <CollapsibleDetailCard
+                title="易混淆相似物種對比"
+                icon={<GitCompare className="h-4 w-4 text-[var(--accent-primary)]" />}
+                badge={
+                  species.similarSpecies.length > 0 ? (
+                    <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
+                      {species.similarSpecies.length} 組
+                    </span>
+                  ) : null
+                }
+                isOpen={isSectionOpen('similar')}
+                onToggle={() => toggleSection('similar')}
+              >
                 {species.similarSpecies.length > 0 ? (
-                  <div className="mt-2.5 space-y-2">
+                  <div className="space-y-2">
                     {species.similarSpecies.map((sim) => {
                       const other = allSpecies.find(
                         (s) => s.id === sim.speciesId
@@ -4515,36 +4708,44 @@ export function SpeciesDetailModal({
                     })}
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-[var(--text-muted)]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     你可前往「相似種對比」分頁自由挑選任何物種作並列對照。
                   </p>
                 )}
-              </section>
+              </CollapsibleDetailCard>
             </div>
           )}
 
           {/* Dual Live Public Database Panel */}
-          <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 font-serif-editorial text-base font-bold text-[var(--text-primary)]">
-                <Database className="h-4 w-4 text-[var(--accent-primary)]" />
-                即時公開生物多樣性資料庫（iNaturalist &amp; GBIF {regionMeta.zhName}記錄）
-              </h3>
-              {loadingLive && (
-                <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> 載入即時記錄中…
+          <CollapsibleDetailCard
+            title={`即時公開生物多樣性資料庫（iNaturalist & GBIF ${regionMeta.zhName}記錄）`}
+            icon={<Database className="h-4 w-4 text-[var(--accent-primary)]" />}
+            badge={
+              loadingLive ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--text-muted)]" />
+              ) : totalINatHK !== null || gbifStats ? (
+                <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--accent-primary)]">
+                  iNat {totalINatHK ?? 0} · GBIF {gbifStats?.totalOccurrences ?? 0}
                 </span>
-              )}
-            </div>
+              ) : null
+            }
+            isOpen={isSectionOpen('liveDatabases')}
+            onToggle={() => toggleSection('liveDatabases')}
+          >
+            {loadingLive && (
+              <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> 載入即時記錄中…
+              </span>
+            )}
 
             {liveError && (
-              <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-[var(--accent-amber-soft)] px-3 py-2 text-xs text-[var(--accent-amber)]">
+              <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-[var(--accent-amber-soft)] px-3 py-2 text-xs text-[var(--accent-amber)]">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{liveError}</span>
               </div>
             )}
 
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">
@@ -4668,15 +4869,22 @@ export function SpeciesDetailModal({
                 </div>
               </div>
             )}
-          </section>
+          </CollapsibleDetailCard>
 
           {/* Verified Citations */}
-          <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              權威參考文獻與資料出處
-            </h3>
+          <CollapsibleDetailCard
+            title="權威參考文獻與資料出處"
+            icon={<ShieldCheck className="h-4 w-4 text-[var(--accent-primary)]" />}
+            badge={
+              <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-[var(--text-secondary)]">
+                {officialCitations.length} 來源
+              </span>
+            }
+            isOpen={isSectionOpen('citations')}
+            onToggle={() => toggleSection('citations')}
+          >
             <CitationList citations={officialCitations} />
-          </section>
+          </CollapsibleDetailCard>
         </div>
       </div>
 
