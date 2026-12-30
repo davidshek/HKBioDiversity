@@ -1857,6 +1857,15 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
         if (u.includes('api.inaturalist.org/v1/observations')) {
           return { ok: true, json: async () => ({ total_results: 5, results: [] }) };
         }
+        if (u.includes('version.json')) {
+          return {
+            ok: true,
+            json: async () => ({
+              version: '2.26.0',
+              buildDate: '2026-12-30',
+            }),
+          };
+        }
         if (u.includes('api.gbif.org/v1/occurrence/search')) {
           return { ok: true, json: async () => ({ count: 12, facets: [] }) };
         }
@@ -1865,9 +1874,14 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.25.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.26.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', async () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.25.0');
+    const verBadge = screen.getByTestId('app-version-badge');
+    expect(verBadge).toHaveTextContent('v2.26.0');
+    fireEvent.click(verBadge);
+    await waitFor(() => {
+      expect(screen.getByText('已是最新版本 v2.26.0')).toBeInTheDocument();
+    });
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 

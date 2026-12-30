@@ -9,7 +9,12 @@ let activeCryptoKey: CryptoKey | null = null;
 
 function dataUrl(relativePath: string): string {
   const base = import.meta.env.BASE_URL || '/';
-  return `${base.endsWith('/') ? base : `${base}/`}${relativePath}`;
+  const cleanBase = base.endsWith('/') ? base : `${base}/`;
+  const ver =
+    typeof __APP_VERSION__ === 'string' && __APP_VERSION__
+      ? `?v=${encodeURIComponent(__APP_VERSION__)}`
+      : '';
+  return `${cleanBase}${relativePath}${ver}`;
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {

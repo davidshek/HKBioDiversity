@@ -11,10 +11,12 @@ import {
   MapPin,
   Moon,
   NotebookPen,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sprout,
   Sun,
+  X,
 } from 'lucide-react';
 import { ECO_SPOTS } from './data/ecoSpots';
 import { BioAtlasLogo } from './components/common/BioAtlasLogo';
@@ -29,6 +31,11 @@ import { LiteratureView } from './components/literature/LiteratureView';
 import { HostRelationsView } from './components/ecology/HostRelationsView';
 import { FieldLogView } from './components/log/FieldLogView';
 import { SourcesAndEthicsView } from './components/sources/SourcesAndEthicsView';
+import {
+  fetchRemoteAppVersion,
+  isNewerVersion,
+  reloadToVersion,
+} from './services/appVersionCheck';
 import {
   loadCustomSpots,
   saveCustomSpots,
@@ -382,6 +389,88 @@ export default function App() {
   const [globalQuery, setGlobalQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // iPhone PWA & Web zero-SW version freshness detection
+  const [availableUpdateVersion, setAvailableUpdateVersion] = useState<
+    string | null
+  >(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatusToast, setUpdateStatusToast] = useState<string | null>(
+    null
+  );
+  const lastVersionCheckAtRef = useRef<number>(0);
+  const updateToastTimerRef = useRef<number | null>(null);
+
+  const showUpdateToast = useCallback((msg: string) => {
+    setUpdateStatusToast(msg);
+    if (updateToastTimerRef.current) {
+      window.clearTimeout(updateToastTimerRef.current);
+    }
+    updateToastTimerRef.current = window.setTimeout(() => {
+      setUpdateStatusToast(null);
+      updateToastTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  const checkAppVersion = useCallback(
+    async (opts?: { manual?: boolean }) => {
+      const manual = Boolean(opts?.manual);
+      const now = Date.now();
+      if (!manual && now - lastVersionCheckAtRef.current < 60_000) {
+        return;
+      }
+      lastVersionCheckAtRef.current = now;
+      if (manual) setCheckingUpdate(true);
+      try {
+        const remote = await fetchRemoteAppVersion(now);
+        if (!remote) {
+          if (manual) showUpdateToast('暫時未能連線檢查更新（離線模式仍可正常使用）');
+          return;
+        }
+        if (isNewerVersion(remote.version, __APP_VERSION__)) {
+          setAvailableUpdateVersion(remote.version);
+          setUpdateBannerDismissed(false);
+          if (manual) {
+            reloadToVersion(remote.version);
+          }
+        } else if (manual) {
+          showUpdateToast(`已是最新版本 v${__APP_VERSION__}`);
+        }
+      } finally {
+        if (manual) setCheckingUpdate(false);
+      }
+    },
+    [showUpdateToast]
+  );
+
+  useEffect(() => {
+    const initialTimer = window.setTimeout(() => {
+      void checkAppVersion({ manual: false });
+    }, 1200);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkAppVersion({ manual: false });
+      }
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        void checkAppVersion({ manual: false });
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      window.clearTimeout(initialTimer);
+      if (updateToastTimerRef.current) {
+        window.clearTimeout(updateToastTimerRef.current);
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [checkAppVersion]);
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -820,13 +909,23 @@ export default function App() {
                     HK BioAtlas
                   </span>
                 </h1>
-                <span
+                <button
+                  type="button"
                   data-testid="app-version-badge"
-                  title={`版本 v${__APP_VERSION__} · 建置日期 ${__BUILD_DATE__}`}
-                  className="shrink-0 rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-1 py-0.5 font-mono-sci text-[9px] font-semibold text-[var(--accent-primary)] sm:px-2 sm:text-[10px]"
+                  onClick={() => void checkAppVersion({ manual: true })}
+                  disabled={checkingUpdate}
+                  title={`版本 v${__APP_VERSION__} · 建置日期 ${__BUILD_DATE__}（點擊檢查並即時更新）`}
+                  aria-label={`目前版本 v${__APP_VERSION__}，點擊檢查更新`}
+                  className="relative inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-1 py-0.5 font-mono-sci text-[9px] font-semibold text-[var(--accent-primary)] transition-colors hover:bg-[var(--accent-primary)]/20 disabled:opacity-60 sm:px-2 sm:text-[10px]"
                 >
-                  v{__APP_VERSION__}
-                </span>
+                  <span>v{__APP_VERSION__}</span>
+                  {availableUpdateVersion && (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                    />
+                  )}
+                </button>
               </div>
               <p className="hidden truncate text-[11px] text-[var(--text-muted)] sm:block">
                 {isUnlocked
@@ -1019,6 +1118,54 @@ export default function App() {
             })}
           </div>
         </nav>
+
+        {/* Non-Overlapping Inline Version Update Banner / Manual Check Toast */}
+        {availableUpdateVersion && !updateBannerDismissed && (
+          <div
+            role="status"
+            aria-label="新版本更新通知"
+            className="border-t border-emerald-500/30 bg-emerald-500/12 px-3 py-1.5 text-xs text-emerald-950 dark:text-emerald-100"
+          >
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
+              <span className="min-w-0 truncate font-medium">
+                發現新版本{' '}
+                <strong className="font-mono-sci">
+                  v{availableUpdateVersion}
+                </strong>
+                （保留全部筆記與行程）
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => reloadToVersion(availableUpdateVersion)}
+                  className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800 dark:bg-emerald-500 dark:text-[#08131a]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  即時更新
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUpdateBannerDismissed(true)}
+                  aria-label="稍後再更新"
+                  className="rounded-md p-1 text-emerald-800/75 hover:bg-emerald-500/15 dark:text-emerald-200/80"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {(!availableUpdateVersion || updateBannerDismissed) &&
+          updateStatusToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="border-t border-[var(--border-subtle)] bg-[var(--accent-soft)] px-3 py-1 text-center text-[11px] font-medium text-[var(--accent-primary)]"
+            >
+              {updateStatusToast}
+            </div>
+          )}
       </header>
 
       {/* Main Content */}
