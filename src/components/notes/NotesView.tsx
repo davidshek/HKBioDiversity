@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Download,
   Edit3,
   FileText,
@@ -10,11 +11,17 @@ import {
   Sparkles,
   Tag,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
+  findNoteIdCollisions,
   loadFieldNotes,
+  mergeImportedNotes,
+  parseImportedNotesJson,
+  parseImportedNotesMarkdown,
   saveFieldNotes,
+  serializeNotesToJson,
   serializeNotesToMarkdown,
 } from '../../services/notesStorage';
 import type {
@@ -79,6 +86,12 @@ export function NotesView({
   const [tagsRaw, setTagsRaw] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [pendingNoteImport, setPendingNoteImport] = useState<{
+    notes: FieldNote[];
+    collisionCount: number;
+  } | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     saveFieldNotes(notes);
@@ -243,8 +256,84 @@ export function NotesView({
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  }
+
+  function handleImportNotesFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const raw = String(reader.result ?? '');
+        const isMarkdown =
+          file.name.toLowerCase().endsWith('.md') ||
+          file.name.toLowerCase().endsWith('.markdown') ||
+          (!raw.trim().startsWith('{') && !raw.trim().startsWith('['));
+
+        const imported = isMarkdown
+          ? parseImportedNotesMarkdown(raw, file.name)
+          : parseImportedNotesJson(raw);
+
+        const collisions = findNoteIdCollisions(notes, imported);
+        if (collisions.length > 0) {
+          setPendingNoteImport({
+            notes: imported,
+            collisionCount: collisions.length,
+          });
+          setImportNotice(
+            `偵測到 ${collisions.length} 篇相同 ID 筆記，請選擇「智慧整合（保留較新版）」或「另存新副本」。`
+          );
+        } else {
+          const merged = mergeImportedNotes(notes, imported, 'merge');
+          setNotes(merged.notes);
+          setImportNotice(`成功匯入並整合 ${merged.addedCount} 篇隨手筆記。`);
+        }
+      } catch (err) {
+        setImportNotice(
+          err instanceof Error ? `匯入失敗：${err.message}` : '匯入筆記失敗，請檢查檔案格式。'
+        );
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function handleResolvePendingNoteImport(mode: 'merge' | 'clone') {
+    if (!pendingNoteImport) return;
+    const merged = mergeImportedNotes(notes, pendingNoteImport.notes, mode);
+    setNotes(merged.notes);
+    setPendingNoteImport(null);
+    setImportNotice(
+      mode === 'merge'
+        ? `已完成智慧整合：新增 ${merged.addedCount} 篇、更新較新版 ${merged.updatedCount} 篇（略過較舊 ${merged.skippedCount} 篇）。`
+        : `已另存為新副本：新增 ${merged.addedCount} 篇隨手筆記。`
+    );
+  }
+
+  function handleExportSingleNote(note: FieldNote, format: 'json' | 'md') {
+    const safeName = (note.title || 'note')
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .slice(0, 32);
+    if (format === 'md') {
+      downloadFile(
+        `note-${safeName}.md`,
+        serializeNotesToMarkdown([note]),
+        'text/markdown;charset=utf-8'
+      );
+      setImportNotice(`已匯出單篇筆記「${note.title}」(Markdown)。`);
+    } else {
+      downloadFile(
+        `note-${safeName}.json`,
+        serializeNotesToJson([note]),
+        'application/json;charset=utf-8'
+      );
+      setImportNotice(`已匯出單篇筆記「${note.title}」(JSON)。`);
+    }
   }
 
   const visibleNotes = useMemo(() => {
@@ -467,37 +556,104 @@ export function NotesView({
               ))}
             </div>
 
-            {visibleNotes.length > 0 && (
-              <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => importFileRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-primary)] hover:opacity-90"
+              >
+                <Upload className="h-3.5 w-3.5" /> 匯入整合
+              </button>
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".json,.md,.markdown,application/json,text/markdown,text/plain"
+                onChange={handleImportNotesFile}
+                className="hidden"
+              />
+              {visibleNotes.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const stamp = new Date().toISOString().slice(0, 10);
+                      downloadFile(
+                        `hk_bioatlas_notes_${stamp}.md`,
+                        serializeNotesToMarkdown(visibleNotes),
+                        'text/markdown;charset=utf-8'
+                      );
+                      setImportNotice(`已匯出 ${visibleNotes.length} 篇筆記（Markdown）。`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                  >
+                    <FileText className="h-3.5 w-3.5" /> 匯出 MD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const stamp = new Date().toISOString().slice(0, 10);
+                      downloadFile(
+                        `hk_bioatlas_notes_${stamp}.json`,
+                        serializeNotesToJson(visibleNotes),
+                        'application/json;charset=utf-8'
+                      );
+                      setImportNotice(`已匯出 ${visibleNotes.length} 篇筆記（JSON）。`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                  >
+                    <Download className="h-3.5 w-3.5" /> 匯出 JSON
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {pendingNoteImport && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/45 bg-amber-500/12 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
+              <span>
+                偵測到 {pendingNoteImport.collisionCount} 篇相同 ID 筆記，請選擇處理方式：
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    downloadFile(
-                      'hk_bioatlas_notes.md',
-                      serializeNotesToMarkdown(visibleNotes),
-                      'text/markdown;charset=utf-8'
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                  onClick={() => handleResolvePendingNoteImport('merge')}
+                  className="rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
                 >
-                  <FileText className="h-3.5 w-3.5" /> 匯出 MD
+                  智慧整合（保留較新版）
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    downloadFile(
-                      'hk_bioatlas_notes.json',
-                      JSON.stringify(visibleNotes, null, 2),
-                      'application/json;charset=utf-8'
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]"
+                  onClick={() => handleResolvePendingNoteImport('clone')}
+                  className="rounded-md border border-amber-600/40 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
                 >
-                  <Download className="h-3.5 w-3.5" /> 匯出 JSON
+                  另存新副本
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingNoteImport(null)}
+                  className="px-1.5 text-[11px] underline"
+                >
+                  取消
                 </button>
               </div>
-            )}
-          </div>
+            </div>
+          )}
+
+          {importNotice && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-[var(--accent-primary)]/35 bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-medium text-[var(--accent-primary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                {importNotice}
+              </span>
+              <button
+                type="button"
+                onClick={() => setImportNotice(null)}
+                className="underline"
+              >
+                關閉
+              </button>
+            </div>
+          )}
 
           <div className="relative mt-3">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
@@ -563,6 +719,15 @@ export function NotesView({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleExportSingleNote(note, 'json')}
+                      className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--accent-primary)]"
+                      aria-label={`匯出筆記 JSON ${note.title}`}
+                      title="單獨匯出此筆記 (JSON)"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleStartEdit(note)}

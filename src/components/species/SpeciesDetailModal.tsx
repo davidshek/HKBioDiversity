@@ -8,10 +8,12 @@ import {
   Bug,
   Calendar,
   Camera,
+  Check,
   CheckCircle2,
   ChevronDown,
   Circle,
   Clock,
+  Compass,
   Database,
   ExternalLink,
   FileText,
@@ -19,6 +21,7 @@ import {
   Layers,
   Loader2,
   MapPin,
+  Minus,
   NotebookPen,
   Plus,
   PlusCircle,
@@ -27,6 +30,7 @@ import {
   ShieldCheck,
   Sprout,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react';
 import { ACTIVITY_META, MONTH_LABELS } from '../../data/constants';
@@ -82,6 +86,12 @@ import {
   getTagsForSpecies,
   SUGGESTED_SPECIES_TAGS,
 } from '../../services/speciesTagsStorage';
+import {
+  DETECTION_METHOD_LABELS,
+  findEntryInTrip,
+  type CreateFieldTripInput,
+  type UpsertTripSpeciesInput,
+} from '../../services/fieldTripStorage';
 import { getSpeciesPhotoSummary } from '../../services/speciesPhotoProgressStorage';
 import type {
   Citation,
@@ -99,6 +109,8 @@ import type {
   EBirdTaxonMeta,
   EcoSpot,
   EcologyJumpRequest,
+  FieldTrip,
+  FieldTripDetectionMethod,
   GbifHKStats,
   HkbihCompactProfile,
   HkbihProfilesBundle,
@@ -162,6 +174,16 @@ interface SpeciesDetailModalProps {
   onJumpToLiterature?: (req: LiteratureJumpRequest) => void;
   onSelectOfficialSpecies?: (item: OfficialChecklistSpecies) => void;
   onShowOnMap?: (req: SpeciesMapFocusRequest) => void;
+  trips?: FieldTrip[];
+  activeTripId?: string | null;
+  onSetActiveTripId?: (tripId: string | null) => void;
+  onCreateTrip?: (input: CreateFieldTripInput) => FieldTrip;
+  onUpsertTripEntry?: (tripId: string, payload: UpsertTripSpeciesInput) => void;
+  onRemoveTripEntry?: (tripId: string, entryIdOrSciName: string) => void;
+  onEnrichRecentSpecies?: (
+    scientificName: string,
+    patch: { twName?: string; thumbnailUrl?: string }
+  ) => void;
 }
 
 type TaxonRankKey = 'phylum' | 'class' | 'order' | 'family' | 'genus';
@@ -191,8 +213,29 @@ export function SpeciesDetailModal({
   onJumpToLiterature,
   onSelectOfficialSpecies,
   onShowOnMap,
+  trips = [],
+  activeTripId = null,
+  onSetActiveTripId,
+  onCreateTrip,
+  onUpsertTripEntry,
+  onRemoveTripEntry,
+  onEnrichRecentSpecies,
 }: SpeciesDetailModalProps) {
   const [customTagInput, setCustomTagInput] = useState('');
+  const [tripPanelOpen, setTripPanelOpen] = useState(false);
+  const [selectedTargetTripId, setSelectedTargetTripId] = useState<string>(
+    () => activeTripId ?? trips[0]?.id ?? '__new__'
+  );
+  const [quickTripCount, setQuickTripCount] = useState(1);
+  const [quickTripMethod, setQuickTripMethod] =
+    useState<FieldTripDetectionMethod>('seen');
+  const [quickTripNote, setQuickTripNote] = useState('');
+  const [newTripTitle, setNewTripTitle] = useState('');
+  const [newTripLocation, setNewTripLocation] = useState('');
+  const [newTripDate, setNewTripDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [tripToast, setTripToast] = useState<string | null>(null);
   const [recentObs, setRecentObs] = useState<INatObservationRecord[]>([]);
   const [totalINatHK, setTotalINatHK] = useState<number | null>(null);
   const [resolvedINat, setResolvedINat] = useState<ResolvedINatTaxon | null>(
@@ -1018,6 +1061,159 @@ export function SpeciesDetailModal({
     setCustomTagInput('');
   }
 
+  // Sync resolved Taiwan name & thumbnail back into Recently Viewed cache
+  useEffect(() => {
+    if (!onEnrichRecentSpecies || !scientificName) return;
+    const thumb =
+      species?.referencePhoto?.url ||
+      resolvedINat?.defaultPhoto?.url ||
+      recentObs[0]?.photoUrl ||
+      undefined;
+    if (twNameInfo?.name || thumb) {
+      onEnrichRecentSpecies(scientificName, {
+        twName: twNameInfo?.name,
+        thumbnailUrl: thumb,
+      });
+    }
+  }, [
+    onEnrichRecentSpecies,
+    scientificName,
+    twNameInfo?.name,
+    species?.referencePhoto?.url,
+    resolvedINat?.defaultPhoto?.url,
+    recentObs,
+  ]);
+
+  const activeTrip = useMemo(
+    () => trips.find((t) => t.id === activeTripId) ?? null,
+    [trips, activeTripId]
+  );
+
+  const activeTripEntry = useMemo(
+    () => findEntryInTrip(activeTrip, scientificName || primaryTitle),
+    [activeTrip, scientificName, primaryTitle]
+  );
+
+  const targetTrip = useMemo(
+    () => trips.find((t) => t.id === selectedTargetTripId) ?? null,
+    [trips, selectedTargetTripId]
+  );
+
+  const targetTripEntry = useMemo(
+    () => findEntryInTrip(targetTrip, scientificName || primaryTitle),
+    [targetTrip, scientificName, primaryTitle]
+  );
+
+  useEffect(() => {
+    if (activeTripId && trips.some((t) => t.id === activeTripId)) {
+      setSelectedTargetTripId(activeTripId);
+    } else if (trips.length > 0 && selectedTargetTripId === '__new__' && !tripPanelOpen) {
+      setSelectedTargetTripId(trips[0].id);
+    }
+  }, [activeTripId, trips, selectedTargetTripId, tripPanelOpen]);
+
+  useEffect(() => {
+    if (targetTripEntry) {
+      setQuickTripCount(targetTripEntry.count);
+      setQuickTripMethod(targetTripEntry.method);
+      setQuickTripNote(targetTripEntry.notes);
+    } else {
+      setQuickTripCount(1);
+      setQuickTripMethod('seen');
+      setQuickTripNote('');
+    }
+  }, [targetTripEntry, scientificName]);
+
+  function buildTripSpeciesPayload(overrides?: {
+    count?: number;
+    method?: FieldTripDetectionMethod;
+    notes?: string;
+  }): UpsertTripSpeciesInput {
+    return {
+      scientificName: scientificName || primaryTitle,
+      zhName: primaryTitle,
+      enName: secondaryEn || undefined,
+      twName: twNameInfo?.name || activeOfficial?.zhNameTw || undefined,
+      curatedSpeciesId: species?.id || activeOfficial?.curatedSpeciesId,
+      officialSnapshot: activeOfficial || undefined,
+      taxonGroupLabel:
+        activeOfficial?.classZh ||
+        activeOfficial?.orderZh ||
+        species?.familyZh ||
+        undefined,
+      orderZh: activeOfficial?.orderZh || undefined,
+      family: activeOfficial?.family || species?.familyEn || undefined,
+      familyZh: activeOfficial?.familyZh || species?.familyZh || undefined,
+      count: overrides?.count ?? 1,
+      method: overrides?.method ?? 'seen',
+      notes: overrides?.notes ?? '',
+    };
+  }
+
+  function handleQuickOneTapTrip() {
+    if (!onUpsertTripEntry) return;
+    if (!activeTrip) {
+      setSelectedTargetTripId(trips[0]?.id ?? '__new__');
+      setTripPanelOpen((o) => !o);
+      return;
+    }
+    if (!activeTripEntry) {
+      onUpsertTripEntry(activeTrip.id, buildTripSpeciesPayload());
+      setTripToast(`已加入「${activeTrip.title}」`);
+      setTimeout(() => setTripToast(null), 2400);
+    } else {
+      setSelectedTargetTripId(activeTrip.id);
+      setTripPanelOpen((o) => !o);
+    }
+  }
+
+  function handleSaveQuickTripPanel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onUpsertTripEntry) return;
+    if (selectedTargetTripId === '__new__') {
+      if (!onCreateTrip) return;
+      const title = newTripTitle.trim() || newTripLocation.trim();
+      if (!title) return;
+      const created = onCreateTrip({
+        title,
+        locationName: newTripLocation.trim() || title,
+        date: newTripDate,
+        regionCode: effectiveRegionCode,
+      });
+      onSetActiveTripId?.(created.id);
+      onUpsertTripEntry(
+        created.id,
+        buildTripSpeciesPayload({
+          count: quickTripCount,
+          method: quickTripMethod,
+          notes: quickTripNote,
+        })
+      );
+      setSelectedTargetTripId(created.id);
+      setNewTripTitle('');
+      setNewTripLocation('');
+      setTripPanelOpen(false);
+      setTripToast(`已建立行程「${created.title}」並加入物種`);
+      setTimeout(() => setTripToast(null), 2600);
+      return;
+    }
+
+    const chosen = trips.find((t) => t.id === selectedTargetTripId);
+    if (!chosen) return;
+    onSetActiveTripId?.(chosen.id);
+    onUpsertTripEntry(
+      chosen.id,
+      buildTripSpeciesPayload({
+        count: quickTripCount,
+        method: quickTripMethod,
+        notes: quickTripNote,
+      })
+    );
+    setTripPanelOpen(false);
+    setTripToast(`已更新於行程「${chosen.title}」`);
+    setTimeout(() => setTripToast(null), 2400);
+  }
+
   return (
     <div
       className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs"
@@ -1132,6 +1328,60 @@ export function SpeciesDetailModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+            {onUpsertTripEntry && (
+              <div className="inline-flex items-stretch overflow-hidden rounded-lg border border-teal-500/45 bg-teal-500/10">
+                <button
+                  type="button"
+                  onClick={handleQuickOneTapTrip}
+                  aria-label={
+                    activeTripEntry
+                      ? `已在進行中行程 ${activeTrip?.title ?? ''}，點按調整`
+                      : activeTrip
+                        ? `一鍵加入進行中行程 ${activeTrip.title}`
+                        : '加入野外鑑定行程清單'
+                  }
+                  title={
+                    activeTrip
+                      ? activeTripEntry
+                        ? `已在行程「${activeTrip.title}」內，點按修改數量／備註`
+                        : `一鍵免離頁加入進行中行程「${activeTrip.title}」`
+                      : '選擇或即場新建野外鑑定行程'
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                    activeTripEntry
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'text-teal-800 hover:bg-teal-600 hover:text-white dark:text-teal-200'
+                  }`}
+                >
+                  {activeTripEntry ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 shrink-0" /> 已在行程
+                    </>
+                  ) : (
+                    <>
+                      <Compass className="h-3.5 w-3.5 shrink-0" /> 加入行程
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTripPanelOpen((o) => !o)}
+                  aria-label="展開或收起行程快選面板"
+                  title="切換目標行程、即場開新行程或修改數量／備註"
+                  className={`border-l px-1.5 py-1.5 transition-colors ${
+                    activeTripEntry
+                      ? 'border-emerald-500/50 bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'border-teal-500/35 text-teal-800 hover:bg-teal-600 hover:text-white dark:text-teal-200'
+                  }`}
+                >
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${
+                      tripPanelOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
             {onShowOnMap && scientificName && (
               <button
                 type="button"
@@ -1198,6 +1448,171 @@ export function SpeciesDetailModal({
 
         {/* Scrollable Content */}
         <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
+          {tripToast && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/12 px-3.5 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                {tripToast}
+              </span>
+              <button
+                type="button"
+                onClick={() => setTripToast(null)}
+                className="text-[11px] underline"
+              >
+                關閉
+              </button>
+            </div>
+          )}
+
+          {/* Inline Quick Field Trip Panel (no modal exit required) */}
+          {tripPanelOpen && onUpsertTripEntry && (
+            <form
+              onSubmit={handleSaveQuickTripPanel}
+              aria-label="快速加入野外行程面板"
+              className="rounded-xl border border-teal-500/40 bg-teal-500/6 p-3.5 text-xs space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 font-bold text-teal-900 dark:text-teal-200">
+                  <Compass className="h-4 w-4" />
+                  加入野外鑑定行程清單（免離頁）
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setTripPanelOpen(false)}
+                  className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+                  aria-label="收起行程快選"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
+                  目標行程
+                </label>
+                <select
+                  value={selectedTargetTripId}
+                  onChange={(e) => setSelectedTargetTripId(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                >
+                  {trips.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.id === activeTripId ? '★ ' : ''}
+                      {t.title}（{t.date} · {t.entries.length} 種）
+                    </option>
+                  ))}
+                  <option value="__new__">＋ 即場開新行程（例如：八仙嶺）…</option>
+                </select>
+              </div>
+
+              {selectedTargetTripId === '__new__' && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    required
+                    value={newTripTitle}
+                    onChange={(e) => setNewTripTitle(e.target.value)}
+                    placeholder="行程名稱（如：八仙嶺）"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                  />
+                  <input
+                    type="text"
+                    value={newTripLocation}
+                    onChange={(e) => setNewTripLocation(e.target.value)}
+                    placeholder="地點（選填，預設同行名）"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                  />
+                  <input
+                    type="date"
+                    value={newTripDate}
+                    onChange={(e) => setNewTripDate(e.target.value)}
+                    className="block h-[32px] w-full min-w-0 max-w-full appearance-none rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs text-[var(--text-primary)]"
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    數量：
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuickTripCount((c) => Math.max(1, c - 1))}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+                    aria-label="減少數量"
+                  >
+                    <Minus className="h-3 w-3" />
+                  </button>
+                  <span className="min-w-[24px] text-center font-mono-sci font-bold">
+                    {quickTripCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuickTripCount((c) => c + 1)}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+                    aria-label="增加數量"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {(['seen', 'photographed', 'heard', 'uncertain'] as const).map(
+                    (m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setQuickTripMethod(m)}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          quickTripMethod === m
+                            ? 'bg-teal-700 text-white dark:bg-teal-500 dark:text-[#0c1210]'
+                            : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {DETECTION_METHOD_LABELS[m]}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={quickTripNote}
+                  onChange={(e) => setQuickTripNote(e.target.value)}
+                  placeholder="快速備註（選填：位置、行為、雌雄…）"
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="submit"
+                  className="shrink-0 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 dark:bg-teal-500 dark:text-[#0c1210]"
+                >
+                  {selectedTargetTripId === '__new__'
+                    ? '建立並加入'
+                    : targetTripEntry
+                      ? '更新行程紀錄'
+                      : '加入此行程'}
+                </button>
+                {targetTrip && targetTripEntry && onRemoveTripEntry && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRemoveTripEntry(targetTrip.id, targetTripEntry.id);
+                      setTripPanelOpen(false);
+                      setTripToast(`已從「${targetTrip.title}」移除`);
+                      setTimeout(() => setTripToast(null), 2200);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/35 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-500/10 dark:text-red-400"
+                  >
+                    <Trash2 className="h-3 w-3" /> 移除
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+
           {species?.locationSensitivity === 'high' && <SensitivityNotice />}
 
           {/* Former Names & Taxonomic Changes Reference (e.g. AFCD 2011 HK Dragonfly Book old names) */}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ClipboardList,
@@ -6,6 +6,7 @@ import {
   FileText,
   GitCompare,
   GitFork,
+  History,
   Lock,
   MapPin,
   Moon,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { ECO_SPOTS } from './data/ecoSpots';
 import { BioAtlasLogo } from './components/common/BioAtlasLogo';
+import { RecentSpeciesModal } from './components/common/RecentSpeciesModal';
 import { MapExplorerView } from './components/map/MapExplorerView';
 import { NotesView, type NotePrefill } from './components/notes/NotesView';
 import { SpeciesGuideView } from './components/species/SpeciesGuideView';
@@ -52,7 +54,30 @@ import {
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
 } from './services/officialChecklist';
-import { clearTreeNavState } from './services/treeNavigationStorage';
+import {
+  createFieldTrip,
+  loadActiveTripId,
+  loadFieldTrips,
+  removeTripSpeciesEntry,
+  saveActiveTripId,
+  saveFieldTrips,
+  updateTripSpeciesEntry,
+  upsertTripSpeciesEntry,
+  type CreateFieldTripInput,
+  type UpsertTripSpeciesInput,
+} from './services/fieldTripStorage';
+import {
+  clearUnpinnedRecentSpecies,
+  enrichRecentSpeciesMeta,
+  loadRecentSpecies,
+  recordRecentSpecies,
+  removeRecentSpecies,
+  saveRecentSpecies,
+  togglePinRecentSpecies,
+} from './services/recentSpeciesStorage';
+import {
+  clearTreeNavState,
+} from './services/treeNavigationStorage';
 import {
   clearActiveRegionCode,
   deleteCustomRegionBatch,
@@ -72,10 +97,13 @@ import type {
   CuratedVaultBundle,
   EcoSpot,
   EcologyJumpRequest,
+  FieldTrip,
+  FieldTripSpeciesEntry,
   HostRelationRecord,
   JidfDragonflyIndexBundle,
   LiteratureJumpRequest,
   OfficialChecklistSpecies,
+  RecentSpeciesRecord,
   Species,
   SpeciesMapFocusRequest,
   SpeciesPhotoProgressMap,
@@ -118,6 +146,20 @@ export default function App() {
   );
   const [photoProgressMap, setPhotoProgressMap] =
     useState<SpeciesPhotoProgressMap>(() => loadPhotoProgressMap());
+
+  // Field Trip Checklists & Active Trip (localStorage)
+  const [fieldTrips, setFieldTrips] = useState<FieldTrip[]>(() =>
+    loadFieldTrips()
+  );
+  const [activeTripId, setActiveTripId] = useState<string | null>(() =>
+    loadActiveTripId()
+  );
+
+  // Recently Viewed Species & Quick Review Modal (localStorage)
+  const [recentSpecies, setRecentSpecies] = useState<RecentSpeciesRecord[]>(() =>
+    loadRecentSpecies()
+  );
+  const [recentModalOpen, setRecentModalOpen] = useState(false);
 
   // Multi-country exploration region ('HK' default, 'VN' Vietnam Odonata, or any GBIF-imported country)
   const [activeRegion, setActiveRegion] = useState<string>(() =>
@@ -217,6 +259,18 @@ export default function App() {
   useEffect(() => {
     savePhotoProgressMap(photoProgressMap);
   }, [photoProgressMap]);
+
+  useEffect(() => {
+    saveFieldTrips(fieldTrips);
+  }, [fieldTrips]);
+
+  useEffect(() => {
+    saveActiveTripId(activeTripId);
+  }, [activeTripId]);
+
+  useEffect(() => {
+    saveRecentSpecies(recentSpecies);
+  }, [recentSpecies]);
 
   // Load encrypted Reels (2019/2020) 33 HK dragonfly survey eco-spots ONLY when unlocked
   useEffect(() => {
@@ -509,8 +563,87 @@ export default function App() {
     setActiveTab('map');
   }
 
+  const activeTrip = useMemo(
+    () => fieldTrips.find((t) => t.id === activeTripId) ?? null,
+    [fieldTrips, activeTripId]
+  );
+
+  const handleCreateTrip = useCallback((input: CreateFieldTripInput): FieldTrip => {
+    const created = createFieldTrip(input);
+    setFieldTrips((prev) => [created, ...prev]);
+    return created;
+  }, []);
+
+  const handleUpdateTripMeta = useCallback(
+    (
+      tripId: string,
+      patch: Partial<
+        Pick<
+          FieldTrip,
+          'title' | 'date' | 'timeOfDay' | 'locationName' | 'spotId' | 'routeOrWeather' | 'notes'
+        >
+      >
+    ) => {
+      const now = new Date().toISOString();
+      setFieldTrips((prev) =>
+        prev.map((t) => (t.id === tripId ? { ...t, ...patch, updatedAt: now } : t))
+      );
+    },
+    []
+  );
+
+  const handleDeleteTrip = useCallback((tripId: string) => {
+    setFieldTrips((prev) => prev.filter((t) => t.id !== tripId));
+    setActiveTripId((prev) => (prev === tripId ? null : prev));
+  }, []);
+
+  const handleUpsertTripEntry = useCallback(
+    (tripId: string, payload: UpsertTripSpeciesInput) => {
+      setFieldTrips((prev) => upsertTripSpeciesEntry(prev, tripId, payload));
+    },
+    []
+  );
+
+  const handleUpdateTripEntry = useCallback(
+    (
+      tripId: string,
+      entryId: string,
+      patch: Partial<Pick<FieldTripSpeciesEntry, 'count' | 'method' | 'notes'>>
+    ) => {
+      setFieldTrips((prev) => updateTripSpeciesEntry(prev, tripId, entryId, patch));
+    },
+    []
+  );
+
+  const handleRemoveTripEntry = useCallback(
+    (tripId: string, entryIdOrSciName: string) => {
+      setFieldTrips((prev) =>
+        removeTripSpeciesEntry(prev, tripId, entryIdOrSciName)
+      );
+    },
+    []
+  );
+
+  const handleEnrichRecentSpecies = useCallback(
+    (
+      scientificName: string,
+      patch: { twName?: string; thumbnailUrl?: string }
+    ) => {
+      setRecentSpecies((prev) =>
+        enrichRecentSpeciesMeta(prev, scientificName, patch)
+      );
+    },
+    []
+  );
+
   function handleOpenCuratedSpecies(speciesId: string) {
     if (!isUnlocked) return;
+    const found = curatedSpeciesList.find((s) => s.id === speciesId);
+    if (found) {
+      setRecentSpecies((prev) =>
+        recordRecentSpecies(prev, { species: found, regionCode: activeRegion })
+      );
+    }
     setSelectedModalState({ curatedId: speciesId });
     setSearchFocused(false);
     setGlobalQuery('');
@@ -518,9 +651,51 @@ export default function App() {
 
   function handleOpenOfficialSpecies(item: OfficialChecklistSpecies) {
     if (!isUnlocked) return;
+    const matchedCurated = item.curatedSpeciesId
+      ? curatedSpeciesList.find((s) => s.id === item.curatedSpeciesId)
+      : undefined;
+    setRecentSpecies((prev) =>
+      recordRecentSpecies(prev, {
+        species: matchedCurated,
+        official: item,
+        regionCode: item.regionCode || activeRegion,
+      })
+    );
     setSelectedModalState({
       curatedId: item.curatedSpeciesId,
       official: item,
+    });
+  }
+
+  function handleOpenRecentRecord(rec: RecentSpeciesRecord) {
+    if (!isUnlocked) return;
+    if (rec.officialSnapshot) {
+      handleOpenOfficialSpecies(rec.officialSnapshot);
+      return;
+    }
+    if (rec.curatedSpeciesId) {
+      handleOpenCuratedSpecies(rec.curatedSpeciesId);
+      return;
+    }
+    handleOpenOfficialSpecies({
+      id: `recent-${rec.key}`,
+      scientificName: rec.scientificName,
+      enName: rec.enName || '',
+      zhName: rec.zhName,
+      zhNameTw: rec.twName,
+      phylum: '',
+      phylumZh: '',
+      className: '',
+      classZh: '',
+      order: rec.order || '',
+      orderZh: rec.orderZh || '',
+      family: rec.family || '',
+      familyZh: rec.familyZh || '',
+      genus: rec.scientificName.split(/\s+/)[0] || '',
+      genusZh: '',
+      regionCode: rec.regionCode || activeRegion,
+      checklistZh: '近期瀏覽紀錄',
+      sourceKind: 'inat_hk',
     });
   }
 
@@ -744,15 +919,15 @@ export default function App() {
             </div>
           )}
 
-          {/* Header Utility Controls: Region Switcher + Lock (when unlocked) + Night/Day Theme */}
-          <div className="order-2 flex shrink-0 items-center gap-1.5 sm:order-3">
+          {/* Header Utility Controls: Region Switcher + Recent Review + Lock (when unlocked) + Night/Day Theme */}
+          <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3 sm:gap-1.5">
             {isUnlocked && (
               <select
                 aria-label="切換探索國家或地區"
                 title="切換探索國家或地區（香港／越南／GBIF 導入國家）"
                 value={activeRegion}
                 onChange={(e) => handleSelectRegion(e.target.value)}
-                className="max-w-[96px] rounded-lg border border-[var(--accent-primary)]/35 bg-[var(--accent-soft)] px-1.5 py-1.5 text-xs font-semibold text-[var(--accent-primary)] focus:border-[var(--accent-primary)] focus:outline-none sm:max-w-[132px] sm:px-2"
+                className="max-w-[84px] rounded-lg border border-[var(--accent-primary)]/35 bg-[var(--accent-soft)] px-1.5 py-1.5 text-xs font-semibold text-[var(--accent-primary)] focus:border-[var(--accent-primary)] focus:outline-none sm:max-w-[132px] sm:px-2"
               >
                 {availableRegions.map((r) => (
                   <option key={r.code} value={r.code}>
@@ -760,6 +935,23 @@ export default function App() {
                   </option>
                 ))}
               </select>
+            )}
+            {isUnlocked && (
+              <button
+                type="button"
+                onClick={() => setRecentModalOpen(true)}
+                className="relative inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] sm:px-2.5"
+                title="最近瀏覽物種與快速溫習"
+                aria-label={`最近瀏覽物種與快速溫習（共 ${recentSpecies.length} 種）`}
+              >
+                <History className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                <span className="hidden sm:inline">最近溫習</span>
+                {recentSpecies.length > 0 && (
+                  <span className="rounded-full bg-[var(--accent-primary)] px-1.5 py-0.2 font-mono-sci text-[10px] font-bold leading-4 text-white dark:text-[#0c1210]">
+                    {recentSpecies.length}
+                  </span>
+                )}
+              </button>
             )}
             {isUnlocked && (
               <button
@@ -937,9 +1129,21 @@ export default function App() {
           <FieldLogView
             speciesList={curatedSpeciesList}
             spots={allSpots}
+            activeRegion={activeRegion}
+            trips={fieldTrips}
+            activeTripId={activeTripId}
+            onSetActiveTripId={setActiveTripId}
+            onCreateTrip={handleCreateTrip}
+            onUpdateTripMeta={handleUpdateTripMeta}
+            onDeleteTrip={handleDeleteTrip}
+            onUpsertTripEntry={handleUpsertTripEntry}
+            onUpdateTripEntry={handleUpdateTripEntry}
+            onRemoveTripEntry={handleRemoveTripEntry}
+            onReplaceTrips={setFieldTrips}
             prefill={logPrefill}
             onClearPrefill={() => setLogPrefill(null)}
             onOpenSpecies={handleOpenCuratedSpecies}
+            onOpenOfficialSpecies={handleOpenOfficialSpecies}
           />
         )}
 
@@ -1000,8 +1204,39 @@ export default function App() {
             onJumpToLiterature={handleJumpToLiterature}
             onSelectOfficialSpecies={handleOpenOfficialSpecies}
             onShowOnMap={handleShowSpeciesOnMap}
+            trips={fieldTrips}
+            activeTripId={activeTripId}
+            onSetActiveTripId={setActiveTripId}
+            onCreateTrip={handleCreateTrip}
+            onUpsertTripEntry={handleUpsertTripEntry}
+            onRemoveTripEntry={handleRemoveTripEntry}
+            onEnrichRecentSpecies={handleEnrichRecentSpecies}
           />
         )}
+
+      {/* Recently Viewed Species & Quick Review Modal */}
+      {isUnlocked && recentModalOpen && (
+        <RecentSpeciesModal
+          records={recentSpecies}
+          activeTrip={activeTrip}
+          onClose={() => setRecentModalOpen(false)}
+          onOpenRecentSpecies={handleOpenRecentRecord}
+          onTogglePin={(key) =>
+            setRecentSpecies((prev) => togglePinRecentSpecies(prev, key))
+          }
+          onRemoveRecent={(key) =>
+            setRecentSpecies((prev) => removeRecentSpecies(prev, key))
+          }
+          onClearUnpinned={() =>
+            setRecentSpecies((prev) => clearUnpinnedRecentSpecies(prev))
+          }
+          onQuickAddToActiveTrip={
+            activeTrip
+              ? (payload) => handleUpsertTripEntry(activeTrip.id, payload)
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 }

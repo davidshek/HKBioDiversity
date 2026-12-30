@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
+  Compass,
   Download,
   Edit3,
   FileJson,
@@ -20,15 +21,46 @@ import {
   serializeObservationsToJson,
 } from '../../services/fieldLogStorage';
 import type {
+  CreateFieldTripInput,
+  UpsertTripSpeciesInput,
+} from '../../services/fieldTripStorage';
+import type {
   EcoSpot,
   FieldObservation,
+  FieldTrip,
+  FieldTripSpeciesEntry,
+  OfficialChecklistSpecies,
   Species,
 } from '../../types/biodiversity';
 import { formatCoordinates } from '../../utils/geo';
+import { FieldTripsSection } from './FieldTripsSection';
 
 interface FieldLogViewProps {
   speciesList: Species[];
   spots: EcoSpot[];
+  activeRegion?: string;
+  trips: FieldTrip[];
+  activeTripId: string | null;
+  onSetActiveTripId: (tripId: string | null) => void;
+  onCreateTrip: (input: CreateFieldTripInput) => FieldTrip;
+  onUpdateTripMeta: (
+    tripId: string,
+    patch: Partial<
+      Pick<
+        FieldTrip,
+        'title' | 'date' | 'timeOfDay' | 'locationName' | 'spotId' | 'routeOrWeather' | 'notes'
+      >
+    >
+  ) => void;
+  onDeleteTrip: (tripId: string) => void;
+  onUpsertTripEntry: (tripId: string, payload: UpsertTripSpeciesInput) => void;
+  onUpdateTripEntry: (
+    tripId: string,
+    entryId: string,
+    patch: Partial<Pick<FieldTripSpeciesEntry, 'count' | 'method' | 'notes'>>
+  ) => void;
+  onRemoveTripEntry: (tripId: string, entryId: string) => void;
+  onReplaceTrips: (nextTrips: FieldTrip[]) => void;
   prefill?: {
     speciesId?: string;
     speciesName?: string;
@@ -37,6 +69,7 @@ interface FieldLogViewProps {
   } | null;
   onClearPrefill?: () => void;
   onOpenSpecies: (speciesId: string) => void;
+  onOpenOfficialSpecies?: (item: OfficialChecklistSpecies) => void;
 }
 
 function triggerDownload(filename: string, content: string, mime: string) {
@@ -60,10 +93,25 @@ const TIME_LABELS: Record<FieldObservation['timeOfDay'], string> = {
 export function FieldLogView({
   speciesList,
   spots,
+  activeRegion = 'HK',
+  trips,
+  activeTripId,
+  onSetActiveTripId,
+  onCreateTrip,
+  onUpdateTripMeta,
+  onDeleteTrip,
+  onUpsertTripEntry,
+  onUpdateTripEntry,
+  onRemoveTripEntry,
+  onReplaceTrips,
   prefill,
   onClearPrefill,
   onOpenSpecies,
+  onOpenOfficialSpecies,
 }: FieldLogViewProps) {
+  const [subTab, setSubTab] = useState<'trips' | 'single'>(() =>
+    prefill ? 'single' : 'trips'
+  );
   const [observations, setObservations] = useState<FieldObservation[]>(() =>
     loadFieldObservations()
   );
@@ -94,6 +142,7 @@ export function FieldLogView({
   // Apply external prefill (e.g., clicked "+ 記錄觀察" from a species, official checklist entry, or spot)
   useEffect(() => {
     if (!prefill) return;
+    setSubTab('single');
     setEditingId(null);
     if (prefill.speciesId) {
       setSelectedSpeciesId(prefill.speciesId);
@@ -126,20 +175,38 @@ export function FieldLogView({
   }, [observations]);
 
   const stats = useMemo(() => {
-    const uniqueCuratedSpecies = new Set(
-      observations.map((o) => o.speciesId).filter(Boolean)
-    );
-    const uniqueSpots = new Set(
-      observations.map((o) => o.spotId).filter(Boolean)
-    );
-    const totalIndividuals = observations.reduce((sum, o) => sum + o.count, 0);
+    const uniqueSpeciesKeys = new Set<string>();
+    observations.forEach((o) => {
+      const k = (o.scientificName || o.speciesName || '').trim().toLowerCase();
+      if (k) uniqueSpeciesKeys.add(k);
+    });
+    let tripEntryTotal = 0;
+    let tripIndividuals = 0;
+    const uniqueLocations = new Set<string>();
+    observations.forEach((o) => {
+      if (o.spotId) uniqueLocations.add(o.spotId);
+      else if (o.locationName) uniqueLocations.add(o.locationName);
+    });
+    trips.forEach((t) => {
+      if (t.spotId) uniqueLocations.add(t.spotId);
+      else if (t.locationName) uniqueLocations.add(t.locationName);
+      t.entries.forEach((e) => {
+        tripEntryTotal++;
+        tripIndividuals += e.count;
+        const k = (e.scientificName || e.zhName || '').trim().toLowerCase();
+        if (k) uniqueSpeciesKeys.add(k);
+      });
+    });
+    const totalIndividuals =
+      observations.reduce((sum, o) => sum + o.count, 0) + tripIndividuals;
     return {
-      totalRecords: observations.length,
-      curatedSpeciesCount: uniqueCuratedSpecies.size,
-      visitedSpotsCount: uniqueSpots.size,
+      totalTrips: trips.length,
+      totalRecords: observations.length + tripEntryTotal,
+      uniqueSpeciesCount: uniqueSpeciesKeys.size,
+      visitedSpotsCount: uniqueLocations.size,
       totalIndividuals,
     };
-  }, [observations]);
+  }, [observations, trips]);
 
   const filteredObservations = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -319,34 +386,95 @@ export function FieldLogView({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      {/* Sub-tab Switcher: Field Trips (Default) | Single Observations */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="觀察日誌檢視模式">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'trips'}
+            onClick={() => setSubTab('trips')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              subTab === 'trips'
+                ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            野外行程清單 ({trips.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'single'}
+            onClick={() => setSubTab('single')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              subTab === 'single'
+                ? 'bg-[var(--accent-primary)] text-white dark:text-[#0c1210]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
+            }`}
+          >
+            <ClipboardList className="h-3.5 w-3.5" />
+            單筆觀察日誌 ({observations.length})
+          </button>
+        </div>
+        <span className="px-2 text-[11px] text-[var(--text-muted)]">
+          所有資料僅存本機，可單獨或整批匯出備份
+        </span>
+      </div>
+
       {/* Lifelist Summary Bar */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          <p className="text-xs text-[var(--text-muted)]">總觀察記錄</p>
-          <p className="mt-1 font-mono-sci text-2xl font-bold text-[var(--text-primary)]">
-            {stats.totalRecords}
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
+          <p className="text-xs text-[var(--text-muted)]">野外行程 / 總紀錄筆數</p>
+          <p className="mt-1 font-mono-sci text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
+            {stats.totalTrips}{' '}
+            <span className="text-sm font-normal text-[var(--text-muted)]">
+              / {stats.totalRecords}
+            </span>
           </p>
         </div>
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          <p className="text-xs text-[var(--text-muted)]">圖鑑物種解鎖進度</p>
-          <p className="mt-1 font-mono-sci text-2xl font-bold text-[var(--accent-primary)]">
-            {stats.curatedSpeciesCount} / {speciesList.length}
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
+          <p className="text-xs text-[var(--text-muted)]">累計鑑定物種數</p>
+          <p className="mt-1 font-mono-sci text-xl font-bold text-[var(--accent-primary)] sm:text-2xl">
+            {stats.uniqueSpeciesCount}
           </p>
         </div>
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          <p className="text-xs text-[var(--text-muted)]">已探索生態景點</p>
-          <p className="mt-1 font-mono-sci text-2xl font-bold text-[var(--text-primary)]">
-            {stats.visitedSpotsCount} / {spots.length}
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
+          <p className="text-xs text-[var(--text-muted)]">已探索地點數</p>
+          <p className="mt-1 font-mono-sci text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
+            {stats.visitedSpotsCount}
           </p>
         </div>
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5">
           <p className="text-xs text-[var(--text-muted)]">累計記錄個體數</p>
-          <p className="mt-1 font-mono-sci text-2xl font-bold text-[var(--text-primary)]">
+          <p className="mt-1 font-mono-sci text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
             {stats.totalIndividuals}
           </p>
         </div>
       </section>
+
+      {subTab === 'trips' ? (
+        <FieldTripsSection
+          trips={trips}
+          activeTripId={activeTripId}
+          activeRegion={activeRegion}
+          spots={spots}
+          speciesList={speciesList}
+          onSetActiveTripId={onSetActiveTripId}
+          onCreateTrip={onCreateTrip}
+          onUpdateTripMeta={onUpdateTripMeta}
+          onDeleteTrip={onDeleteTrip}
+          onUpsertTripEntry={onUpsertTripEntry}
+          onUpdateTripEntry={onUpdateTripEntry}
+          onRemoveTripEntry={onRemoveTripEntry}
+          onReplaceTrips={onReplaceTrips}
+          onOpenCuratedSpecies={onOpenSpecies}
+          onOpenOfficialSpecies={onOpenOfficialSpecies}
+        />
+      ) : (
+        <>
 
       {statusMessage && (
         <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-3.5 py-2 text-xs font-medium text-[var(--accent-primary)]">
@@ -697,6 +825,8 @@ export function FieldLogView({
           </div>
         </section>
       </div>
+        </>
+      )}
     </div>
   );
 }

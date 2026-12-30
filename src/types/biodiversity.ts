@@ -1549,3 +1549,73 @@ export interface TwButterfliesBundle {
   bySci: Record<string, number>;
   chapters: LiteratureIssueFull[];
 }
+
+// ── Field Trip Checklists (v2.22.0) ───────────────────────────────────────────
+export type FieldTripDetectionMethod =
+  | 'seen'
+  | 'heard'
+  | 'photographed'
+  | 'uncertain';
+
+export interface FieldTripSpeciesEntry {
+  id: string;
+  scientificName: string;
+  zhName: string;
+  enName?: string;
+  twName?: string;
+  curatedSpeciesId?: string;
+  officialSnapshot?: OfficialChecklistSpecies;
+  taxonGroupLabel?: string;
+  orderZh?: string;
+  family?: string;
+  familyZh?: string;
+  count: number;
+  method: FieldTripDetectionMethod;
+  notes: string;
+  addedAt: string;
+}
+
+export interface FieldTrip {
+  id: string;
+  title: string;
+  date: string;
+  timeOfDay: 'diurnal' | 'nocturnal' | 'crepuscular';
+  locationName: string;
+  spotId?: string | null;
+  regionCode: string;
+  routeOrWeather?: string;
+  notes: string;
+  entries: FieldTripSpeciesEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ── Recently Viewed & Quick Review (v2.22.0) ──────────────────────────────────
+export type RecentSpeciesCategory =
+  | 'birds'
+  | 'lepidoptera'
+  | 'odonata'
+  | 'spiders'
+  | 'herps'
+  | 'plants'
+  | 'other';
+
+export interface RecentSpeciesRecord {
+  key: string;
+  scientificName: string;
+  zhName: string;
+  enName?: string;
+  twName?: string;
+  curatedSpeciesId?: string;
+  officialSnapshot?: OfficialChecklistSpecies;
+  taxonCategory: RecentSpeciesCategory;
+  order?: string;
+  orderZh?: string;
+  family?: string;
+  familyZh?: string;
+  regionCode?: string;
+  thumbnailUrl?: string;
+  pinned: boolean;
+  viewCount: number;
+  lastViewedAt: string;
+}

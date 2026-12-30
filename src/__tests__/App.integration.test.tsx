@@ -1865,9 +1865,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.21.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.22.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.21.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.22.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -2435,6 +2435,63 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(
       screen.getByLabelText('SSSI #59 沙羅洞 登記冊詳情')
     ).toBeInTheDocument();
+
+    // v2.22.0: Verify Notes Import button is always available even with 0 notes
+    fireEvent.click(screen.getByRole('button', { name: '隨手筆記' }));
+    expect(screen.getByRole('button', { name: /匯入整合/ })).toBeInTheDocument();
+
+    // v2.22.0: Open a curated species via quick search -> auto-logged into Recently Viewed + 1-tap inline Field Trip quick-add!
+    const quickSearchInput = screen.getByLabelText('全域中英學名快速搜尋');
+    fireEvent.focus(quickSearchInput);
+    fireEvent.change(quickSearchInput, { target: { value: '示例琵鷺' } });
+    fireEvent.click(await screen.findByRole('button', { name: /示例琵鷺/ }));
+
+    const spDialog = await screen.findByRole('dialog', {
+      name: /示例琵鷺 物種詳細檔案/,
+    });
+    // Open inline quick-trip panel without closing modal, create 八仙嶺 trip, and add species
+    fireEvent.click(
+      within(spDialog).getByRole('button', { name: /加入野外鑑定行程清單/ })
+    );
+    const tripTitleInput = within(spDialog).getByPlaceholderText(/行程名稱/);
+    fireEvent.change(tripTitleInput, { target: { value: '八仙嶺考察' } });
+    fireEvent.click(within(spDialog).getByRole('button', { name: '建立並加入' }));
+
+    await waitFor(() => {
+      expect(
+        within(spDialog).getByRole('button', { name: /已在進行中行程 八仙嶺考察/ })
+      ).toBeInTheDocument();
+    });
+    fireEvent.click(within(spDialog).getByRole('button', { name: '關閉視窗' }));
+
+    // Verify Field Log defaults to Field Trips tab showing 八仙嶺考察 & species
+    fireEvent.click(screen.getByRole('button', { name: '觀察日誌' }));
+    expect(screen.getByRole('tab', { name: /野外行程清單/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.getAllByText(/八仙嶺考察/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /匯出本行程 JSON/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /匯出本行程 CSV/ })).toBeInTheDocument();
+
+    // Verify Recently Viewed & Quick Review header button + Flashcard mode
+    fireEvent.click(
+      screen.getByRole('button', { name: /最近瀏覽物種與快速溫習/ })
+    );
+    const recentDialog = await screen.findByRole('dialog', {
+      name: '近期瀏覽物種與快速溫習',
+    });
+    expect(within(recentDialog).getByText('示例琵鷺')).toBeInTheDocument();
+    fireEvent.click(
+      within(recentDialog).getByRole('button', { name: '快速翻睇溫習' })
+    );
+    fireEvent.click(
+      within(recentDialog).getByRole('button', { name: '點擊顯示答案' })
+    );
+    expect(within(recentDialog).getByText('示例琵鷺')).toBeInTheDocument();
+    fireEvent.click(
+      within(recentDialog).getByRole('button', { name: '關閉近期瀏覽視窗' })
+    );
 
     // Lock via header lock button -> returns immediately to Simple Mode and clears Tree persistence!
     fireEvent.click(screen.getByRole('button', { name: '鎖定並返回簡約模式' }));
