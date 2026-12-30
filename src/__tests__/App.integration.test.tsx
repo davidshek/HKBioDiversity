@@ -1861,7 +1861,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
           return {
             ok: true,
             json: async () => ({
-              version: '2.26.0',
+              version: '2.27.0',
               buildDate: '2026-12-30',
             }),
           };
@@ -1874,13 +1874,13 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.26.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', async () => {
+  it('starts in Simple Mode (v2.27.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', async () => {
     render(<App />);
     const verBadge = screen.getByTestId('app-version-badge');
-    expect(verBadge).toHaveTextContent('v2.26.0');
+    expect(verBadge).toHaveTextContent('v2.27.0');
     fireEvent.click(verBadge);
     await waitFor(() => {
-      expect(screen.getByText('已是最新版本 v2.26.0')).toBeInTheDocument();
+      expect(screen.getByText('已是最新版本 v2.27.0')).toBeInTheDocument();
     });
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
@@ -2006,8 +2006,11 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
-    // Verify LiteratureView 5-taxon-group switcher & v2.20.0 hotfix (spinner clears immediately when switching lazy books!)
-    fireEvent.click(screen.getByRole('tab', { name: '蜻蜓 (7)' }));
+    // Verify LiteratureView 5-taxon-group switcher & v2.27.0 HKU Odonata Larvae collection (蜻蜓 8)
+    fireEvent.click(screen.getByRole('tab', { name: '蜻蜓 (8)' }));
+    expect(
+      screen.getByRole('tab', { name: 'HKU 香港蜻蜓稚蟲圖鑑' })
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '《中國蜻蜓大圖鑑》上・下冊' }));
     await waitFor(() => {
       expect(
@@ -2534,6 +2537,16 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     fireEvent.click(
       within(recentDialog).getByRole('button', { name: '關閉近期瀏覽視窗' })
     );
+
+    // v2.27.0: Verify Row-2 Bilingual Natural History Dictionary & Morphology Modal opens cleanly
+    fireEvent.click(screen.getByTestId('open-glossary-btn'));
+    const glossaryDialog = await screen.findByRole('dialog', {
+      name: '中英自然專有名詞詞典與各部位形態形容詞總覽',
+    });
+    const glossSearch = within(glossaryDialog).getByLabelText('搜尋中英專有名詞');
+    fireEvent.change(glossSearch, { target: { value: 'Labium' } });
+    expect(within(glossaryDialog).getByText(/下唇面罩/)).toBeInTheDocument();
+    fireEvent.click(within(glossaryDialog).getByRole('button', { name: '關閉詞典視窗' }));
 
     // Lock via header lock button -> returns immediately to Simple Mode and clears Tree persistence!
     fireEvent.click(screen.getByRole('button', { name: '鎖定並返回簡約模式' }));

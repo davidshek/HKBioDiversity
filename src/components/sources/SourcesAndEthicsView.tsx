@@ -224,6 +224,23 @@ export function SourcesAndEthicsView() {
               繁體化收錄兩大權威蝶類誌書（三冊共 1,419 頁），涵蓋中國各蝶科與灰蝶科（Lycaenidae）亞科／族／屬／種二歧檢索表、形態、寄主植物與分佈記述，整合至生命樹、物種詳情頁折疊專著卡與文獻庫。
             </p>
           </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              香港大學生物科學學院《Freshwater Macroinvertebrates in Hong Kong — Odonata Larvae》
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              School of Biological Sciences, The University of Hong Kong（Prof. David Dudgeon Lab）。收錄香港 72 種蜻蜓與豆娘稚蟲（水蠆）生境、外部形態描述、9 大科屬鑑定步驟、13 幅對比解剖圖版及 521 張顯微解剖照片（按權限加密保存於個人金庫，供野外與生態學習）。
+            </p>
+            <a
+              href="https://www.biosch.hku.hk/ecology/staffhp/dd/macroinvertebrates/Odonata/odonata.html"
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+            >
+              HKU Odonata Larvae Pictorial Guide 原頁 <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
         </div>
       </section>
 

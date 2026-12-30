@@ -634,7 +634,8 @@ export interface LiteratureJumpRequest {
     | 'odo-2007'
     | 'cn-gomphidae'
     | 'cn-dielei'
-    | 'cn-huidie';
+    | 'cn-huidie'
+    | 'hku-odonata-larvae';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -955,7 +956,8 @@ export interface BuiltinDichotomousKey extends DichotomousKey {
     | 'odo-2007'
     | 'cn-gomphidae'
     | 'cn-dielei'
-    | 'cn-huidie';
+    | 'cn-huidie'
+    | 'hku-odonata-larvae';
   bookPage: number;
 }
 
@@ -1879,4 +1881,68 @@ export interface CnButterflyMonographsBundle {
   keys: ClassicDichotomousKey[];
   keysByTarget: Record<string, number[]>;
   chapters: LiteratureIssueFull[];
+}
+
+export interface HkuOdonataLarvaPhotoMeta {
+  id: string;
+  labelZh: string;
+  labelEn: string;
+  sourceUrl: string;
+}
+
+export interface HkuOdonataLarvaAccount {
+  id: string;
+  hkuSciName: string;
+  scientificName: string;
+  zhName: string;
+  enName: string;
+  suborder: 'Anisoptera' | 'Zygoptera';
+  family: string;
+  sourceUrl: string;
+  habitatEn: string;
+  appearanceEn: string;
+  remarksEn: string;
+  photos: HkuOdonataLarvaPhotoMeta[];
+}
+
+export interface HkuOdonataLarvaOverviewPlate {
+  id: string;
+  filename: string;
+  labelZh: string;
+  labelEn: string;
+  sourceUrl: string;
+}
+
+export interface HkuOdonataLarvaeIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceOrg: string;
+  sourceUrl: string;
+  copyrightNotice: string;
+  overviewIntroEn: string;
+  gillsOverviewEn: string;
+  idFeaturesGuide: string[];
+  referencesText: string;
+  totalSpecies: number;
+  matchedHkCount: number;
+  totalOverviewPlates: number;
+  totalSpeciesPhotos: number;
+  overviewPlates: HkuOdonataLarvaOverviewPlate[];
+  accounts: HkuOdonataLarvaAccount[];
+  bySci: Record<string, string>;
+  byFamily: Record<string, string[]>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface HkuOdonataLarvaePlatesBundle {
+  generatedAt: string;
+  totalPlates: number;
+  platesById: Record<string, string>;
+}
+
+export interface HkuOdonataLarvaePhotosBundle {
+  generatedAt: string;
+  suborder: 'Anisoptera' | 'Zygoptera';
+  totalPhotos: number;
+  photosById: Record<string, string>;
 }

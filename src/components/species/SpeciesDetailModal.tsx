@@ -68,6 +68,7 @@ import {
   findEBirdTaxonForSpecies,
   findHkbihProfile,
   findHkButterflyNoteAccounts,
+  findHkuLarvaAccountForSpecies,
   findHkscBirdAccount,
   findLiteratureEntryForSpecies,
   findOdonataClassicAccounts,
@@ -88,6 +89,8 @@ import {
   loadEBirdHKBundle,
   loadHkbihProfiles,
   loadHkButterflyNotes,
+  loadHkuOdonataLarvaeIndex,
+  loadHkuOdonataLarvaePhotos,
   loadJidfDragonflyIndex,
   loadLiteratureIndex,
   loadTwButterfliesBundle,
@@ -104,6 +107,7 @@ import {
   type UpsertTripSpeciesInput,
 } from '../../services/fieldTripStorage';
 import { getSpeciesPhotoSummary } from '../../services/speciesPhotoProgressStorage';
+import type { BioGlossaryModalProps } from '../common/BioGlossaryModal';
 import type {
   BeamanMadgeSpeciesAccount,
   Citation,
@@ -128,6 +132,7 @@ import type {
   HkbihCompactProfile,
   HkbihProfilesBundle,
   HkButterflyNoteSpeciesAccount,
+  HkuOdonataLarvaAccount,
   HkscBirdAccount,
   HostCategory,
   HostRelationRecord,
@@ -200,6 +205,7 @@ interface SpeciesDetailModalProps {
     scientificName: string,
     patch: { twName?: string; thumbnailUrl?: string }
   ) => void;
+  onOpenGlossary?: (opts?: Omit<BioGlossaryModalProps, 'onClose'>) => void;
 }
 
 type TaxonRankKey = 'phylum' | 'class' | 'order' | 'family' | 'genus';
@@ -214,6 +220,7 @@ const ALL_DETAIL_SECTION_IDS = [
   'dragonflyBooks',
   'cnDragonfly',
   'odonataClassics',
+  'hkuOdonataLarva',
   'cnSpider',
   'reelsAssessment',
   'hkbih',
@@ -277,6 +284,7 @@ export function SpeciesDetailModal({
   onUpsertTripEntry,
   onRemoveTripEntry,
   onEnrichRecentSpecies,
+  onOpenGlossary,
 }: SpeciesDetailModalProps) {
   const [customTagInput, setCustomTagInput] = useState('');
   const [tripPanelOpen, setTripPanelOpen] = useState(false);
@@ -345,6 +353,19 @@ export function SpeciesDetailModal({
     useState<JidfDragonflyIndexBundle | null>(null);
   const [reelsAssessment, setReelsAssessment] =
     useState<ReelsSpeciesAssessment | null>(null);
+  const [hkuLarvaAccount, setHkuLarvaAccount] =
+    useState<HkuOdonataLarvaAccount | null>(null);
+  const [hkuLarvaPhotosById, setHkuLarvaPhotosById] = useState<Record<
+    string,
+    string
+  > | null>(null);
+  const [loadingHkuLarvaPhotos, setLoadingHkuLarvaPhotos] = useState(false);
+  const [showHkuLarvaPhotos, setShowHkuLarvaPhotos] = useState(false);
+  const [zoomedHkuLarvaPhoto, setZoomedHkuLarvaPhoto] = useState<{
+    title: string;
+    subtitle: string;
+    dataUri: string;
+  } | null>(null);
 
   // HKBIH (bih.gov.hk) official structured species profile (for all 15 groups)
   const [hkbihBundle, setHkbihBundle] = useState<HkbihProfilesBundle | null>(
@@ -742,6 +763,8 @@ export function SpeciesDetailModal({
       setDragonflyComparisons([]);
       setDragonflyBookAccount(null);
       setReelsAssessment(null);
+      setHkuLarvaAccount(null);
+      setShowHkuLarvaPhotos(false);
       return;
     }
     let cancelled = false;
@@ -817,6 +840,22 @@ export function SpeciesDetailModal({
       })
       .catch(() => {
         if (!cancelled) setOdonataClassicAccounts([]);
+      });
+
+    loadHkuOdonataLarvaeIndex()
+      .then((hkuIdx) => {
+        if (cancelled) return;
+        setHkuLarvaAccount(
+          findHkuLarvaAccountForSpecies(
+            hkuIdx,
+            scientificName,
+            activeOfficial?.synonyms
+          )
+        );
+        setShowHkuLarvaPhotos(false);
+      })
+      .catch(() => {
+        if (!cancelled) setHkuLarvaAccount(null);
       });
     return () => {
       cancelled = true;
@@ -1565,6 +1604,29 @@ export function SpeciesDetailModal({
                 className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-600 hover:text-white dark:text-emerald-300"
               >
                 <MapPin className="h-3.5 w-3.5 shrink-0" /> 地圖分佈
+              </button>
+            )}
+            {onOpenGlossary && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenGlossary({
+                    initialTab: 'dictionary',
+                    initialCategory: isBird
+                      ? 'birds'
+                      : isOdonata
+                        ? 'odonata'
+                        : isLepidoptera
+                          ? 'butterflies'
+                          : isSpider
+                            ? 'spiders'
+                            : 'all',
+                  })
+                }
+                title="不關閉此物種頁即時查閱中英專有名詞詞典"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              >
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" /> 詞典
               </button>
             )}
             {onTakeNote && (
@@ -2931,6 +2993,175 @@ export function SpeciesDetailModal({
                   </div>
                 )}
               </div>
+            </CollapsibleDetailCard>
+          )}
+
+          {/* HKU Freshwater Macroinvertebrates — Odonata Larva Pictorial Guide Card */}
+          {hkuLarvaAccount && (
+            <CollapsibleDetailCard
+              title="HKU 香港蜻蜓稚蟲（水蠆）圖鑑檔案"
+              subtitle={`School of Biological Sciences, HKU · ${hkuLarvaAccount.suborder === 'Anisoptera' ? '差翅亞目' : '束翅亞目'} · ${hkuLarvaAccount.family}`}
+              icon={<Bug className="h-4 w-4 text-teal-600 dark:text-teal-400" />}
+              badge={
+                <span className="rounded-full bg-teal-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-teal-800 dark:text-teal-300">
+                  {hkuLarvaAccount.photos.length} 張顯微解剖圖
+                </span>
+              }
+              borderClassName="border-teal-500/35"
+              bgClassName="bg-teal-500/5"
+              ariaLabel="HKU 香港蜻蜓稚蟲圖鑑檔案"
+              isOpen={isSectionOpen('hkuOdonataLarva')}
+              onToggle={() => toggleSection('hkuOdonataLarva')}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="text-[var(--text-muted)]">
+                  HKU 頁面學名：
+                  <span className="font-mono-sci italic text-[var(--text-primary)]">
+                    {hkuLarvaAccount.hkuSciName}
+                  </span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={hkuLarvaAccount.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-semibold text-teal-700 hover:border-teal-500 dark:text-teal-300"
+                  >
+                    HKU 原頁 <ExternalLink className="h-3 w-3" />
+                  </a>
+                  {onJumpToLiterature && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToLiterature({
+                          collectionId: 'hku-odonata-larvae',
+                          issueId: `hku-odonata-fam-${hkuLarvaAccount.family.toLowerCase()}`,
+                          page: 1,
+                          highlightTerm: hkuLarvaAccount.scientificName,
+                          speciesLabel: primaryTitle,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-teal-500/40 bg-teal-500/10 px-2 py-0.5 font-semibold text-teal-800 hover:bg-teal-500/20 dark:text-teal-300"
+                    >
+                      稚蟲文獻 <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {hkuLarvaAccount.habitatEn && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                    稚蟲生境 Habitat
+                  </p>
+                  <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                    {hkuLarvaAccount.habitatEn}
+                  </p>
+                </div>
+              )}
+
+              {hkuLarvaAccount.appearanceEn && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                    外部形態與鑑別 General Appearance
+                  </p>
+                  <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
+                    {hkuLarvaAccount.appearanceEn}
+                  </p>
+                </div>
+              )}
+
+              {hkuLarvaAccount.remarksEn && (
+                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  備註：{hkuLarvaAccount.remarksEn}
+                </p>
+              )}
+
+              {hkuLarvaAccount.photos.length > 0 && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (showHkuLarvaPhotos) {
+                        setShowHkuLarvaPhotos(false);
+                        return;
+                      }
+                      setShowHkuLarvaPhotos(true);
+                      const firstId = hkuLarvaAccount.photos[0]?.id;
+                      if (
+                        (hkuLarvaPhotosById && firstId && hkuLarvaPhotosById[firstId]) ||
+                        loadingHkuLarvaPhotos
+                      ) {
+                        return;
+                      }
+                      setLoadingHkuLarvaPhotos(true);
+                      try {
+                        const shard = await loadHkuOdonataLarvaePhotos(
+                          hkuLarvaAccount.suborder
+                        );
+                        setHkuLarvaPhotosById((prev) => ({
+                          ...(prev || {}),
+                          ...(shard.photosById || {}),
+                        }));
+                      } catch {
+                        // ignore
+                      } finally {
+                        setLoadingHkuLarvaPhotos(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-500/12 px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-500/20 dark:text-teal-200"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    {showHkuLarvaPhotos
+                      ? `收起稚蟲顯微照片 (${hkuLarvaAccount.photos.length})`
+                      : `按需展開稚蟲顯微解剖照片 (${hkuLarvaAccount.photos.length} 張)`}
+                  </button>
+
+                  {showHkuLarvaPhotos && (
+                    loadingHkuLarvaPhotos ? (
+                      <p className="flex items-center gap-1.5 py-2 text-xs text-[var(--text-muted)]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
+                        正在按需解密 HKU{' '}
+                        {hkuLarvaAccount.suborder === 'Anisoptera'
+                          ? '差翅亞目'
+                          : '束翅亞目'}{' '}
+                        稚蟲顯微圖庫…
+                      </p>
+                    ) : hkuLarvaPhotosById ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {hkuLarvaAccount.photos.map((ph) => {
+                          const uri = hkuLarvaPhotosById[ph.id];
+                          if (!uri) return null;
+                          return (
+                            <button
+                              key={ph.id}
+                              type="button"
+                              onClick={() =>
+                                setZoomedHkuLarvaPhoto({
+                                  title: `${primaryTitle} — ${ph.labelZh}`,
+                                  subtitle: `${hkuLarvaAccount.hkuSciName} · HKU SBS`,
+                                  dataUri: uri,
+                                })
+                              }
+                              className="group flex flex-col overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left hover:border-teal-500"
+                            >
+                              <img
+                                src={uri}
+                                alt={ph.labelZh}
+                                loading="lazy"
+                                className="h-28 w-full bg-white object-cover transition-transform group-hover:scale-[1.03]"
+                              />
+                              <span className="truncate px-2 py-1 text-[10px] font-semibold text-[var(--text-primary)]">
+                                {ph.labelZh}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null
+                  )}
+                </div>
+              )}
             </CollapsibleDetailCard>
           )}
 
@@ -5054,6 +5285,48 @@ export function SpeciesDetailModal({
           </CollapsibleDetailCard>
         </div>
       </div>
+
+      {/* Zoomed HKU Odonata Larva Macro Photo Lightbox */}
+      {zoomedHkuLarvaPhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedHkuLarvaPhoto.title}
+          onClick={() => setZoomedHkuLarvaPhoto(null)}
+          className="fixed inset-0 z-[1350] flex items-center justify-center bg-black/80 p-3 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[var(--text-primary)]">
+                  {zoomedHkuLarvaPhoto.title}
+                </p>
+                <p className="truncate text-[11px] text-[var(--text-muted)]">
+                  {zoomedHkuLarvaPhoto.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedHkuLarvaPhoto(null)}
+                aria-label="關閉稚蟲照片預覽"
+                className="shrink-0 rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto rounded-lg bg-white p-2">
+              <img
+                src={zoomedHkuLarvaPhoto.dataUri}
+                alt={zoomedHkuLarvaPhoto.title}
+                className="mx-auto max-h-[78dvh] w-auto object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
   List,
   Loader2,
   MapPin,
+  Microscope,
   Navigation,
   NotebookPen,
   Plus,
@@ -63,6 +64,8 @@ import {
   loadDragonflyBooksIndex,
   loadEBirdHKBundle,
   loadHkButterflyNotes,
+  loadHkuOdonataLarvaeIndex,
+  loadHkuOdonataLarvaePlates,
   loadSpiderBooksIndex,
   loadSpiderPlatesBundle,
   loadTwButterfliesBundle,
@@ -89,6 +92,12 @@ import {
   upsertPersonalTaxonNote,
 } from '../../services/taxonNotesStorage';
 import { TaxonNotesManagerModal } from './TaxonNotesManagerModal';
+import {
+  extractMorphologyMatrixFromTexts,
+  MORPHOLOGY_CLADE_LABELS,
+  type MorphologyClade,
+  type MorphologyTextItem,
+} from '../../services/morphologyMatrix';
 import {
   buildINatSupplementarySpecies,
   buildPhylogeneticRankMaps,
@@ -132,6 +141,7 @@ import type {
   GenusHKPhotoSpecies,
   HkButterflyNoteFamilyProfile,
   HkButterflyNotesBundle,
+  HkuOdonataLarvaeIndexBundle,
   HkscBirdFamilyProfile,
   LiteratureJumpRequest,
   OfficialChecklistSpecies,
@@ -337,6 +347,25 @@ export function TreeOfLifeView({
   > | null>(null);
   const [loadingCnSpiderPlate, setLoadingCnSpiderPlate] = useState(false);
   const [showCnSpiderPlate, setShowCnSpiderPlate] = useState(false);
+
+  // HKU Odonata Larvae Pictorial Guide (72 HK species + 13 comparative anatomy plates)
+  const [hkuLarvaeIndex, setHkuLarvaeIndex] =
+    useState<HkuOdonataLarvaeIndexBundle | null>(null);
+  const [hkuLarvaePlates, setHkuLarvaePlates] = useState<Record<
+    string,
+    string
+  > | null>(null);
+  const [loadingHkuLarvaePlates, setLoadingHkuLarvaePlates] = useState(false);
+  const [showHkuLarvaeCard, setShowHkuLarvaeCard] = useState(false);
+  const [showHkuLarvaePlatesDrawer, setShowHkuLarvaePlatesDrawer] =
+    useState(false);
+
+  // Collapsible Comparative Morphology Adjective Matrix (Birds / Odonata / Butterflies / Spiders)
+  const [showMorphologyMatrixCard, setShowMorphologyMatrixCard] =
+    useState(false);
+  const [activeMorphDescriptorKey, setActiveMorphDescriptorKey] = useState<
+    string | null
+  >(null);
 
   const [cnDragonfliesIndex, setCnDragonfliesIndex] =
     useState<CnDragonfliesIndexBundle | null>(null);
@@ -626,6 +655,264 @@ export function TreeOfLifeView({
       ),
     [breadcrumbNodes]
   );
+
+  // Lazy-load HKU Odonata Larvae index whenever entering Odonata
+  useEffect(() => {
+    if (!isInsideOdonata || hkuLarvaeIndex) return;
+    let cancelled = false;
+    loadHkuOdonataLarvaeIndex()
+      .then((bundle) => {
+        if (!cancelled) setHkuLarvaeIndex(bundle);
+      })
+      .catch(() => {
+        // optional shard
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsideOdonata, hkuLarvaeIndex]);
+
+  async function handleToggleHkuLarvaePlatesDrawer() {
+    if (showHkuLarvaePlatesDrawer) {
+      setShowHkuLarvaePlatesDrawer(false);
+      return;
+    }
+    setShowHkuLarvaePlatesDrawer(true);
+    if (hkuLarvaePlates || loadingHkuLarvaePlates) return;
+    setLoadingHkuLarvaePlates(true);
+    try {
+      const bundle = await loadHkuOdonataLarvaePlates();
+      setHkuLarvaePlates(bundle.platesById || {});
+    } catch {
+      // ignore
+    } finally {
+      setLoadingHkuLarvaePlates(false);
+    }
+  }
+
+  // Only ranks that actually carry literature metadata support the "只看有文獻" filter
+  const supportsLitFilter = Boolean(
+    selectedNode &&
+      (selectedNode.rank === 'class' ||
+        selectedNode.rank === 'order' ||
+        selectedNode.rank === 'family')
+  );
+
+  useEffect(() => {
+    if (!supportsLitFilter && onlyWithLiterature) {
+      setOnlyWithLiterature(false);
+    }
+  }, [supportsLitFilter, onlyWithLiterature]);
+
+  // Reset active morphology descriptor selection when changing tree node
+  useEffect(() => {
+    setActiveMorphDescriptorKey(null);
+  }, [selectedNode?.key]);
+
+  // Active clade for Comparative Anatomical Part Descriptor Matrix
+  const activeMorphologyClade = useMemo<MorphologyClade | null>(() => {
+    if (!selectedNode) return null;
+    if (
+      selectedNode.rank !== 'class' &&
+      selectedNode.rank !== 'order' &&
+      selectedNode.rank !== 'family'
+    ) {
+      return null;
+    }
+    if (isInsideAves) return 'birds';
+    if (isInsideOdonata) return 'odonata';
+    if (isInsideLepidoptera) return 'butterflies';
+    if (isInsideAraneae) return 'spiders';
+    return null;
+  }, [selectedNode, isInsideAves, isInsideOdonata, isInsideLepidoptera, isInsideAraneae]);
+
+  const nodeMorphologyMatrix = useMemo(() => {
+    if (!activeMorphologyClade || !selectedNode) return null;
+    const targetFamLower =
+      selectedNode.rank === 'family'
+        ? selectedNode.scientificName.trim().toLowerCase()
+        : '';
+    const items: MorphologyTextItem[] = [];
+
+    if (activeMorphologyClade === 'birds') {
+      if (worldBirdMonographs) {
+        for (const fam of Object.values(worldBirdMonographs.winklerFamiliesByName || {})) {
+          if (targetFamLower && fam.family.toLowerCase() !== targetFamLower) continue;
+          const text = [fam.description, fam.habitat, fam.food]
+            .filter(Boolean)
+            .join(' ');
+          if (text) {
+            items.push({
+              taxonName: fam.family,
+              taxonNameZh: fam.enName,
+              rank: 'family',
+              sourceLabel: 'Bird Families of the World (Winkler 2015)',
+              text,
+            });
+          }
+        }
+        for (const fam of Object.values(worldBirdMonographs.elphickFamiliesByName || {})) {
+          if (targetFamLower && fam.family.toLowerCase() !== targetFamLower) continue;
+          if (fam.summary) {
+            items.push({
+              taxonName: fam.family,
+              rank: 'family',
+              sourceLabel: `The Handbook of Bird Families (Elphick 2014) P.${fam.bookPage}`,
+              text: fam.summary,
+            });
+          }
+        }
+      }
+      if (cnBirdsIndex) {
+        for (const list of Object.values(cnBirdsIndex.hkscFamiliesByName || {})) {
+          for (const fam of list) {
+            if (targetFamLower && fam.family.toLowerCase() !== targetFamLower) continue;
+            if (fam.descriptionZh) {
+              items.push({
+                taxonName: fam.family,
+                taxonNameZh: fam.zhName,
+                rank: 'family',
+                sourceLabel: `《中國香港及華南鳥類野外手冊》P.${fam.bookPage}`,
+                text: fam.descriptionZh,
+              });
+            }
+          }
+        }
+      }
+    } else if (activeMorphologyClade === 'odonata') {
+      if (hkuLarvaeIndex) {
+        for (const acc of hkuLarvaeIndex.accounts || []) {
+          if (targetFamLower && acc.family.toLowerCase() !== targetFamLower) continue;
+          const text = [acc.appearanceEn, acc.habitatEn, acc.remarksEn]
+            .filter(Boolean)
+            .join(' ');
+          if (text) {
+            items.push({
+              taxonName: acc.scientificName,
+              taxonNameZh: acc.zhName || acc.enName,
+              rank: 'species',
+              sourceLabel: `HKU 稚蟲圖鑑 (${acc.family})`,
+              text,
+            });
+          }
+        }
+      }
+      if (cnDragonfliesIndex) {
+        for (const fam of Object.values(cnDragonfliesIndex.familiesByName || {})) {
+          if (targetFamLower && fam.name.toLowerCase() !== targetFamLower) continue;
+          if (fam.descriptionZh) {
+            items.push({
+              taxonName: fam.name,
+              taxonNameZh: fam.zhName,
+              rank: 'family',
+              sourceLabel: `《中國蜻蜓大圖鑑》P.${fam.bookPage}`,
+              text: fam.descriptionZh,
+            });
+          }
+        }
+      }
+      if (cnOdoClassicsBundle) {
+        for (const acc of (cnOdoClassicsBundle.accounts || []).slice(0, 220)) {
+          if (targetFamLower && (acc.family || '').toLowerCase() !== targetFamLower) continue;
+          if (acc.descriptionZh) {
+            items.push({
+              taxonName: acc.scientificName,
+              taxonNameZh: acc.zhName,
+              rank: 'species',
+              sourceLabel: `${acc.bookTitleZh} P.${acc.bookPage}`,
+              text: acc.descriptionZh,
+            });
+          }
+        }
+      }
+    } else if (activeMorphologyClade === 'butterflies') {
+      if (hkButterflyNotes) {
+        for (const fams of Object.values(hkButterflyNotes.familiesByModern || {})) {
+          for (const f of fams) {
+            if (targetFamLower && f.modernFamily.toLowerCase() !== targetFamLower) continue;
+            const text = (f.traits || []).join(' ');
+            if (text) {
+              items.push({
+                taxonName: f.modernFamily,
+                taxonNameZh: f.traditionalFamilyZh,
+                rank: 'family',
+                sourceLabel: `綠色力量筆記 (2022) P.${f.page}`,
+                text,
+              });
+            }
+          }
+        }
+      }
+      if (cnButtMonoBundle) {
+        for (const acc of (cnButtMonoBundle.accounts || []).slice(0, 240)) {
+          if (targetFamLower && (acc.family || '').toLowerCase() !== targetFamLower) continue;
+          if (acc.descriptionZh) {
+            items.push({
+              taxonName: acc.scientificName,
+              taxonNameZh: acc.zhName,
+              rank: 'species',
+              sourceLabel: `${acc.bookTitleZh} P.${acc.bookPage}`,
+              text: acc.descriptionZh,
+            });
+          }
+        }
+      }
+    } else if (activeMorphologyClade === 'spiders') {
+      if (spiderBooksIndex) {
+        for (const fam of Object.values(spiderBooksIndex.byFamily || {})) {
+          if (targetFamLower && fam.family.toLowerCase() !== targetFamLower) continue;
+          const text = [
+            fam.diagnosticCharacters,
+            ...(fam.descriptiveSections || []).map((s) => `${s.part} ${s.detail}`),
+            fam.lifestyle,
+          ]
+            .filter(Boolean)
+            .join(' ');
+          if (text) {
+            items.push({
+              taxonName: fam.family,
+              taxonNameZh: fam.zhName,
+              rank: 'family',
+              sourceLabel: `Spider Families of the World P.${fam.pdfPage}`,
+              text,
+            });
+          }
+        }
+      }
+      if (cnSpidersIndex) {
+        for (const fam of Object.values(cnSpidersIndex.familiesByName || {})) {
+          if (targetFamLower && fam.family.toLowerCase() !== targetFamLower) continue;
+          if (fam.descriptionZh) {
+            items.push({
+              taxonName: fam.family,
+              taxonNameZh: fam.zhName,
+              rank: 'family',
+              sourceLabel: `《中國蜘蛛生態大圖鑑》P.${fam.bookPage}`,
+              text: fam.descriptionZh,
+            });
+          }
+        }
+      }
+    }
+
+    if (items.length === 0) return null;
+    const parts = extractMorphologyMatrixFromTexts(activeMorphologyClade, items, 12);
+    const totalMatches = parts.reduce((acc, p) => acc + p.totalMatchedTaxa, 0);
+    if (totalMatches === 0) return null;
+    return { clade: activeMorphologyClade, parts, corpusCount: items.length };
+  }, [
+    activeMorphologyClade,
+    selectedNode,
+    worldBirdMonographs,
+    cnBirdsIndex,
+    hkuLarvaeIndex,
+    cnDragonfliesIndex,
+    cnOdoClassicsBundle,
+    hkButterflyNotes,
+    cnButtMonoBundle,
+    spiderBooksIndex,
+    cnSpidersIndex,
+  ]);
 
   const currentCnButterflyFamily = useMemo<CnButterflyFamilyProfile | null>(() => {
     if (
@@ -1544,8 +1831,9 @@ export function TreeOfLifeView({
       if (cnBirdsIndex?.cnOrdersByName?.[k]) litCount++;
       if (worldBirdMonographs?.winklerOrdersByName?.[k]) litCount++;
       if (worldBirdMonographs?.elphickOrdersByName?.[k]) litCount++;
-      if (k === 'odonata' && (dfBooksIndex || cnDragonfliesIndex || cnOdoClassicsBundle)) {
+      if (k === 'odonata' && (dfBooksIndex || cnDragonfliesIndex || cnOdoClassicsBundle || hkuLarvaeIndex)) {
         litCount += 2;
+        if (hkuLarvaeIndex) hasPlates = true;
       }
       if (k === 'araneae' && (spiderBooksIndex || cnSpidersIndex)) {
         litCount += 2;
@@ -1567,6 +1855,10 @@ export function TreeOfLifeView({
         hasPlates = true;
       }
       if (cnDragonfliesIndex?.familiesByName?.[k]) litCount++;
+      if (hkuLarvaeIndex?.byFamily?.[k]?.length) {
+        litCount++;
+        hasPlates = true;
+      }
       if (cnButterfliesIndex?.familiesByName?.[k]) {
         litCount++;
         hasPlates = true;
@@ -1615,6 +1907,10 @@ export function TreeOfLifeView({
     if (cnDragonfliesIndex?.bySci?.[exact] !== undefined || cnDragonfliesIndex?.bySci?.[bin] !== undefined) litCount++;
     if (cnOdoClassicsBundle?.bySci?.[exact]?.length || cnOdoClassicsBundle?.bySci?.[bin]?.length) litCount++;
     if (dfBooksIndex?.bySci?.[exact] || dfBooksIndex?.bySci?.[bin]) litCount++;
+    if (hkuLarvaeIndex?.bySci?.[exact] || hkuLarvaeIndex?.bySci?.[bin]) {
+      litCount++;
+      hasPlates = true;
+    }
     if (cnSpidersIndex?.bySci?.[exact] !== undefined || cnSpidersIndex?.bySci?.[bin] !== undefined) litCount++;
     if (twButterfliesBundle?.bySci?.[exact] !== undefined || twButterfliesBundle?.bySci?.[bin] !== undefined) litCount++;
     if (cnButtMonoBundle?.bySci?.[exact]?.length || cnButtMonoBundle?.bySci?.[bin]?.length) litCount++;
@@ -1626,7 +1922,7 @@ export function TreeOfLifeView({
     let base = hideNonHkStudy
       ? rawCurrentChildren.filter((n) => !n.isStudyReferenceOnly)
       : rawCurrentChildren;
-    if (onlyWithLiterature) {
+    if (supportsLitFilter && onlyWithLiterature) {
       base = base.filter((n) => {
         const b = getNodeLiteratureBadges(n);
         return b.litCount > 0 || b.keyCount > 0 || b.hasPlates;
@@ -1642,6 +1938,7 @@ export function TreeOfLifeView({
   }, [
     rawCurrentChildren,
     hideNonHkStudy,
+    supportsLitFilter,
     onlyWithLiterature,
     childFilter,
     childSort,
@@ -1655,6 +1952,7 @@ export function TreeOfLifeView({
     cnButterfliesIndex,
     twButterfliesBundle,
     dfBooksIndex,
+    hkuLarvaeIndex,
     cnOdoClassicsBundle,
     cnButtMonoBundle,
     taxonNotesMap,
@@ -4500,6 +4798,287 @@ export function TreeOfLifeView({
               </section>
             )}
 
+            {/* ==================== HKU ODONATA LARVAE GUIDE & 13 COMPARATIVE PLATES (Odonata Order / Family) ==================== */}
+            {isInsideOdonata &&
+              hkuLarvaeIndex &&
+              selectedNode &&
+              (selectedNode.rank === 'order' ||
+                (selectedNode.rank === 'family' &&
+                  (hkuLarvaeIndex.byFamily[
+                    selectedNode.scientificName.toLowerCase()
+                  ]?.length ?? 0) > 0)) && (
+                <section
+                  aria-label="HKU 香港蜻蜓稚蟲圖鑑與對比解剖圖版"
+                  className="min-w-0 max-w-full rounded-xl border border-teal-500/35 bg-teal-500/5 p-3 shadow-xs sm:p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowHkuLarvaeCard((v) => !v)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                    >
+                      {showHkuLarvaeCard ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                      )}
+                      <span className="font-serif-editorial text-sm font-bold text-teal-900 dark:text-teal-200">
+                        HKU 香港蜻蜓稚蟲（水蠆）鑑定指南與 13 幅解剖對比圖版
+                      </span>
+                      <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-800 dark:text-teal-200">
+                        {selectedNode.rank === 'family'
+                          ? `本科收錄 ${hkuLarvaeIndex.byFamily[selectedNode.scientificName.toLowerCase()]?.length ?? 0} 種稚蟲`
+                          : `全港 ${hkuLarvaeIndex.totalSpecies} 種稚蟲`}
+                      </span>
+                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleHkuLarvaePlatesDrawer()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-teal-500/40 bg-teal-500/15 px-2.5 py-1 text-[11px] font-semibold text-teal-900 hover:bg-teal-500/25 dark:text-teal-200"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        {showHkuLarvaePlatesDrawer
+                          ? '收起 13 幅對比圖版'
+                          : '13 幅解剖對比圖版'}
+                      </button>
+                      {onJumpToLiterature && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              collectionId: 'hku-odonata-larvae',
+                              issueId:
+                                selectedNode.rank === 'family'
+                                  ? `hku-odonata-fam-${selectedNode.scientificName.toLowerCase()}`
+                                  : 'hku-odonata-overview',
+                              page: 1,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:border-teal-500 dark:text-teal-300"
+                        >
+                          文獻全文 <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {showHkuLarvaeCard && (
+                    <div className="mt-3 space-y-2.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {hkuLarvaeIndex.overviewIntroEn && (
+                        <p>{hkuLarvaeIndex.overviewIntroEn}</p>
+                      )}
+                      {hkuLarvaeIndex.idFeaturesGuide.length > 0 && (
+                        <div className="rounded-lg border border-teal-500/25 bg-[var(--bg-surface)] p-2.5">
+                          <p className="mb-1.5 text-[11px] font-bold text-teal-900 dark:text-teal-200">
+                            HKU 稚蟲分科／分屬 9 大鑑定要點（Checklist）：
+                          </p>
+                          <ol className="list-decimal space-y-1 pl-4 text-[11px]">
+                            {hkuLarvaeIndex.idFeaturesGuide.map((step, i) => (
+                              <li key={i}>{step}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        出處：{hkuLarvaeIndex.sourceOrg} ·{' '}
+                        <a
+                          href={hkuLarvaeIndex.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline hover:text-teal-600"
+                        >
+                          odonata.html
+                        </a>
+                      </p>
+                    </div>
+                  )}
+
+                  {showHkuLarvaePlatesDrawer && (
+                    <div className="mt-3 space-y-2">
+                      {loadingHkuLarvaePlates ? (
+                        <p className="flex items-center gap-1.5 py-3 text-xs text-[var(--text-muted)]">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
+                          正在按需解密 13 幅 HKU 稚蟲對比解剖圖版…
+                        </p>
+                      ) : hkuLarvaePlates ? (
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                          {hkuLarvaeIndex.overviewPlates.map((pl) => {
+                            const uri = hkuLarvaePlates[pl.id];
+                            if (!uri) return null;
+                            return (
+                              <button
+                                key={pl.id}
+                                type="button"
+                                onClick={() =>
+                                  setZoomedSpiderImage({
+                                    title: pl.labelZh,
+                                    subtitle: `${pl.labelEn} · HKU School of Biological Sciences`,
+                                    dataUri: uri,
+                                  })
+                                }
+                                className="group flex flex-col overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left hover:border-teal-500"
+                              >
+                                <img
+                                  src={uri}
+                                  alt={pl.labelZh}
+                                  loading="lazy"
+                                  className="h-28 w-full bg-white object-contain p-1 transition-transform group-hover:scale-[1.02]"
+                                />
+                                <span className="line-clamp-2 px-2 py-1.5 text-[10px] font-semibold text-[var(--text-primary)]">
+                                  {pl.labelZh}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </section>
+              )}
+
+            {/* ==================== COMPARATIVE ANATOMICAL PART DESCRIPTOR MATRIX ==================== */}
+            {nodeMorphologyMatrix && (
+              <section
+                aria-label="各部位形態形容詞與變化歸納"
+                className="min-w-0 max-w-full rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 shadow-xs sm:p-4"
+              >
+                <button
+                  type="button"
+                  onClick={() => setShowMorphologyMatrixCard((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 text-left"
+                >
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {showMorphologyMatrixCard ? (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                    )}
+                    <Microscope className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                    <span className="truncate font-serif-editorial text-sm font-bold text-emerald-950 dark:text-emerald-200">
+                      各部位形態形容詞與變化歸納（
+                      {MORPHOLOGY_CLADE_LABELS[nodeMorphologyMatrix.clade].labelZh}）
+                    </span>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
+                    {nodeMorphologyMatrix.corpusCount} 篇專著即時歸納
+                  </span>
+                </button>
+
+                {showMorphologyMatrixCard && (
+                  <div className="mt-3 space-y-2.5">
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      點選任一部位形容詞膠囊，即時展開本層專著原文與對應類群（點擊科名可直接跳轉生命樹節點）：
+                    </p>
+                    {nodeMorphologyMatrix.parts.map((part) => {
+                      const activeDesc = part.descriptors.find(
+                        (d) => `${part.id}:${d.id}` === activeMorphDescriptorKey
+                      );
+                      return (
+                        <div
+                          key={part.id}
+                          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[var(--text-primary)]">
+                              {part.emoji} {part.partZh}{' '}
+                              <span className="font-mono-sci text-[10px] font-normal text-[var(--text-muted)]">
+                                {part.partEn}
+                              </span>
+                            </span>
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {part.totalMatchedTaxa} 類群
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {part.descriptors.map((desc) => {
+                              const key = `${part.id}:${desc.id}`;
+                              const isSel = activeMorphDescriptorKey === key;
+                              return (
+                                <button
+                                  key={desc.id}
+                                  type="button"
+                                  disabled={desc.count === 0}
+                                  onClick={() =>
+                                    setActiveMorphDescriptorKey(isSel ? null : key)
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-35 ${
+                                    isSel
+                                      ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-[#08131a]'
+                                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-emerald-500'
+                                  }`}
+                                >
+                                  <span>{desc.labelZh}</span>
+                                  <span className="font-mono-sci text-[10px] opacity-80">
+                                    ({desc.count})
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {activeDesc && (
+                            <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto rounded-lg border border-emerald-500/30 bg-[var(--bg-elevated)] p-2">
+                              <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                                {activeDesc.labelZh}（{activeDesc.labelEn}）— 命中{' '}
+                                {activeDesc.count} 個類群：
+                              </p>
+                              {activeDesc.examples.map((ex, idx) => {
+                                const matchingChild =
+                                  ex.rank === 'family' && treeIndex
+                                    ? Object.values(treeIndex.byKey).find(
+                                        (n) =>
+                                          n.rank === 'family' &&
+                                          n.scientificName.toLowerCase() ===
+                                            ex.taxonName.toLowerCase()
+                                      )
+                                    : null;
+                                return (
+                                  <div
+                                    key={`${ex.taxonName}-${idx}`}
+                                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[11px]"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      {matchingChild ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => selectTreeNode(matchingChild.key)}
+                                          className="font-semibold text-[var(--accent-primary)] underline-offset-2 hover:underline"
+                                        >
+                                          {ex.taxonNameZh ? `${ex.taxonNameZh} ` : ''}
+                                          <span className="font-mono-sci italic">
+                                            {ex.taxonName}
+                                          </span>{' '}
+                                          →
+                                        </button>
+                                      ) : (
+                                        <span className="font-semibold text-[var(--text-primary)]">
+                                          {ex.taxonNameZh ? `${ex.taxonNameZh} ` : ''}
+                                          <span className="font-mono-sci italic text-[var(--accent-primary)]">
+                                            {ex.taxonName}
+                                          </span>
+                                        </span>
+                                      )}
+                                      <span className="text-[10px] text-[var(--text-muted)]">
+                                        {ex.sourceLabel}
+                                      </span>
+                                    </div>
+                                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                                      {ex.snippet}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* ==================== VISUAL REGION FIELD-GUIDE (Genus default OR Order/Family toggled) ==================== */}
             {selectedNode && isVisualGalleryActive ? (
               <section
@@ -5148,9 +5727,33 @@ export function TreeOfLifeView({
                 </div>
 
                 {visibleChildren.length === 0 && (
-                  <p className="py-8 text-center text-xs text-[var(--text-muted)]">
-                    沒有符合「{childFilter}」嘅下層類群。
-                  </p>
+                  <div className="space-y-2 py-8 text-center text-xs text-[var(--text-muted)]">
+                    <p>
+                      {childFilter.trim()
+                        ? `沒有符合「${childFilter}」嘅下層類群。`
+                        : supportsLitFilter && onlyWithLiterature
+                          ? '本層暫未載入符合「只看有文獻」嘅下層類群。'
+                          : hideNonHkStudy
+                            ? '目前「只看香港」已收埋本層所有非香港學習類群。'
+                            : '本層暫無下層類群紀錄。'}
+                    </p>
+                    {(childFilter.trim() ||
+                      onlyWithLiterature ||
+                      hideNonHkStudy) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChildFilter('');
+                          setOnlyWithLiterature(false);
+                          setHideNonHkStudy(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-primary)] hover:opacity-90"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        顯示全部下層類群
+                      </button>
+                    )}
+                  </div>
                 )}
               </section>
             )}

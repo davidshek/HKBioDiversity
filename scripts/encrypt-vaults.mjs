@@ -63,6 +63,10 @@ const VAULT_FILES = [
   { src: 'hk-butterfly-notes.json', out: 'vault-hk-butterfly-notes.enc.json' },
   { src: 'cn-odonata-classics.json', out: 'vault-cn-odonata-classics.enc.json' },
   { src: 'cn-butterfly-monographs.json', out: 'vault-cn-butterfly-monographs.enc.json' },
+  { src: 'hku-odonata-larvae-index.json', out: 'vault-hku-odonata-larvae-index.enc.json' },
+  { src: 'hku-odonata-larvae-plates.json', out: 'vault-hku-odonata-larvae-plates.enc.json' },
+  { src: 'hku-odonata-larvae-anisoptera-photos.json', out: 'vault-hku-odonata-larvae-anisoptera-photos.enc.json' },
+  { src: 'hku-odonata-larvae-zygoptera-photos.json', out: 'vault-hku-odonata-larvae-zygoptera-photos.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [

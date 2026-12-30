@@ -20,6 +20,10 @@ import {
 } from 'lucide-react';
 import { ECO_SPOTS } from './data/ecoSpots';
 import { BioAtlasLogo } from './components/common/BioAtlasLogo';
+import {
+  BioGlossaryModal,
+  type BioGlossaryModalProps,
+} from './components/common/BioGlossaryModal';
 import { RecentSpeciesModal } from './components/common/RecentSpeciesModal';
 import { MapExplorerView } from './components/map/MapExplorerView';
 import { NotesView, type NotePrefill } from './components/notes/NotesView';
@@ -389,6 +393,17 @@ export default function App() {
   const [globalQuery, setGlobalQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const [glossaryModalOpts, setGlossaryModalOpts] = useState<Omit<
+    BioGlossaryModalProps,
+    'onClose'
+  > | null>(null);
+
+  const handleOpenGlossary = useCallback(
+    (opts?: Omit<BioGlossaryModalProps, 'onClose'>) => {
+      setGlossaryModalOpts(opts ?? {});
+    },
+    []
+  );
 
   // iPhone PWA & Web zero-SW version freshness detection
   const [availableUpdateVersion, setAvailableUpdateVersion] = useState<
@@ -935,86 +950,99 @@ export default function App() {
             </div>
           </div>
 
-          {/* Global Quick Search (Unlocked Mode only) */}
+          {/* Global Quick Search + Compact Glossary Button (Row 2 on iPhone; keeps Row 1 untouched!) */}
           {isUnlocked && (
-            <div
-              ref={searchBoxRef}
-              className="relative order-3 w-full sm:order-2 sm:w-64 md:w-72"
-            >
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)] sm:left-3 sm:top-2.5 sm:h-4 sm:w-4" />
-              <input
-                type="search"
-                value={globalQuery}
-                onFocus={() => setSearchFocused(true)}
-                onChange={(e) => setGlobalQuery(e.target.value)}
-                placeholder="快速搜尋精選物種／學名／景點…"
-                aria-label="全域中英學名快速搜尋"
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none sm:py-1.5 sm:pl-9"
-              />
+            <div className="order-3 flex w-full items-center gap-1.5 sm:order-2 sm:w-auto">
+              <div
+                ref={searchBoxRef}
+                className="relative flex-1 sm:w-56 md:w-68"
+              >
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)] sm:left-3 sm:top-2.5 sm:h-4 sm:w-4" />
+                <input
+                  type="search"
+                  value={globalQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onChange={(e) => setGlobalQuery(e.target.value)}
+                  placeholder="快速搜尋精選物種／學名／景點…"
+                  aria-label="全域中英學名快速搜尋"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none sm:py-1.5 sm:pl-9"
+                />
 
-              {searchFocused && globalQuery.trim() && (
-                <div className="absolute left-0 right-0 top-10 z-50 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-xl">
-                  {quickSearchResults.species.length === 0 &&
-                  quickSearchResults.spots.length === 0 ? (
-                    <p className="p-2 text-center text-xs text-[var(--text-muted)]">
-                      精選清單未找到「{globalQuery}」，可切換至「物種名錄與圖鑑」檢索全港 10,996 種官方名錄
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {quickSearchResults.species.length > 0 && (
-                        <div>
-                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                            深度導賞物種
-                          </p>
-                          {quickSearchResults.species.map((sp) => (
-                            <button
-                              key={sp.id}
-                              type="button"
-                              onClick={() => handleOpenCuratedSpecies(sp.id)}
-                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--accent-soft)]"
-                            >
-                              <div>
-                                <span className="font-semibold text-[var(--text-primary)]">
-                                  {sp.zhName}
-                                </span>{' '}
-                                <span className="text-[var(--text-muted)]">
-                                  {sp.enName}
+                {searchFocused && globalQuery.trim() && (
+                  <div className="absolute left-0 right-0 top-10 z-50 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2 shadow-xl">
+                    {quickSearchResults.species.length === 0 &&
+                    quickSearchResults.spots.length === 0 ? (
+                      <p className="p-2 text-center text-xs text-[var(--text-muted)]">
+                        精選清單未找到「{globalQuery}」，可切換至「物種名錄與圖鑑」檢索全港 10,996 種官方名錄
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {quickSearchResults.species.length > 0 && (
+                          <div>
+                            <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                              深度導賞物種
+                            </p>
+                            {quickSearchResults.species.map((sp) => (
+                              <button
+                                key={sp.id}
+                                type="button"
+                                onClick={() => handleOpenCuratedSpecies(sp.id)}
+                                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--accent-soft)]"
+                              >
+                                <div>
+                                  <span className="font-semibold text-[var(--text-primary)]">
+                                    {sp.zhName}
+                                  </span>{' '}
+                                  <span className="text-[var(--text-muted)]">
+                                    {sp.enName}
+                                  </span>
+                                </div>
+                                <span className="font-mono-sci text-[10px] italic text-[var(--text-muted)]">
+                                  {sp.scientificName}
                                 </span>
-                              </div>
-                              <span className="font-mono-sci text-[10px] italic text-[var(--text-muted)]">
-                                {sp.scientificName}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {quickSearchResults.spots.length > 0 && (
-                        <div>
-                          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                            香港生態景點
-                          </p>
-                          {quickSearchResults.spots.map((spot) => (
-                            <button
-                              key={spot.id}
-                              type="button"
-                              onClick={() => handleJumpToSpot(spot.id)}
-                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--accent-soft)]"
-                            >
-                              <MapPin className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                {spot.zhName}
-                              </span>
-                              <span className="text-[var(--text-muted)]">
-                                {spot.districtZh}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {quickSearchResults.spots.length > 0 && (
+                          <div>
+                            <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                              香港生態景點
+                            </p>
+                            {quickSearchResults.spots.map((spot) => (
+                              <button
+                                key={spot.id}
+                                type="button"
+                                onClick={() => handleJumpToSpot(spot.id)}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[var(--accent-soft)]"
+                              >
+                                <MapPin className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  {spot.zhName}
+                                </span>
+                                <span className="text-[var(--text-muted)]">
+                                  {spot.districtZh}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="open-glossary-btn"
+                onClick={() => handleOpenGlossary()}
+                title="打開中英自然專有名詞詞典與各部位形態形容詞總覽"
+                aria-label="中英專有名詞詞典"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] sm:py-1.5"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                <span>詞典</span>
+              </button>
             </div>
           )}
 
@@ -1244,6 +1272,7 @@ export default function App() {
             onOpenOfficialSpecies={handleOpenOfficialSpecies}
             jumpRequest={literatureJump}
             onConsumeJump={() => setLiteratureJump(null)}
+            onOpenGlossary={handleOpenGlossary}
           />
         )}
 
@@ -1358,8 +1387,17 @@ export default function App() {
             onUpsertTripEntry={handleUpsertTripEntry}
             onRemoveTripEntry={handleRemoveTripEntry}
             onEnrichRecentSpecies={handleEnrichRecentSpecies}
+            onOpenGlossary={handleOpenGlossary}
           />
         )}
+
+      {/* Bilingual Natural History Dictionary & Comparative Morphology Modal */}
+      {isUnlocked && glossaryModalOpts && (
+        <BioGlossaryModal
+          {...glossaryModalOpts}
+          onClose={() => setGlossaryModalOpts(null)}
+        />
+      )}
 
       {/* Recently Viewed Species & Quick Review Modal */}
       {isUnlocked && recentModalOpen && (

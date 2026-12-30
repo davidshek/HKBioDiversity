@@ -34,6 +34,8 @@ import {
   loadDragonflyBooksFull,
   loadDragonflyBooksIndex,
   loadHkButterflyNotes,
+  loadHkuOdonataLarvaeIndex,
+  loadHkuOdonataLarvaePlates,
   loadJidfDragonflyFull,
   loadJidfTablePlates,
   loadLiteratureFull,
@@ -53,6 +55,7 @@ import type {
   DragonflyAnatomyDiagram,
   DragonflyBooksFullBundle,
   HkButterflyNotesBundle,
+  HkuOdonataLarvaeIndexBundle,
   JidfDragonflyFullBundle,
   JidfTablePlate,
   LiteratureFullBundle,
@@ -84,7 +87,8 @@ type LiteratureCollectionId =
   | 'tw-butterflies'
   | 'cn-dielei'
   | 'cn-huidie'
-  | 'gp-butterfly-notes';
+  | 'gp-butterfly-notes'
+  | 'hku-odonata-larvae';
 
 type LiteratureGroupId =
   | 'general'
@@ -118,7 +122,7 @@ const COLLECTION_GROUPS: Array<{
   },
   {
     id: 'dragonflies',
-    label: '蜻蜓 (7)',
+    label: '蜻蜓 (8)',
     collections: [
       {
         id: 'dragonflies-2004',
@@ -133,6 +137,13 @@ const COLLECTION_GROUPS: Array<{
         activeClass: 'bg-amber-700 text-white',
         idleClass:
           'border border-amber-500/35 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300',
+      },
+      {
+        id: 'hku-odonata-larvae',
+        label: 'HKU 香港蜻蜓稚蟲圖鑑',
+        activeClass: 'bg-teal-600 text-white',
+        idleClass:
+          'border border-teal-500/35 bg-teal-500/10 text-teal-800 hover:bg-teal-500/20 dark:text-teal-300',
       },
       {
         id: 'jidf-reels',
@@ -308,10 +319,13 @@ function adaptChaptersToIssues(
   }));
 }
 
+import type { BioGlossaryModalProps } from '../common/BioGlossaryModal';
+
 interface LiteratureViewProps {
   onOpenOfficialSpecies: (item: OfficialChecklistSpecies) => void;
   jumpRequest?: LiteratureJumpRequest | null;
   onConsumeJump?: () => void;
+  onOpenGlossary?: (opts?: Omit<BioGlossaryModalProps, 'onClose'>) => void;
 }
 
 function escapeRegExp(s: string): string {
@@ -382,6 +396,7 @@ export function LiteratureView({
   onOpenOfficialSpecies,
   jumpRequest,
   onConsumeJump,
+  onOpenGlossary,
 }: LiteratureViewProps) {
   const [activeCollection, setActiveCollection] =
     useState<LiteratureCollectionId>('hk-biodiversity');
@@ -439,6 +454,11 @@ export function LiteratureView({
   const [cnButtMonoBundle, setCnButtMonoBundle] =
     useState<CnButterflyMonographsBundle | null>(null);
   const [loadingCnButtMono, setLoadingCnButtMono] = useState(false);
+  const [hkuLarvaeBundle, setHkuLarvaeBundle] =
+    useState<HkuOdonataLarvaeIndexBundle | null>(null);
+  const [loadingHkuLarvae, setLoadingHkuLarvae] = useState(false);
+  const [hkuLarvaePlates, setHkuLarvaePlates] = useState<CnAtlasPlateItem[]>([]);
+  const [loadingHkuLarvaePlates, setLoadingHkuLarvaePlates] = useState(false);
   const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -807,6 +827,28 @@ export function LiteratureView({
     };
   }, [activeCollection, cnButtMonoBundle]);
 
+  // Lazy-load HKU Odonata Larvae Pictorial Guide
+  useEffect(() => {
+    if (activeCollection !== 'hku-odonata-larvae' || hkuLarvaeBundle) {
+      setLoadingHkuLarvae(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingHkuLarvae(true);
+    loadHkuOdonataLarvaeIndex()
+      .then((res) => {
+        if (cancelled) return;
+        setHkuLarvaeBundle(res);
+        setLoadingHkuLarvae(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingHkuLarvae(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, hkuLarvaeBundle]);
+
   // Lazy-load Chinese Spiders / Dragonflies / Birds / Butterflies plates ONLY when user opens 'cn-plates' view
   useEffect(() => {
     if (viewMode !== 'cn-plates') return;
@@ -864,6 +906,31 @@ export function LiteratureView({
         })
         .catch(() => {
           if (!cancelled) setLoadingCnButterfliesPlates(false);
+        });
+    } else if (
+      activeCollection === 'hku-odonata-larvae' &&
+      hkuLarvaePlates.length === 0 &&
+      hkuLarvaeBundle
+    ) {
+      setLoadingHkuLarvaePlates(true);
+      loadHkuOdonataLarvaePlates()
+        .then((res) => {
+          if (cancelled) return;
+          const adapted: CnAtlasPlateItem[] = hkuLarvaeBundle.overviewPlates
+            .filter((p) => Boolean(res.platesById[p.id]))
+            .map((p, idx) => ({
+              id: p.id,
+              key: p.id,
+              titleZh: p.labelZh,
+              subtitleZh: `${p.labelEn} · HKU School of Biological Sciences`,
+              pdfPage: idx + 1,
+              dataUri: res.platesById[p.id],
+            }));
+          setHkuLarvaePlates(adapted);
+          setLoadingHkuLarvaePlates(false);
+        })
+        .catch(() => {
+          if (!cancelled) setLoadingHkuLarvaePlates(false);
         });
     }
     return () => {
@@ -957,6 +1024,9 @@ export function LiteratureView({
         c.id.startsWith('huidie')
       );
     }
+    if (activeCollection === 'hku-odonata-larvae') {
+      return hkuLarvaeBundle?.chapters ?? [];
+    }
     return dfBooksFull?.collections[activeCollection]?.chapters ?? [];
   }, [
     activeCollection,
@@ -973,6 +1043,7 @@ export function LiteratureView({
     hkButterflyNotesBundle,
     cnOdoClassicsBundle,
     cnButtMonoBundle,
+    hkuLarvaeBundle,
   ]);
 
   // Apply incoming jump from SpeciesDetailModal or TreeOfLifeView
@@ -1015,6 +1086,9 @@ export function LiteratureView({
         (targetCol === 'cn-dielei' || targetCol === 'cn-huidie') &&
         !cnButtMonoBundle
       ) {
+        return;
+      }
+      if (targetCol === 'hku-odonata-larvae' && !hkuLarvaeBundle) {
         return;
       }
       if (
@@ -1089,8 +1163,10 @@ export function LiteratureView({
                                     ? (cnButtMonoBundle?.chapters ?? []).filter(
                                         (c) => c.id.startsWith('huidie')
                                       )
-                                    : dfBooksFull?.collections[targetCol]
-                                        ?.chapters ?? [];
+                                    : targetCol === 'hku-odonata-larvae'
+                                      ? hkuLarvaeBundle?.chapters ?? []
+                                      : dfBooksFull?.collections[targetCol]
+                                          ?.chapters ?? [];
     if (pool.length === 0) return;
 
     const matchIssue =
@@ -1132,6 +1208,7 @@ export function LiteratureView({
     hkButterflyNotesBundle,
     cnOdoClassicsBundle,
     cnButtMonoBundle,
+    hkuLarvaeBundle,
     activeCollection,
     onConsumeJump,
   ]);
@@ -1493,7 +1570,10 @@ export function LiteratureView({
       loadingCnOdoClassics) ||
     ((activeCollection === 'cn-dielei' || activeCollection === 'cn-huidie') &&
       !cnButtMonoBundle &&
-      loadingCnButtMono);
+      loadingCnButtMono) ||
+    (activeCollection === 'hku-odonata-larvae' &&
+      !hkuLarvaeBundle &&
+      loadingHkuLarvae);
 
   const activeCnPlates =
     activeCollection === 'cn-spiders-2017'
@@ -1503,7 +1583,9 @@ export function LiteratureView({
         : activeCollection === 'hksc-birds' ||
             activeCollection === 'cn-birds-2021'
           ? cnBirdsPlates
-          : cnButterfliesPlates;
+          : activeCollection === 'hku-odonata-larvae'
+            ? hkuLarvaePlates
+            : cnButterfliesPlates;
 
   const isActiveCnPlatesLoading =
     (activeCollection === 'cn-spiders-2017' &&
@@ -1516,6 +1598,9 @@ export function LiteratureView({
       activeCollection === 'cn-birds-2021') &&
       cnBirdsPlates.length === 0 &&
       loadingCnBirdsPlates) ||
+    (activeCollection === 'hku-odonata-larvae' &&
+      hkuLarvaePlates.length === 0 &&
+      loadingHkuLarvaePlates) ||
     (activeCollection === 'cn-butterflies-1998' &&
       cnButterfliesPlates.length === 0 &&
       loadingCnButterfliesPlates);
@@ -1619,9 +1704,11 @@ export function LiteratureView({
                                           ? '《中國蝶類志》上・下冊（周堯 主編）'
                                           : activeCollection === 'cn-huidie'
                                             ? '《中國灰蝶志》（王敏、范驍凌 著）'
-                                            : activeCollection === 'dragonflies-2004'
-                                              ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
-                                              : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
+                                            : activeCollection === 'hku-odonata-larvae'
+                                              ? 'HKU 香港蜻蜓稚蟲（水蠆）圖鑑（School of Biological Sciences, HKU）'
+                                              : activeCollection === 'dragonflies-2004'
+                                                ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
+                                                : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
               {activeCollection === 'hk-biodiversity' ? (
@@ -1809,6 +1896,20 @@ export function LiteratureView({
                 ) : (
                   '正在按需解密中國蝶類經典專著全文與檢索表…'
                 )
+              ) : activeCollection === 'hku-odonata-larvae' ? (
+                hkuLarvaeBundle ? (
+                  <>
+                    原整收錄香港大學生物科學學院{' '}
+                    <strong className="text-teal-700 dark:text-teal-300">
+                      {hkuLarvaeBundle.totalSpecies} 種
+                    </strong>{' '}
+                    香港蜻蜓與豆娘稚蟲（水蠆）鑑定指南（香港 2021 名錄配對 {hkuLarvaeBundle.matchedHkCount}{' '}
+                    種）、{hkuLarvaeBundle.totalOverviewPlates} 幅解剖對比圖版及{' '}
+                    {hkuLarvaeBundle.totalSpeciesPhotos} 張顯微照片（點擊物種詳情頁可按需解密原圖）
+                  </>
+                ) : (
+                  '正在按需解密 HKU 香港蜻蜓稚蟲圖鑑…'
+                )
               ) : dfBooksFull ? (
                 <>
                   收錄 {dfBooksFull.collections[activeCollection].totalChapters}{' '}
@@ -1826,20 +1927,47 @@ export function LiteratureView({
             </p>
           </div>
 
-          <div className="relative w-full sm:w-80">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                activeCollection === 'hk-biodiversity'
-                  ? '跨 26 期搜尋全文／學名／中文名／關鍵字…'
-                  : '於本書搜尋全文／學名／舊名／地點／關鍵字…'
-              }
-              aria-label="全文搜尋文獻庫"
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
-            />
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <div className="relative flex-1 sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  activeCollection === 'hk-biodiversity'
+                    ? '跨 26 期搜尋全文／學名／中文名／關鍵字…'
+                    : '於本書搜尋全文／學名／舊名／地點／關鍵字…'
+                }
+                aria-label="全文搜尋文獻庫"
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              />
+            </div>
+            {onOpenGlossary && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenGlossary({
+                    initialTab: 'dictionary',
+                    initialCategory:
+                      activeGroupId === 'birds'
+                        ? 'birds'
+                        : activeGroupId === 'dragonflies'
+                          ? 'odonata'
+                          : activeGroupId === 'butterflies'
+                            ? 'butterflies'
+                            : activeGroupId === 'spiders'
+                              ? 'spiders'
+                              : 'all',
+                  })
+                }
+                title="即時查閱中英專有名詞詞典與形態形容詞"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                詞典
+              </button>
+            )}
           </div>
         </div>
 
@@ -2077,7 +2205,8 @@ export function LiteratureView({
                     activeCollection === 'cn-dragonflies-2019' ||
                     activeCollection === 'hksc-birds' ||
                     activeCollection === 'cn-birds-2021' ||
-                    activeCollection === 'cn-butterflies-1998') && (
+                    activeCollection === 'cn-butterflies-1998' ||
+                    activeCollection === 'hku-odonata-larvae') && (
                     <button
                       type="button"
                       onClick={() => setViewMode('cn-plates')}
@@ -2095,7 +2224,9 @@ export function LiteratureView({
                           : activeCollection === 'hksc-birds' ||
                               activeCollection === 'cn-birds-2021'
                             ? '鳥類羽區／形態圖版'
-                            : '形態與 12 科翅脈線描圖版'}
+                            : activeCollection === 'hku-odonata-larvae'
+                              ? 'HKU 稚蟲 13 幅解剖對比圖版'
+                              : '形態與 12 科翅脈線描圖版'}
                     </button>
                   )}
                 </div>

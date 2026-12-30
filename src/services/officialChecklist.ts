@@ -25,6 +25,10 @@ import type {
   HkButterflyNoteFamilyProfile,
   HkButterflyNotesBundle,
   HkButterflyNoteSpeciesAccount,
+  HkuOdonataLarvaAccount,
+  HkuOdonataLarvaeIndexBundle,
+  HkuOdonataLarvaePhotosBundle,
+  HkuOdonataLarvaePlatesBundle,
   WinklerBirdFamilyProfile,
   WorldBirdMonographsBundle,
   DragonflyBookSpeciesAccount,
@@ -137,6 +141,10 @@ let cnOdonataClassicsPromise: Promise<CnOdonataClassicsBundle> | null = null;
 let cnButterflyMonographsPromise: Promise<CnButterflyMonographsBundle> | null = null;
 let worldBirdMonographsPromise: Promise<WorldBirdMonographsBundle> | null = null;
 let hkButterflyNotesPromise: Promise<HkButterflyNotesBundle> | null = null;
+let hkuOdonataLarvaeIndexPromise: Promise<HkuOdonataLarvaeIndexBundle> | null = null;
+let hkuOdonataLarvaePlatesPromise: Promise<HkuOdonataLarvaePlatesBundle> | null = null;
+let hkuOdonataAnisopteraPhotosPromise: Promise<HkuOdonataLarvaePhotosBundle> | null = null;
+let hkuOdonataZygopteraPhotosPromise: Promise<HkuOdonataLarvaePhotosBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -181,6 +189,10 @@ export function clearOfficialChecklistCache(): void {
   cnButterflyMonographsPromise = null;
   worldBirdMonographsPromise = null;
   hkButterflyNotesPromise = null;
+  hkuOdonataLarvaeIndexPromise = null;
+  hkuOdonataLarvaePlatesPromise = null;
+  hkuOdonataAnisopteraPhotosPromise = null;
+  hkuOdonataZygopteraPhotosPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -1925,6 +1937,86 @@ export function findButterflyMonographKeys(
   return idxs
     .map((i) => bundle.keys[i])
     .filter((k): k is ClassicDichotomousKey => Boolean(k));
+}
+
+export function loadHkuOdonataLarvaeIndex(): Promise<HkuOdonataLarvaeIndexBundle> {
+  if (!hkuOdonataLarvaeIndexPromise) {
+    hkuOdonataLarvaeIndexPromise = fetchDecryptedVaultShard<HkuOdonataLarvaeIndexBundle>(
+      'vault-hku-odonata-larvae-index.enc.json'
+    ).catch((err) => {
+      hkuOdonataLarvaeIndexPromise = null;
+      throw err;
+    });
+  }
+  return hkuOdonataLarvaeIndexPromise;
+}
+
+export function loadHkuOdonataLarvaePlates(): Promise<HkuOdonataLarvaePlatesBundle> {
+  if (!hkuOdonataLarvaePlatesPromise) {
+    hkuOdonataLarvaePlatesPromise = fetchDecryptedVaultShard<HkuOdonataLarvaePlatesBundle>(
+      'vault-hku-odonata-larvae-plates.enc.json'
+    ).catch((err) => {
+      hkuOdonataLarvaePlatesPromise = null;
+      throw err;
+    });
+  }
+  return hkuOdonataLarvaePlatesPromise;
+}
+
+export function loadHkuOdonataLarvaePhotos(
+  suborder: 'Anisoptera' | 'Zygoptera'
+): Promise<HkuOdonataLarvaePhotosBundle> {
+  if (suborder === 'Anisoptera') {
+    if (!hkuOdonataAnisopteraPhotosPromise) {
+      hkuOdonataAnisopteraPhotosPromise = fetchDecryptedVaultShard<HkuOdonataLarvaePhotosBundle>(
+        'vault-hku-odonata-larvae-anisoptera-photos.enc.json'
+      ).catch((err) => {
+        hkuOdonataAnisopteraPhotosPromise = null;
+        throw err;
+      });
+    }
+    return hkuOdonataAnisopteraPhotosPromise;
+  }
+  if (!hkuOdonataZygopteraPhotosPromise) {
+    hkuOdonataZygopteraPhotosPromise = fetchDecryptedVaultShard<HkuOdonataLarvaePhotosBundle>(
+      'vault-hku-odonata-larvae-zygoptera-photos.enc.json'
+    ).catch((err) => {
+      hkuOdonataZygopteraPhotosPromise = null;
+      throw err;
+    });
+  }
+  return hkuOdonataZygopteraPhotosPromise;
+}
+
+export function findHkuLarvaAccountForSpecies(
+  bundle: HkuOdonataLarvaeIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): HkuOdonataLarvaAccount | null {
+  const tryKey = (raw?: string): HkuOdonataLarvaAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return null;
+    const exactId = bundle.bySci[cleaned.toLowerCase()];
+    if (exactId) {
+      return bundle.accounts.find((a) => a.id === exactId) ?? null;
+    }
+    const binId = bundle.bySci[normalizeBinomialKey(cleaned)];
+    if (binId) {
+      return bundle.accounts.find((a) => a.id === binId) ?? null;
+    }
+    return null;
+  };
+  const direct = tryKey(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      const found = tryKey(m ? m[0] : s);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 export function resolveOfficialInsectForHostRow(

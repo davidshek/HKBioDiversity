@@ -222,15 +222,15 @@ function extractKeys(bookId, bookTitleZh, pages, startPage, defaultFamily = '') 
       .replace(/[，,、。;；]+$/g, '')
       .trim();
 
-    // Refine genus/tribe/subfamily from lines just before the key heading
-    for (let k = Math.max(0, localHeaderIdx - 8); k < localHeaderIdx; k++) {
+    // Refine genus/tribe/subfamily from lines just before the key heading (using strict cleaners!)
+    for (let k = Math.max(0, localHeaderIdx - 12); k < localHeaderIdx; k++) {
       const pl = pageLines[k];
-      const sfm = pl.match(/([\u4e00-\u9fff]{2,8}亞科)/);
-      if (sfm) curSubfamilyZh = sfm[1];
-      const trm = pl.match(/([\u4e00-\u9fff]{2,8}族)/);
-      if (trm) curTribeZh = trm[1];
-      const gm = pl.match(/([\u4e00-\u9fff]{1,8}屬)\s*[（(\s]*([A-Z][a-z]{2,22})\b/);
-      if (gm && !gm[2].endsWith('idae') && !gm[2].endsWith('inae') && !gm[2].endsWith('ini')) {
+      const sfm = extractSubfam(pl);
+      if (sfm && !/(?:是|灰蝶科中|叉一大|另一|較大)/.test(sfm)) curSubfamilyZh = sfm;
+      const trm = extractTribe(pl);
+      if (trm) curTribeZh = trm;
+      const gm = pl.match(/([\u4e00-\u9fff]{1,6}屬)\s*[（(\s]*([A-Z][a-z]{2,22})\b/);
+      if (gm && !/(?:本屬|此屬|該屬|分屬|這個|一個)/.test(gm[1]) && !gm[2].endsWith('idae') && !gm[2].endsWith('inae') && !gm[2].endsWith('ini')) {
         curGenusZh = gm[1];
         curGenus = gm[2];
       }
@@ -242,57 +242,99 @@ function extractKeys(bookId, bookTitleZh, pages, startPage, defaultFamily = '') 
       .filter(Boolean);
     const lines = [...pageLines.slice(localHeaderIdx + 1), ...nextLines];
 
-    const couplets = [];
-    let curNum = 0;
-    let leadA = '';
-    let resultA = '';
+    const cleanResult = (str) =>
+      str
+        .replace(/^[\s●•·・…⋯\.\-—:：]+/, '')
+        .replace(/[\s●•·・…⋯]+$/, '')
+        .trim();
+    const cleanLead = (str) =>
+      str
+        .replace(/[\s●•·・…⋯\.]+$/, '')
+        .replace(/^\s*[●•·・]+\s*/, '')
+        .trim();
 
     const splitLeadResult = (str) => {
-      const dotSplit = str.split(/[⋯•·…\.]{3,}/);
-      if (dotSplit.length >= 2) {
-        return [dotSplit[0].trim(), dotSplit.slice(1).join(' ').trim()];
+      const normalized = str.replace(/[⋯•·…\.●・]{3,}/g, ' ||| ');
+      const parts = normalized.split(' ||| ');
+      if (parts.length >= 2) {
+        return [cleanLead(parts[0]), cleanResult(parts.slice(1).join(' '))];
       }
-      const tailNum = str.match(/^(.{8,}?)\s+(\d{1,2})$/);
-      if (tailNum) return [tailNum[1].trim(), tailNum[2]];
-      return [str.trim(), ''];
+      const tailBullet = str.match(/^(.{6,}?)\s*[•・]\s*(.+)$/);
+      if (tailBullet) return [cleanLead(tailBullet[1]), cleanResult(tailBullet[2])];
+      const tailNum = str.match(/^(.{6,}?)\s+(\d{1,2})\.?$/);
+      if (tailNum) return [cleanLead(tailNum[1]), tailNum[2]];
+      return [cleanLead(str), ''];
+    };
+
+    const rawLeads = [];
+    let currentEntry = null;
+    const flushEntry = () => {
+      if (!currentEntry) return;
+      const [desc, res] = splitLeadResult(currentEntry.raw);
+      if (desc.length >= 2) rawLeads.push({ num: currentEntry.num, desc, res });
+      currentEntry = null;
     };
 
     for (let j = 0; j < Math.min(lines.length, 95); j++) {
       const line = lines[j];
-      if (/^圖\s*\d+/.test(line)) continue;
+      // Stop cleanly at English translation key, next species heading, or page headers
+      if (/^Key\s+to\s+/i.test(line) && rawLeads.length >= 2) break;
+      if (/^\d{2,4}[.．、]\s*[\u4e00-\u9fff]{2,}/.test(line) && rawLeads.length >= 2) break;
+      if (/^圖\s*\d+|^Fig\.\s*\d+/i.test(line)) {
+        if (rawLeads.length >= 2) break;
+        continue;
+      }
+      if (/BUTTERFLIES\s+FAUNA|中國灰蝶志|中國蝶類志/.test(line)) continue;
+      if (/^[7］\]\[•·\s]*\d{2,4}$/.test(line)) continue;
       if (/^(?:18|19|20)\d\d[.,．\s]/.test(line)) continue;
-      const mNum = line.match(/^(\d{1,2})\s*(?:\((\d{1,2})\))?[．.、\s]+(.+)$/);
+      if (isCleanKeyHeading(line) && rawLeads.length >= 2) break;
+
+      const mNum = line.match(/^(\d{1,2})\s*(?:\((\d{1,2})\))?[．.、\s]*([^\d].+)$/);
       if (mNum) {
         const parsedNum = parseInt(mNum[1], 10);
-        if (couplets.length === 0 && !leadA && parsedNum !== 1) continue;
-        curNum = parsedNum;
-        const [desc, res] = splitLeadResult(mNum[3]);
-        if (!leadA) {
-          leadA = desc;
-          resultA = res;
-        } else {
-          couplets.push({
-            number: String(curNum),
-            leadA,
-            resultA: resultA || String(curNum + 1),
-            leadB: desc,
-            resultB: res || '續下項',
-          });
-          leadA = '';
-          resultA = '';
+        if (rawLeads.length === 0 && !currentEntry && parsedNum !== 1) continue;
+        if (parsedNum === 1 && rawLeads.some((l) => l.num >= 2)) break;
+        flushEntry();
+        currentEntry = { num: parsedNum, raw: mNum[3].trim() };
+        const [, resNow] = splitLeadResult(currentEntry.raw);
+        if (resNow) flushEntry();
+      } else {
+        if (currentEntry) {
+          const [, curRes] = splitLeadResult(currentEntry.raw);
+          if (!curRes || /^[●•·・…⋯\.]{2,}/.test(line)) {
+            currentEntry.raw += ` ${line}`;
+            const [, resAfter] = splitLeadResult(currentEntry.raw);
+            if (resAfter) flushEntry();
+            continue;
+          }
+          flushEntry();
         }
-      } else if (leadA && line.length >= 6 && !/^[\d\s\-—]+$/.test(line)) {
-        const [desc, res] = splitLeadResult(line);
-        couplets.push({
-          number: String(curNum),
-          leadA,
-          resultA: resultA || String(curNum + 1),
-          leadB: desc,
-          resultB: res || '續下項',
-        });
-        leadA = '';
-        resultA = '';
+        if (rawLeads.length > 0 && line.length >= 3 && !/^[\d\s\-—•·●]+$/.test(line)) {
+          const prevNum = rawLeads[rawLeads.length - 1].num;
+          currentEntry = { num: prevNum, raw: line };
+          const [, resNow] = splitLeadResult(currentEntry.raw);
+          if (resNow) flushEntry();
+        }
       }
+      if (rawLeads.length >= 56) break;
+    }
+    flushEntry();
+
+    const couplets = [];
+    for (let idx = 0; idx + 1 < rawLeads.length; idx += 2) {
+      const a = rawLeads[idx];
+      const b = rawLeads[idx + 1];
+      if (!a.desc || a.desc.length < 3 || !b.desc || b.desc.length < 3) continue;
+      if (/^[●•·・\.\s\d]+$/.test(a.desc) || /^[●•·・\.\s\d]+$/.test(b.desc)) continue;
+      if (/BUTTERFLIES\s+FAUNA|中國灰蝶志/.test(a.desc) || /BUTTERFLIES\s+FAUNA|中國灰蝶志/.test(b.desc)) continue;
+      const numStr = String(a.num || couplets.length + 1);
+      couplets.push({
+        number: numStr,
+        leadA: a.desc,
+        resultA: a.res || String((a.num || couplets.length + 1) + 1),
+        leadB: b.desc,
+        resultB: b.res || '續下項',
+      });
       if (couplets.length >= 28) break;
     }
 
