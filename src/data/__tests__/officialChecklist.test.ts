@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  findButterflyMonographAccounts,
+  findButterflyMonographKeys,
   findCnBirdAccount,
   findCnBirdFamilyOverview,
   findCnBirdOrderOverview,
@@ -13,8 +15,12 @@ import {
   findDragonflyBookAccount,
   findHkscBirdAccount,
   findHkscBirdFamilyProfiles,
+  findOdonataClassicAccounts,
+  findOdonataClassicKeys,
   findReelsAssessmentForSpecies,
   findTwButterflyAccount,
+  findWaterbirdPlatesForFamily,
+  findWaterbirdPlatesForSpecies,
   matchCuratedSpeciesId,
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
@@ -23,8 +29,11 @@ import { buildTreeOfLife } from '../../services/treeOfLifeBuilder';
 import type {
   CnBirdsIndexBundle,
   CnButterfliesIndexBundle,
+  CnButterflyMonographsBundle,
   CnDragonfliesIndexBundle,
+  CnOdonataClassicsBundle,
   CnSpidersIndexBundle,
+  CnWaterbirdsIndexBundle,
   CollinsBirdsBundle,
   DragonflyBooksIndexBundle,
   HostRelationRecord,
@@ -211,11 +220,11 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
 
-    // Verify all 33 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    // Verify all 37 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
     const encFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'data'))
       .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
-    expect(encFiles.length).toBe(33);
+    expect(encFiles.length).toBe(37);
     expect(encFiles).toContain('vault-vn-odonata.enc.json');
     expect(encFiles).toContain('vault-sssi.enc.json');
     expect(encFiles).toContain('vault-sssi-maps.enc.json');
@@ -236,6 +245,10 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(encFiles).toContain('vault-cn-butterflies-plates.enc.json');
     expect(encFiles).toContain('vault-collins-birds.enc.json');
     expect(encFiles).toContain('vault-tw-butterflies.enc.json');
+    expect(encFiles).toContain('vault-cn-waterbirds-index.enc.json');
+    expect(encFiles).toContain('vault-cn-waterbirds-plates.enc.json');
+    expect(encFiles).toContain('vault-cn-odonata-classics.enc.json');
+    expect(encFiles).toContain('vault-cn-butterfly-monographs.enc.json');
     const salts = new Set(
       encFiles.map((f) => {
         const parsed = JSON.parse(
@@ -713,5 +726,146 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(
       findCnButterflyGenusProfile(mockCnButt, 'Teinopalpus')?.zhName
     ).toBe('喙鳳蝶屬');
+  });
+
+  it('resolves v2.23.0 Waterbird plates, Odonata Classics & Butterfly Monographs accounts and keys', () => {
+    const mockWb: CnWaterbirdsIndexBundle = {
+      generatedAt: '2026-12-30T00:00:00Z',
+      sourceTitle: '《中國水鳥觀察手冊三部曲》',
+      authors: '鳥類圖鑑繪畫學習小組',
+      totalVolumes: 3,
+      totalPlates: 1,
+      totalMatchedSpecies: 1,
+      hkMatchedSpeciesCount: 1,
+      volumes: [],
+      pages: [
+        {
+          id: 'waders-p12',
+          volumeId: 'waders',
+          volumeZh: '《中國涉禽觀察手冊》',
+          page: 12,
+          titleZh: '黑臉琵鷺辨識圖版',
+          ocrTextZh: '黑臉琵鷺 Platalea minor',
+          speciesMatches: [
+            {
+              scientificName: 'Platalea minor',
+              zhName: '黑臉琵鷺',
+              family: 'Threskiornithidae',
+              inHK: true,
+            },
+          ],
+          families: ['Threskiornithidae'],
+        },
+      ],
+      bySci: { 'platalea minor': ['waders-p12'] },
+      byFamily: { threskiornithidae: ['waders-p12'] },
+      chapters: [],
+    };
+    expect(findWaterbirdPlatesForSpecies(mockWb, 'Platalea minor')).toHaveLength(1);
+    expect(findWaterbirdPlatesForFamily(mockWb, 'Threskiornithidae')[0]?.id).toBe('waders-p12');
+
+    const mockOdo: CnOdonataClassicsBundle = {
+      generatedAt: '2026-12-30T00:00:00Z',
+      books: [],
+      totalSpeciesEntries: 1,
+      uniqueSpeciesCount: 1,
+      hkMatchedCount: 1,
+      vnMatchedCount: 0,
+      totalKeys: 1,
+      accounts: [
+        {
+          id: 'gomphidae-leptogomphus-elegans',
+          bookId: 'gomphidae',
+          bookTitleZh: '《中國春蜓分類》',
+          scientificName: 'Leptogomphus elegans',
+          zhName: '香港纖春蜓',
+          family: 'Gomphidae',
+          familyZh: '春蜓科',
+          genus: 'Leptogomphus',
+          descriptionZh: '春蜓科纖春蜓屬特徵記述。',
+          bookPage: 306,
+          chapterId: 'gomphidae-ch-07',
+          inHK: true,
+        },
+      ],
+      bySci: { 'leptogomphus elegans': [0] },
+      keys: [
+        {
+          id: 'gomphidae-key-1',
+          bookId: 'gomphidae',
+          bookTitleZh: '《中國春蜓分類》',
+          targetRank: 'family',
+          targetName: 'Gomphidae',
+          titleZh: '春蜓科分屬檢索表',
+          couplets: [
+            {
+              number: '1',
+              leadA: '三角室具橫脈',
+              resultA: '2',
+              leadB: '三角室無橫脈',
+              resultB: 'Leptogomphus',
+            },
+          ],
+          bookPage: 60,
+          chapterId: 'gomphidae-ch-02',
+        },
+      ],
+      keysByTarget: { 'family:gomphidae': [0] },
+      chapters: [],
+    };
+    expect(findOdonataClassicAccounts(mockOdo, 'Leptogomphus elegans')).toHaveLength(1);
+    expect(findOdonataClassicKeys(mockOdo, 'family', 'Gomphidae')).toHaveLength(1);
+
+    const mockButt: CnButterflyMonographsBundle = {
+      generatedAt: '2026-12-30T00:00:00Z',
+      books: [],
+      totalSpeciesEntries: 1,
+      uniqueSpeciesCount: 1,
+      hkMatchedCount: 1,
+      totalKeys: 1,
+      accounts: [
+        {
+          id: 'huidie-curetis-acuta',
+          bookId: 'huidie',
+          bookTitleZh: '《中國灰蝶志》',
+          scientificName: 'Curetis acuta',
+          zhName: '銀灰蝶',
+          family: 'Lycaenidae',
+          familyZh: '灰蝶科',
+          genus: 'Curetis',
+          descriptionZh: '翅背面黑褐色具大塊橙紅斑。',
+          hostPlantsZh: '豆科水黃皮屬植物。',
+          bookPage: 88,
+          chapterId: 'huidie-ch-02',
+          inHK: true,
+        },
+      ],
+      bySci: { 'curetis acuta': [0] },
+      keys: [
+        {
+          id: 'huidie-key-1',
+          bookId: 'huidie',
+          bookTitleZh: '《中國灰蝶志》',
+          targetRank: 'family',
+          targetName: 'Lycaenidae',
+          titleZh: '灰蝶科亞科檢索表',
+          couplets: [
+            {
+              number: '1',
+              leadA: '翅反面銀白色',
+              resultA: '銀灰蝶亞科 Curetinae',
+              leadB: '翅反面非純銀白',
+              resultB: '2',
+            },
+          ],
+          bookPage: 30,
+          chapterId: 'huidie-ch-01',
+        },
+      ],
+      keysByTarget: { 'family:lycaenidae': [0] },
+      chapters: [],
+    };
+    expect(findButterflyMonographAccounts(mockButt, 'Curetis acuta')[0]?.hostPlantsZh).toContain('水黃皮');
+    expect(findButterflyMonographKeys(mockButt, 'family', 'Lycaenidae')).toHaveLength(1);
   });
 });

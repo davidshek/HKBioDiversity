@@ -625,7 +625,13 @@ export interface LiteratureJumpRequest {
     | 'cn-birds-2021'
     | 'cn-butterflies-1998'
     | 'collins-birds'
-    | 'tw-butterflies';
+    | 'tw-butterflies'
+    | 'cn-waterbirds'
+    | 'odo-1984'
+    | 'odo-2007'
+    | 'cn-gomphidae'
+    | 'cn-dielei'
+    | 'cn-huidie';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -941,7 +947,12 @@ export interface BuiltinDichotomousKey extends DichotomousKey {
     | 'dragonflies-2004'
     | 'dragonflies-1995'
     | 'spiders-2007'
-    | 'cn-butterflies-1998';
+    | 'cn-butterflies-1998'
+    | 'odo-1984'
+    | 'odo-2007'
+    | 'cn-gomphidae'
+    | 'cn-dielei'
+    | 'cn-huidie';
   bookPage: number;
 }
 
@@ -1618,4 +1629,130 @@ export interface RecentSpeciesRecord {
   pinned: boolean;
   viewCount: number;
   lastViewedAt: string;
+}
+
+// ── v2.23.0: Waterbird Trilogy, Odonata Classics & Butterfly Monographs ───────
+export interface CnWaterbirdPlatePage {
+  id: string;
+  volumeId: 'seabirds' | 'waders' | 'waterfowl';
+  volumeZh: string;
+  page: number;
+  titleZh: string;
+  ocrTextZh: string;
+  speciesMatches: Array<{
+    scientificName: string;
+    zhName: string;
+    family: string;
+    inHK: boolean;
+  }>;
+  families: string[];
+}
+
+export interface CnWaterbirdsIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  authors: string;
+  totalVolumes: number;
+  totalPlates: number;
+  totalMatchedSpecies: number;
+  hkMatchedSpeciesCount: number;
+  volumes: Array<{
+    id: 'seabirds' | 'waders' | 'waterfowl';
+    titleZh: string;
+    titleEn: string;
+    shortLabel: string;
+    pageCount: number;
+  }>;
+  pages: CnWaterbirdPlatePage[];
+  bySci: Record<string, string[]>;
+  byFamily: Record<string, string[]>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface CnWaterbirdsPlatesBundle {
+  generatedAt: string;
+  totalPlates: number;
+  platesById: Record<string, string>;
+}
+
+export interface ClassicMonographSpeciesAccount {
+  id: string;
+  bookId: 'odo1984' | 'odo2007' | 'gomphidae' | 'dielei' | 'huidie';
+  bookTitleZh: string;
+  scientificName: string;
+  zhName: string;
+  synonyms?: string[];
+  family?: string;
+  familyZh?: string;
+  genus?: string;
+  descriptionZh: string;
+  hostPlantsZh?: string;
+  distributionZh?: string;
+  bookPage: number;
+  chapterId: string;
+  inHK?: boolean;
+  inVN?: boolean;
+}
+
+export interface ClassicDichotomousKey {
+  id: string;
+  bookId: 'odo1984' | 'odo2007' | 'gomphidae' | 'dielei' | 'huidie';
+  bookTitleZh: string;
+  targetRank: 'order' | 'family' | 'subfamily' | 'genus';
+  targetName: string;
+  titleZh: string;
+  couplets: Array<{
+    number: string;
+    leadA: string;
+    resultA: string;
+    leadB: string;
+    resultB: string;
+  }>;
+  bookPage: number;
+  chapterId: string;
+}
+
+export interface CnOdonataClassicsBundle {
+  generatedAt: string;
+  books: Array<{
+    id: 'odo1984' | 'odo2007' | 'gomphidae';
+    titleZh: string;
+    authors: string;
+    year: string;
+    pageCount: number;
+    speciesCount: number;
+    keyCount: number;
+  }>;
+  totalSpeciesEntries: number;
+  uniqueSpeciesCount: number;
+  hkMatchedCount: number;
+  vnMatchedCount: number;
+  totalKeys: number;
+  accounts: ClassicMonographSpeciesAccount[];
+  bySci: Record<string, number[]>;
+  keys: ClassicDichotomousKey[];
+  keysByTarget: Record<string, number[]>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface CnButterflyMonographsBundle {
+  generatedAt: string;
+  books: Array<{
+    id: 'dielei' | 'huidie';
+    titleZh: string;
+    authors: string;
+    year: string;
+    pageCount: number;
+    speciesCount: number;
+    keyCount: number;
+  }>;
+  totalSpeciesEntries: number;
+  uniqueSpeciesCount: number;
+  hkMatchedCount: number;
+  totalKeys: number;
+  accounts: ClassicMonographSpeciesAccount[];
+  bySci: Record<string, number[]>;
+  keys: ClassicDichotomousKey[];
+  keysByTarget: Record<string, number[]>;
+  chapters: LiteratureIssueFull[];
 }

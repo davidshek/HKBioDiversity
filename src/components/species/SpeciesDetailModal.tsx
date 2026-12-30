@@ -51,6 +51,7 @@ import {
 } from '../../services/regionRegistry';
 import {
   buildOfficialRecordForDragonflyProfile,
+  findButterflyMonographAccounts,
   findCnBirdAccount,
   findCnButterflyGenusProfile,
   findCnDragonflyAccount,
@@ -64,15 +65,21 @@ import {
   findHkbihProfile,
   findHkscBirdAccount,
   findLiteratureEntryForSpecies,
+  findOdonataClassicAccounts,
   findOfficialSpeciesForCurated,
   findReelsAssessmentForSpecies,
   findTwButterflyAccount,
+  findWaterbirdPlatesForSpecies,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
   loadCnBirdsIndex,
   loadCnButterfliesIndex,
+  loadCnButterflyMonographs,
   loadCnDragonfliesIndex,
+  loadCnOdonataClassics,
   loadCnSpidersIndex,
+  loadCnWaterbirdsIndex,
+  loadCnWaterbirdsPlates,
   loadCollinsBirdsBundle,
   loadDragonflyBooksIndex,
   loadDragonflyGuide,
@@ -95,10 +102,12 @@ import {
 import { getSpeciesPhotoSummary } from '../../services/speciesPhotoProgressStorage';
 import type {
   Citation,
+  ClassicMonographSpeciesAccount,
   CnBirdAccount,
   CnButterflyGenusProfile,
   CnDragonflySpeciesAccount,
   CnSpiderSpeciesAccount,
+  CnWaterbirdPlatePage,
   CollinsBirdSpeciesAccount,
   DragonflyBookSpeciesAccount,
   DragonflyGuideBundle,
@@ -320,6 +329,22 @@ export function SpeciesDetailModal({
     useState<CollinsBirdSpeciesAccount | null>(null);
   const [twButterflyAccount, setTwButterflyAccount] =
     useState<TwButterflySpeciesAccount | null>(null);
+  const [waterbirdPlates, setWaterbirdPlates] = useState<
+    CnWaterbirdPlatePage[]
+  >([]);
+  const [loadingWaterbirdPlateId, setLoadingWaterbirdPlateId] = useState<
+    string | null
+  >(null);
+  const [zoomedWaterbirdPlate, setZoomedWaterbirdPlate] = useState<{
+    title: string;
+    dataUri: string;
+  } | null>(null);
+  const [odonataClassicAccounts, setOdonataClassicAccounts] = useState<
+    ClassicMonographSpeciesAccount[]
+  >([]);
+  const [butterflyMonoAccounts, setButterflyMonoAccounts] = useState<
+    ClassicMonographSpeciesAccount[]
+  >([]);
 
   const activeOfficial = officialSpecies ?? autoOfficial;
 
@@ -698,6 +723,21 @@ export function SpeciesDetailModal({
       .catch(() => {
         if (!cancelled) setCnDragonflyAccount(null);
       });
+
+    loadCnOdonataClassics()
+      .then((classics) => {
+        if (cancelled) return;
+        setOdonataClassicAccounts(
+          findOdonataClassicAccounts(
+            classics,
+            scientificName,
+            activeOfficial?.synonyms
+          )
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setOdonataClassicAccounts([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -949,6 +989,7 @@ export function SpeciesDetailModal({
       setHkscBirdAccount(null);
       setCnBirdAccount(null);
       setCollinsBirdAccount(null);
+      setWaterbirdPlates([]);
       return;
     }
     let cancelled = false;
@@ -1000,6 +1041,21 @@ export function SpeciesDetailModal({
       .catch(() => {
         if (!cancelled) setCollinsBirdAccount(null);
       });
+
+    loadCnWaterbirdsIndex()
+      .then((wb) => {
+        if (cancelled) return;
+        setWaterbirdPlates(
+          findWaterbirdPlatesForSpecies(
+            wb,
+            scientificName,
+            activeOfficial?.synonyms
+          )
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setWaterbirdPlates([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -1015,6 +1071,7 @@ export function SpeciesDetailModal({
     if (!isLepidoptera || !genusName) {
       setCnButterflyGenusProfile(null);
       setTwButterflyAccount(null);
+      setButterflyMonoAccounts([]);
       return;
     }
     let cancelled = false;
@@ -1047,6 +1104,20 @@ export function SpeciesDetailModal({
       })
       .catch(() => {
         if (!cancelled) setTwButterflyAccount(null);
+      });
+    loadCnButterflyMonographs()
+      .then((mono) => {
+        if (cancelled) return;
+        setButterflyMonoAccounts(
+          findButterflyMonographAccounts(
+            mono,
+            scientificName,
+            activeOfficial?.synonyms
+          )
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setButterflyMonoAccounts([]);
       });
     return () => {
       cancelled = true;
@@ -2501,6 +2572,71 @@ export function SpeciesDetailModal({
             </section>
           )}
 
+          {/* v2.23.0: Collapsible Chinese Odonata Classic Monographs Accordion (1984 / 2007 / Gomphidae) */}
+          {odonataClassicAccounts.length > 0 && (
+            <section
+              aria-label="中國蜻蜓經典專著補充檔案"
+              className="rounded-xl border border-teal-500/35 bg-[var(--bg-surface)] p-3.5 shadow-xs space-y-2"
+            >
+              <h3 className="flex items-center gap-1.5 font-serif-editorial text-xs font-bold text-[var(--text-primary)]">
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                經典蜻蜓專著補充檔案（共 {odonataClassicAccounts.length} 筆 · 點按展開）
+              </h3>
+              <div className="space-y-1.5">
+                {odonataClassicAccounts.map((acc) => {
+                  const colId =
+                    acc.bookId === 'odo1984'
+                      ? 'odo-1984'
+                      : acc.bookId === 'odo2007'
+                        ? 'odo-2007'
+                        : 'cn-gomphidae';
+                  return (
+                    <details
+                      key={acc.id}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                    >
+                      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-semibold text-[var(--text-primary)]">
+                        <span>
+                          {acc.bookTitleZh} · P.{acc.bookPage}（{acc.zhName}）
+                        </span>
+                        <span className="text-[10px] font-normal text-[var(--accent-primary)]">
+                          展開全文 ▾
+                        </span>
+                      </summary>
+                      <div className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2 leading-relaxed text-[var(--text-secondary)]">
+                        <p className="whitespace-pre-wrap">{acc.descriptionZh}</p>
+                        {acc.distributionZh && (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            <strong>分佈：</strong>
+                            {acc.distributionZh}
+                          </p>
+                        )}
+                        {onJumpToLiterature && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onJumpToLiterature({
+                                collectionId: colId,
+                                issueId: acc.chapterId,
+                                page: acc.bookPage,
+                                highlightTerm: acc.scientificName,
+                                speciesLabel: acc.zhName,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-teal-500/40 bg-teal-500/10 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-500/20 dark:text-teal-300"
+                          >
+                            前往文獻 P.{acc.bookPage}{' '}
+                            <ArrowUpRight className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Chinese Spiders Illustrated Atlas Card (Zhang Zhisheng & Wang Luyu) */}
           {cnSpiderAccount && (
             <section
@@ -3459,6 +3595,58 @@ export function SpeciesDetailModal({
             </section>
           )}
 
+          {/* v2.23.0: Waterbird Trilogy Visual Comparison Plates (Lazy-Loaded Lightbox) */}
+          {waterbirdPlates.length > 0 && (
+            <section
+              aria-label="中國水鳥觀察手冊辨識對比圖版"
+              className="rounded-xl border border-sky-500/35 bg-[var(--bg-surface)] p-3.5 shadow-xs space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 font-serif-editorial text-xs font-bold text-[var(--text-primary)]">
+                    <Bird className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                    《中國水鳥觀察手冊三部曲》辨識對比圖版（{waterbirdPlates.length} 頁配對）
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                    鳥類圖鑑繪畫學習小組 · 點按即按需解密展開高清晰羽區／飛行對比圖版
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {waterbirdPlates.map((pg) => (
+                  <button
+                    key={pg.id}
+                    type="button"
+                    disabled={loadingWaterbirdPlateId === pg.id}
+                    onClick={async () => {
+                      setLoadingWaterbirdPlateId(pg.id);
+                      try {
+                        const bundle = await loadCnWaterbirdsPlates();
+                        const uri = bundle.platesById[pg.id];
+                        if (uri) {
+                          setZoomedWaterbirdPlate({
+                            title: `${pg.volumeZh} P.${pg.page} · ${pg.titleZh}`,
+                            dataUri: uri,
+                          });
+                        }
+                      } finally {
+                        setLoadingWaterbirdPlateId(null);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-600 hover:text-white disabled:opacity-60 dark:text-sky-200"
+                  >
+                    {loadingWaterbirdPlateId === pg.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    {pg.volumeZh} P.{pg.page}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Books #20-25: 《臺灣蝶類誌》全五卷雙語專業檔案（寄主植物・臺灣名・生物學・標本紀錄） */}
           {twButterflyAccount && (
             <section
@@ -3572,6 +3760,73 @@ export function SpeciesDetailModal({
                     </p>
                   </div>
                 )}
+              </div>
+            </section>
+          )}
+
+          {/* v2.23.0: Collapsible Chinese Butterfly Monographs Accordion (蝶類志 + 灰蝶志) */}
+          {butterflyMonoAccounts.length > 0 && (
+            <section
+              aria-label="中國蝶類經典專著補充檔案"
+              className="rounded-xl border border-purple-500/35 bg-[var(--bg-surface)] p-3.5 shadow-xs space-y-2"
+            >
+              <h3 className="flex items-center gap-1.5 font-serif-editorial text-xs font-bold text-[var(--text-primary)]">
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-purple-600 dark:text-purple-400" />
+                經典蝶類專著補充檔案（共 {butterflyMonoAccounts.length} 筆 · 點按展開）
+              </h3>
+              <div className="space-y-1.5">
+                {butterflyMonoAccounts.map((acc) => {
+                  const colId =
+                    acc.bookId === 'huidie' ? 'cn-huidie' : 'cn-dielei';
+                  return (
+                    <details
+                      key={acc.id}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                    >
+                      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-semibold text-[var(--text-primary)]">
+                        <span>
+                          {acc.bookTitleZh} · P.{acc.bookPage}（{acc.zhName}）
+                        </span>
+                        <span className="text-[10px] font-normal text-[var(--accent-primary)]">
+                          展開全文 ▾
+                        </span>
+                      </summary>
+                      <div className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2 leading-relaxed text-[var(--text-secondary)]">
+                        <p className="whitespace-pre-wrap">{acc.descriptionZh}</p>
+                        {acc.hostPlantsZh && (
+                          <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                            <strong>寄主植物：</strong>
+                            {acc.hostPlantsZh}
+                          </p>
+                        )}
+                        {acc.distributionZh && (
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            <strong>分佈：</strong>
+                            {acc.distributionZh}
+                          </p>
+                        )}
+                        {onJumpToLiterature && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onJumpToLiterature({
+                                collectionId: colId,
+                                issueId: acc.chapterId,
+                                page: acc.bookPage,
+                                highlightTerm: acc.scientificName,
+                                speciesLabel: acc.zhName,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[11px] font-semibold text-purple-800 hover:bg-purple-500/20 dark:text-purple-300"
+                          >
+                            前往文獻 P.{acc.bookPage}{' '}
+                            <ArrowUpRight className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </details>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -4424,6 +4679,40 @@ export function SpeciesDetailModal({
           </section>
         </div>
       </div>
+
+      {/* Zoomed Waterbird Comparison Plate Lightbox */}
+      {zoomedWaterbirdPlate && (
+        <div
+          className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/80 p-3 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoomedWaterbirdPlate.title}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setZoomedWaterbirdPlate(null);
+          }}
+        >
+          <div className="max-h-[92dvh] max-w-5xl overflow-auto rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                {zoomedWaterbirdPlate.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomedWaterbirdPlate(null)}
+                aria-label="關閉水鳥圖版預覽"
+                className="rounded-lg border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={zoomedWaterbirdPlate.dataUri}
+              alt={zoomedWaterbirdPlate.title}
+              className="h-auto max-h-[82dvh] w-auto rounded-lg bg-white"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

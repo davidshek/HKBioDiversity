@@ -1,0 +1,576 @@
+/**
+ * Ingests the 3 Classic Chinese Butterfly Monographs (1,419 pages total):
+ *  1. 中国蝶类志（上册）.pdf (423p) + 中國蝶类志（下冊）.pdf (445p) — 周堯 主編 (merged as `dielei`)
+ *  2. 中國灰蝶志.pdf (551p) — 王敏、范驍凌 著 (`huidie`)
+ *
+ * Reads cached Apple Vision OCR chunks from `data-raw/ocr-cache/cn-butt-monographs/`
+ * and writes `data-raw/vault-source/cn-butterfly-monographs.json`.
+ *
+ * Uses strictly relative paths from project root (zero hardcoded user paths).
+ */
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as OpenCC from 'opencc-js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+
+const OCR_DIR = path.join(PROJECT_ROOT, 'data-raw', 'ocr-cache', 'cn-butt-monographs');
+const OUT_DIR = path.join(PROJECT_ROOT, 'data-raw', 'vault-source');
+
+const cn2hk = OpenCC.Converter({ from: 'cn', to: 'hk' });
+
+const FAMILY_TRAD_TO_MODERN = {
+  鳳蝶科: ['Papilionidae', '鳳蝶科'],
+  絹蝶科: ['Papilionidae', '鳳蝶科'],
+  粉蝶科: ['Pieridae', '粉蝶科'],
+  斑蝶科: ['Nymphalidae', '蛺蝶科'],
+  環蝶科: ['Nymphalidae', '蛺蝶科'],
+  眼蝶科: ['Nymphalidae', '蛺蝶科'],
+  蛺蝶科: ['Nymphalidae', '蛺蝶科'],
+  珍蝶科: ['Nymphalidae', '蛺蝶科'],
+  喙蝶科: ['Nymphalidae', '蛺蝶科'],
+  蜆蝶科: ['Riodinidae', '蜆蝶科'],
+  灰蝶科: ['Lycaenidae', '灰蝶科'],
+  弄蝶科: ['Hesperiidae', '弄蝶科'],
+};
+
+const FAMILY_LATIN_TO_MODERN = {
+  papilionidae: ['Papilionidae', '鳳蝶科'],
+  parnassiidae: ['Papilionidae', '鳳蝶科'],
+  pieridae: ['Pieridae', '粉蝶科'],
+  danaidae: ['Nymphalidae', '蛺蝶科'],
+  amathusiidae: ['Nymphalidae', '蛺蝶科'],
+  satyridae: ['Nymphalidae', '蛺蝶科'],
+  nymphalidae: ['Nymphalidae', '蛺蝶科'],
+  acraeidae: ['Nymphalidae', '蛺蝶科'],
+  libytheidae: ['Nymphalidae', '蛺蝶科'],
+  riodinidae: ['Riodinidae', '蜆蝶科'],
+  lycaenidae: ['Lycaenidae', '灰蝶科'],
+  hesperiidae: ['Hesperiidae', '弄蝶科'],
+};
+
+function fixButtText(raw) {
+  return cn2hk(raw)
+    .replace(/蛱蝶/g, '蛺蝶')
+    .replace(/凤蝶/g, '鳳蝶')
+    .replace(/蚬蝶/g, '蜆蝶')
+    .replace(/绢蝶/g, '絹蝶')
+    .replace(/环蝶/g, '環蝶')
+    .replace(/翅脉/g, '翅脈');
+}
+
+function normBinomial(s) {
+  const clean = s
+    .replace(/\([A-Z][a-z]+\)\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const parts = clean.split(' ');
+  return parts.length >= 2 ? `${parts[0]} ${parts[1]}`.toLowerCase() : clean.toLowerCase();
+}
+
+async function loadButterflyLexicon() {
+  const bySci = new Map();
+  const genusToFamily = new Map();
+  const hkSci = new Set();
+
+  const register = (sciRaw, zhRaw, family, familyZh, inHK = false) => {
+    if (!sciRaw) return;
+    const sci = sciRaw.trim().replace(/\s+/g, ' ');
+    const bin = normBinomial(sci);
+    if (!/^[a-z]{3,}\s+[a-z]{3,}$/.test(bin)) return;
+    const genus = sci.split(/\s+/)[0];
+    if (genus && family) {
+      genusToFamily.set(genus.toLowerCase(), { family, familyZh: familyZh || '' });
+    }
+    if (inHK) hkSci.add(bin);
+    const prev = bySci.get(bin);
+    const entry = prev || {
+      scientificName: sci.split(/\s+/).slice(0, 2).join(' '),
+      zhName: (zhRaw || '').trim(),
+      family: family || '',
+      familyZh: familyZh || '',
+      genus,
+      inHK: false,
+    };
+    if (!entry.zhName && zhRaw) entry.zhName = zhRaw.trim();
+    if (!entry.family && family) entry.family = family;
+    if (!entry.familyZh && familyZh) entry.familyZh = familyZh;
+    if (inHK) entry.inHK = true;
+    bySci.set(bin, entry);
+  };
+
+  try {
+    const insects = JSON.parse(
+      await fs.readFile(path.join(OUT_DIR, 'checklist-insects.json'), 'utf8')
+    );
+    for (const sp of insects.species || insects || []) {
+      if (sp.order !== 'Lepidoptera') continue;
+      register(sp.scientificName, sp.zhName, sp.family, sp.familyZh, true);
+    }
+  } catch {}
+
+  try {
+    const tw = JSON.parse(
+      await fs.readFile(path.join(OUT_DIR, 'tw-butterflies.json'), 'utf8')
+    );
+    for (const sp of tw.species || []) {
+      register(sp.scientificName, sp.zhNameTw, sp.family, sp.familyZh, Boolean(sp.inHK));
+    }
+  } catch {}
+
+  try {
+    const cnButt = JSON.parse(
+      await fs.readFile(path.join(OUT_DIR, 'cn-butterflies-index.json'), 'utf8')
+    );
+    for (const g of cnButt.generaList || []) {
+      if (g.genus && g.family) {
+        genusToFamily.set(g.genus.toLowerCase(), {
+          family: g.family,
+          familyZh: g.familyZh || '',
+        });
+      }
+    }
+  } catch {}
+
+  return { bySci, genusToFamily, hkSci };
+}
+
+async function loadChunksByPrefix(prefix, pageOffset = 0) {
+  const files = (await fs.readdir(OCR_DIR))
+    .filter((f) => f.startsWith(`${prefix}-c`) && f.endsWith('.json'))
+    .sort();
+  const pages = [];
+  for (const f of files) {
+    const d = JSON.parse(await fs.readFile(path.join(OCR_DIR, f), 'utf8'));
+    for (const p of d.pages || []) {
+      pages.push({
+        page: p.page + pageOffset,
+        origPage: p.page,
+        text: fixButtText(p.text || ''),
+      });
+    }
+  }
+  pages.sort((a, b) => a.page - b.page);
+  return pages;
+}
+
+function extractKeys(bookId, bookTitleZh, pages, startPage, defaultFamily = '') {
+  const keys = [];
+  let curFamily = defaultFamily;
+  let curGenus = '';
+
+  const famRe = /\b(Papilionidae|Parnassiidae|Pieridae|Danaidae|Amathusiidae|Satyridae|Nymphalidae|Acraeidae|Libytheidae|Riodinidae|Lycaenidae|Hesperiidae)\b/i;
+
+  for (let i = 0; i < pages.length; i++) {
+    const pg = pages[i];
+    if (pg.page < startPage) continue;
+
+    const fm = pg.text.match(famRe);
+    if (fm) {
+      const mod = FAMILY_LATIN_TO_MODERN[fm[1].toLowerCase()];
+      if (mod) curFamily = mod[0];
+    }
+    const gm = pg.text.match(/屬\s*[（(]\s*([A-Z][a-z]{2,22})\s*[）)]/);
+    if (gm && !gm[1].endsWith('idae')) curGenus = gm[1];
+
+    if (!/(檢索表|分種檢索|分屬檢索|分族檢索|亞科檢索|分科檢索)/.test(pg.text)) {
+      continue;
+    }
+
+    const combined = `${pg.text}\n${pages[i + 1]?.text || ''}`;
+    const lines = combined.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const headerIdx = lines.findIndex(
+      (l) => /(檢索表|分種檢索|分屬檢索|分族檢索|亞科檢索|分科檢索)/.test(l) && l.length <= 48
+    );
+    if (headerIdx < 0) continue;
+
+    const headerLine = lines[headerIdx];
+    const couplets = [];
+    let curNum = 1;
+    let leadA = '';
+    let resultA = '';
+
+    const splitLeadResult = (str) => {
+      const dotSplit = str.split(/[⋯•·…\.]{3,}/);
+      if (dotSplit.length >= 2) {
+        return [dotSplit[0].trim(), dotSplit.slice(1).join(' ').trim()];
+      }
+      const tailNum = str.match(/^(.{8,}?)\s+(\d{1,2})$/);
+      if (tailNum) return [tailNum[1].trim(), tailNum[2]];
+      return [str.trim(), ''];
+    };
+
+    for (let j = headerIdx + 1; j < Math.min(lines.length, headerIdx + 90); j++) {
+      const line = lines[j];
+      if (/^圖\s*\d+/.test(line)) continue;
+      const mNum = line.match(/^(\d{1,2})\s*(?:\((\d{1,2})\))?[．.、\s]+(.+)$/);
+      if (mNum) {
+        curNum = parseInt(mNum[1], 10);
+        const [desc, res] = splitLeadResult(mNum[3]);
+        if (!leadA) {
+          leadA = desc;
+          resultA = res;
+        } else {
+          couplets.push({
+            number: String(curNum),
+            leadA,
+            resultA: resultA || String(curNum + 1),
+            leadB: desc,
+            resultB: res || '續下項',
+          });
+          leadA = '';
+          resultA = '';
+        }
+      } else if (leadA && line.length >= 6 && !/^[\d\s\-—]+$/.test(line)) {
+        const [desc, res] = splitLeadResult(line);
+        couplets.push({
+          number: String(curNum),
+          leadA,
+          resultA: resultA || String(curNum + 1),
+          leadB: desc,
+          resultB: res || '續下項',
+        });
+        leadA = '';
+        resultA = '';
+      }
+      if (couplets.length >= 28) break;
+    }
+
+    if (couplets.length < 2) continue;
+
+    let targetRank = 'order';
+    let targetName = 'Lepidoptera';
+    if (bookId === 'huidie') {
+      if (/種檢索/.test(headerLine) && curGenus) {
+        targetRank = 'genus';
+        targetName = curGenus;
+      } else {
+        targetRank = 'family';
+        targetName = 'Lycaenidae';
+      }
+    } else if (/種檢索/.test(headerLine) && curGenus) {
+      targetRank = 'genus';
+      targetName = curGenus;
+    } else if ((/屬檢索|族檢索|亞科檢索/.test(headerLine) || /科/.test(headerLine)) && curFamily) {
+      targetRank = 'family';
+      targetName = curFamily;
+    }
+
+    const chIdx = Math.floor((pg.page - 1) / 50) + 1;
+    keys.push({
+      id: `${bookId}-key-p${pg.page}-${keys.length + 1}`,
+      bookId,
+      bookTitleZh,
+      targetRank,
+      targetName,
+      titleZh: headerLine,
+      couplets,
+      bookPage: pg.page,
+      chapterId: `${bookId}-ch-${String(chIdx).padStart(2, '0')}`,
+    });
+  }
+
+  return keys;
+}
+
+function extractSpecies(bookId, bookTitleZh, pages, startPage, lexicon, defaultFamily = '', defaultFamilyZh = '') {
+  const accounts = [];
+  const seenSci = new Set();
+  let curFamily = defaultFamily;
+  let curFamilyZh = defaultFamilyZh;
+
+  const famZhRe = /(鳳蝶科|絹蝶科|粉蝶科|斑蝶科|環蝶科|眼蝶科|蛺蝶科|珍蝶科|喙蝶科|蜆蝶科|灰蝶科|弄蝶科)/;
+
+  for (let i = 0; i < pages.length; i++) {
+    const pg = pages[i];
+    if (pg.page < startPage) continue;
+    const text = pg.text;
+    const nextText = pages[i + 1]?.text || '';
+    const combined = `${text}\n${nextText}`;
+
+    const fzm = text.match(famZhRe);
+    if (fzm && FAMILY_TRAD_TO_MODERN[fzm[1]] && bookId !== 'huidie') {
+      [curFamily, curFamilyZh] = FAMILY_TRAD_TO_MODERN[fzm[1]];
+    }
+
+    const lines = text.split(/\r?\n/);
+    const candidates = [];
+
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li].trim();
+      const nextLine = (lines[li + 1] || '').trim();
+      if (!line || /[⋯•…]{3,}/.test(line)) continue;
+
+      // Pattern 1: 中文蝶名 + Latin binomial on same line (supports circled digits ①-⑳ in 中國蝶類志)
+      const m1 = line.match(
+        /^(?:[①-⑳\s]|[（(]?\d{1,4}[）)\.．、\s]+)?([\u4e00-\u9fff]{2,12}蝶)\s*[（(,\s]*([A-Z][a-z]{2,22}\s+[a-z]{3,22})/
+      );
+      if (m1 && line.length < 100) {
+        candidates.push({ zhName: m1[1], sciName: m1[2] });
+        continue;
+      }
+
+      // Pattern 2: Heading line with 中文蝶名, next line starts with Latin binomial
+      const m2 = line.match(/^(?:[（(]?\d{1,4}[）)\.．、\s]+)?([\u4e00-\u9fff]{2,12}蝶)$/);
+      if (m2) {
+        const mSci = nextLine.match(/^([A-Z][a-z]{2,22}\s+[a-z]{3,22})/);
+        if (mSci) {
+          candidates.push({ zhName: m2[1], sciName: mSci[1] });
+          continue;
+        }
+      }
+
+      // Pattern 3: Known Lepidoptera binomial from lexicon
+      const m3 = line.match(/^([A-Z][a-z]{2,22}\s+[a-z]{3,22})\b/);
+      if (m3 && line.length < 90) {
+        const bin = normBinomial(m3[1]);
+        const lex = lexicon.bySci.get(bin);
+        if (lex) {
+          candidates.push({ zhName: lex.zhName || m3[1], sciName: lex.scientificName });
+        }
+      }
+    }
+
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const c = candidates[ci];
+      const bin = normBinomial(c.sciName);
+      if (!/^[a-z]{3,}\s+[a-z]{3,}$/.test(bin)) continue;
+      if (seenSci.has(bin)) continue;
+
+      const lex = lexicon.bySci.get(bin);
+      const genus = c.sciName.split(/\s+/)[0];
+      const gFam = lexicon.genusToFamily.get(genus.toLowerCase());
+      if (!lex && !gFam && bookId !== 'huidie' && !curFamily) continue;
+
+      const startPos = text.indexOf(c.sciName);
+      const sliceBase = startPos >= 0 ? combined.slice(startPos) : combined;
+      const nextCand = candidates[ci + 1];
+      let endPos = 1050;
+      if (nextCand) {
+        const np = sliceBase.indexOf(nextCand.sciName, c.sciName.length + 10);
+        if (np > 40 && np < endPos) endPos = np;
+      }
+      const desc = sliceBase.slice(0, endPos).replace(/\n{3,}/g, '\n\n').trim();
+      if (desc.length < 35) continue;
+
+      const hostMatch = desc.match(/(?:寄主|幼蟲寄主|寄主植物)[：:\s]+([^\n。]{2,140})/);
+      const distMatch = desc.match(/分佈[：:\s]+([^\n。]{2,140})/);
+      const chIdx = Math.floor((pg.page - 1) / 50) + 1;
+      const finalSci = lex?.scientificName || c.sciName.split(/\s+/).slice(0, 2).join(' ');
+      const finalZh = c.zhName || lex?.zhName || finalSci;
+
+      seenSci.add(bin);
+      accounts.push({
+        id: `${bookId}-${bin.replace(/\s+/g, '-')}`,
+        bookId,
+        bookTitleZh,
+        scientificName: finalSci,
+        zhName: finalZh,
+        family: lex?.family || gFam?.family || curFamily || undefined,
+        familyZh: lex?.familyZh || gFam?.familyZh || curFamilyZh || undefined,
+        genus,
+        descriptionZh: desc,
+        hostPlantsZh: hostMatch ? hostMatch[1].trim() : undefined,
+        distributionZh: distMatch ? distMatch[1].trim() : undefined,
+        bookPage: pg.page,
+        chapterId: `${bookId}-ch-${String(chIdx).padStart(2, '0')}`,
+        inHK: lexicon.hkSci.has(bin),
+      });
+    }
+  }
+
+  return accounts;
+}
+
+function buildChapters(bookId, bookTitleZh, authors, year, pdfName, pages, accounts) {
+  const byPage = new Map();
+  for (const a of accounts) {
+    if (!byPage.has(a.bookPage)) byPage.set(a.bookPage, []);
+    byPage.get(a.bookPage).push(a);
+  }
+  const chapters = [];
+  const CHUNK = 50;
+  const maxPage = pages.length ? pages[pages.length - 1].page : 0;
+  for (let start = 1; start <= maxPage; start += CHUNK) {
+    const end = Math.min(maxPage, start + CHUNK - 1);
+    const chNum = Math.floor((start - 1) / CHUNK) + 1;
+    const chPages = pages.filter((p) => p.page >= start && p.page <= end);
+    const mentionedMap = new Map();
+    const pageRecs = chPages.map((pg) => {
+      const pAccs = byPage.get(pg.page) || [];
+      const mentions = pAccs.map((a) => {
+        const k = normBinomial(a.scientificName);
+        if (!mentionedMap.has(k)) {
+          mentionedMap.set(k, { k, s: a.scientificName, z: a.zhName, g: a.family });
+        }
+        return {
+          k,
+          s: a.scientificName,
+          z: a.zhName,
+          t: Array.from(new Set([a.zhName, a.scientificName].filter(Boolean))),
+        };
+      });
+      return { p: pg.page, text: pg.text, mentions };
+    });
+    const mentionedSpecies = Array.from(mentionedMap.values());
+    chapters.push({
+      id: `${bookId}-ch-${String(chNum).padStart(2, '0')}`,
+      issueNum: chNum,
+      issueLabel: `P.${start}–${end}`,
+      dateLabel: `${authors} (${year})`,
+      filename: pdfName,
+      highlightTitle: `${bookTitleZh} 第 ${start}–${end} 頁`,
+      pageCount: pageRecs.length,
+      mentionedSpeciesCount: mentionedSpecies.length,
+      mentionedSpecies,
+      pages: pageRecs,
+    });
+  }
+  return chapters;
+}
+
+async function main() {
+  const lexicon = await loadButterflyLexicon();
+  console.log(
+    `Loaded Butterfly lexicon: ${lexicon.bySci.size} sci names (${lexicon.hkSci.size} HK), ${lexicon.genusToFamily.size} genera`
+  );
+
+  const dieleiV1 = await loadChunksByPrefix('dielei-v1', 0);
+  const dieleiV2 = await loadChunksByPrefix('dielei-v2', 423);
+  const dieleiPages = [...dieleiV1, ...dieleiV2];
+  const huidiePages = await loadChunksByPrefix('huidie', 0);
+
+  const dieleiAccs = extractSpecies(
+    'dielei',
+    '《中國蝶類志（上・下冊）》',
+    dieleiPages,
+    111,
+    lexicon
+  );
+  const dieleiKeys = extractKeys(
+    'dielei',
+    '《中國蝶類志（上・下冊）》',
+    dieleiPages,
+    111
+  );
+  const dieleiChapters = buildChapters(
+    'dielei',
+    '《中國蝶類志（上・下冊）》',
+    '周堯 主編',
+    '1994',
+    '中国蝶类志（上册）+ 中國蝶类志（下冊）.pdf',
+    dieleiPages,
+    dieleiAccs
+  );
+
+  const huidieAccs = extractSpecies(
+    'huidie',
+    '《中國灰蝶志》',
+    huidiePages,
+    112,
+    lexicon,
+    'Lycaenidae',
+    '灰蝶科'
+  );
+  const huidieKeys = extractKeys(
+    'huidie',
+    '《中國灰蝶志》',
+    huidiePages,
+    112,
+    'Lycaenidae'
+  );
+  const huidieChapters = buildChapters(
+    'huidie',
+    '《中國灰蝶志》',
+    '王敏、范驍凌 著',
+    '2002',
+    '中國灰蝶志.pdf',
+    huidiePages,
+    huidieAccs
+  );
+
+  const allAccounts = [...dieleiAccs, ...huidieAccs];
+  const allKeys = [...dieleiKeys, ...huidieKeys];
+  const allChapters = [...dieleiChapters, ...huidieChapters];
+
+  const bySci = {};
+  const uniqueSci = new Set();
+  const hkSci = new Set();
+  allAccounts.forEach((acc, idx) => {
+    const bin = normBinomial(acc.scientificName);
+    uniqueSci.add(bin);
+    if (acc.inHK) hkSci.add(bin);
+    if (!bySci[bin]) bySci[bin] = [];
+    bySci[bin].push(idx);
+  });
+
+  const keysByTarget = {};
+  allKeys.forEach((k, idx) => {
+    const tk = `${k.targetRank}:${k.targetName.toLowerCase()}`;
+    if (!keysByTarget[tk]) keysByTarget[tk] = [];
+    keysByTarget[tk].push(idx);
+  });
+
+  const bundle = {
+    generatedAt: new Date().toISOString(),
+    books: [
+      {
+        id: 'dielei',
+        titleZh: '《中國蝶類志（上・下冊）》',
+        authors: '周堯 主編',
+        year: '1994',
+        pageCount: dieleiPages.length,
+        speciesCount: dieleiAccs.length,
+        keyCount: dieleiKeys.length,
+      },
+      {
+        id: 'huidie',
+        titleZh: '《中國灰蝶志》',
+        authors: '王敏、范驍凌 著',
+        year: '2002',
+        pageCount: huidiePages.length,
+        speciesCount: huidieAccs.length,
+        keyCount: huidieKeys.length,
+      },
+    ],
+    totalSpeciesEntries: allAccounts.length,
+    uniqueSpeciesCount: uniqueSci.size,
+    hkMatchedCount: hkSci.size,
+    totalKeys: allKeys.length,
+    accounts: allAccounts,
+    bySci,
+    keys: allKeys,
+    keysByTarget,
+    chapters: allChapters,
+  };
+
+  await fs.mkdir(OUT_DIR, { recursive: true });
+  const outPath = path.join(OUT_DIR, 'cn-butterfly-monographs.json');
+  await fs.writeFile(outPath, JSON.stringify(bundle), 'utf8');
+  const stat = await fs.stat(outPath);
+
+  console.log('=== Chinese Butterfly Monographs Ingest Complete ===');
+  console.log(
+    JSON.stringify(
+      {
+        books: bundle.books,
+        totalSpeciesEntries: allAccounts.length,
+        uniqueSpeciesCount: uniqueSci.size,
+        hkMatchedCount: hkSci.size,
+        totalKeys: allKeys.length,
+        sizeKB: (stat.size / 1024).toFixed(1),
+      },
+      null,
+      2
+    )
+  );
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,5 +1,7 @@
 import type {
   BioKingdom,
+  ClassicDichotomousKey,
+  ClassicMonographSpeciesAccount,
   CnBirdAccount,
   CnBirdsIndexBundle,
   CnBirdsPlatesBundle,
@@ -7,12 +9,17 @@ import type {
   CnButterfliesIndexBundle,
   CnButterfliesPlatesBundle,
   CnButterflyGenusProfile,
+  CnButterflyMonographsBundle,
   CnDragonfliesIndexBundle,
   CnDragonfliesPlatesBundle,
   CnDragonflySpeciesAccount,
+  CnOdonataClassicsBundle,
   CnSpidersIndexBundle,
   CnSpidersPlatesBundle,
   CnSpiderSpeciesAccount,
+  CnWaterbirdPlatePage,
+  CnWaterbirdsIndexBundle,
+  CnWaterbirdsPlatesBundle,
   CollinsBirdsBundle,
   CollinsBirdSpeciesAccount,
   DragonflyBookSpeciesAccount,
@@ -121,6 +128,10 @@ let cnButterfliesIndexPromise: Promise<CnButterfliesIndexBundle> | null = null;
 let cnButterfliesPlatesPromise: Promise<CnButterfliesPlatesBundle> | null = null;
 let collinsBirdsPromise: Promise<CollinsBirdsBundle> | null = null;
 let twButterfliesPromise: Promise<TwButterfliesBundle> | null = null;
+let cnWaterbirdsIndexPromise: Promise<CnWaterbirdsIndexBundle> | null = null;
+let cnWaterbirdsPlatesPromise: Promise<CnWaterbirdsPlatesBundle> | null = null;
+let cnOdonataClassicsPromise: Promise<CnOdonataClassicsBundle> | null = null;
+let cnButterflyMonographsPromise: Promise<CnButterflyMonographsBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -161,6 +172,10 @@ export function clearOfficialChecklistCache(): void {
   cnButterfliesPlatesPromise = null;
   collinsBirdsPromise = null;
   twButterfliesPromise = null;
+  cnWaterbirdsIndexPromise = null;
+  cnWaterbirdsPlatesPromise = null;
+  cnOdonataClassicsPromise = null;
+  cnButterflyMonographsPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -1668,6 +1683,174 @@ export function buildTwButterflyOfficialRecord(
     sourceKind: 'tw_butterflies_fauna',
     regionCode: sp.inHK ? 'HK' : 'TW',
   };
+}
+
+export function loadCnWaterbirdsIndex(): Promise<CnWaterbirdsIndexBundle> {
+  if (!cnWaterbirdsIndexPromise) {
+    cnWaterbirdsIndexPromise = fetchDecryptedVaultShard<CnWaterbirdsIndexBundle>(
+      'vault-cn-waterbirds-index.enc.json'
+    ).catch((err) => {
+      cnWaterbirdsIndexPromise = null;
+      throw err;
+    });
+  }
+  return cnWaterbirdsIndexPromise;
+}
+
+export function loadCnWaterbirdsPlates(): Promise<CnWaterbirdsPlatesBundle> {
+  if (!cnWaterbirdsPlatesPromise) {
+    cnWaterbirdsPlatesPromise = fetchDecryptedVaultShard<CnWaterbirdsPlatesBundle>(
+      'vault-cn-waterbirds-plates.enc.json'
+    ).catch((err) => {
+      cnWaterbirdsPlatesPromise = null;
+      throw err;
+    });
+  }
+  return cnWaterbirdsPlatesPromise;
+}
+
+export function findWaterbirdPlatesForSpecies(
+  bundle: CnWaterbirdsIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): CnWaterbirdPlatePage[] {
+  const plateIds = new Set<string>();
+  const tryKey = (raw?: string) => {
+    if (!raw) return;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    for (const id of bundle.bySci[exact] ?? []) plateIds.add(id);
+    for (const id of bundle.bySci[bin] ?? []) plateIds.add(id);
+  };
+  tryKey(scientificName);
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      tryKey(m ? m[0] : s);
+    }
+  }
+  if (plateIds.size === 0) return [];
+  const byId = new Map(bundle.pages.map((p) => [p.id, p]));
+  return Array.from(plateIds)
+    .map((id) => byId.get(id))
+    .filter((p): p is CnWaterbirdPlatePage => Boolean(p));
+}
+
+export function findWaterbirdPlatesForFamily(
+  bundle: CnWaterbirdsIndexBundle,
+  familyName: string
+): CnWaterbirdPlatePage[] {
+  const key = familyName.trim().toLowerCase();
+  const ids = bundle.byFamily[key] ?? [];
+  if (ids.length === 0) return [];
+  const byId = new Map(bundle.pages.map((p) => [p.id, p]));
+  return ids
+    .map((id) => byId.get(id))
+    .filter((p): p is CnWaterbirdPlatePage => Boolean(p));
+}
+
+export function loadCnOdonataClassics(): Promise<CnOdonataClassicsBundle> {
+  if (!cnOdonataClassicsPromise) {
+    cnOdonataClassicsPromise = fetchDecryptedVaultShard<CnOdonataClassicsBundle>(
+      'vault-cn-odonata-classics.enc.json'
+    ).catch((err) => {
+      cnOdonataClassicsPromise = null;
+      throw err;
+    });
+  }
+  return cnOdonataClassicsPromise;
+}
+
+export function findOdonataClassicAccounts(
+  bundle: CnOdonataClassicsBundle,
+  scientificName: string,
+  synonyms?: string[]
+): ClassicMonographSpeciesAccount[] {
+  const hitIndexes = new Set<number>();
+  const tryKey = (raw?: string) => {
+    if (!raw) return;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    for (const idx of bundle.bySci[exact] ?? []) hitIndexes.add(idx);
+    for (const idx of bundle.bySci[bin] ?? []) hitIndexes.add(idx);
+  };
+  tryKey(scientificName);
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      tryKey(m ? m[0] : s);
+    }
+  }
+  return Array.from(hitIndexes)
+    .map((i) => bundle.accounts[i])
+    .filter((a): a is ClassicMonographSpeciesAccount => Boolean(a));
+}
+
+export function findOdonataClassicKeys(
+  bundle: CnOdonataClassicsBundle,
+  rank: 'order' | 'family' | 'subfamily' | 'genus',
+  targetName: string
+): ClassicDichotomousKey[] {
+  const key = `${rank}:${targetName.trim().toLowerCase()}`;
+  const idxs = bundle.keysByTarget[key] ?? [];
+  return idxs
+    .map((i) => bundle.keys[i])
+    .filter((k): k is ClassicDichotomousKey => Boolean(k));
+}
+
+export function loadCnButterflyMonographs(): Promise<CnButterflyMonographsBundle> {
+  if (!cnButterflyMonographsPromise) {
+    cnButterflyMonographsPromise = fetchDecryptedVaultShard<CnButterflyMonographsBundle>(
+      'vault-cn-butterfly-monographs.enc.json'
+    ).catch((err) => {
+      cnButterflyMonographsPromise = null;
+      throw err;
+    });
+  }
+  return cnButterflyMonographsPromise;
+}
+
+export function findButterflyMonographAccounts(
+  bundle: CnButterflyMonographsBundle,
+  scientificName: string,
+  synonyms?: string[]
+): ClassicMonographSpeciesAccount[] {
+  const hitIndexes = new Set<number>();
+  const tryKey = (raw?: string) => {
+    if (!raw) return;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return;
+    const exact = cleaned.toLowerCase();
+    const bin = normalizeBinomialKey(cleaned);
+    for (const idx of bundle.bySci[exact] ?? []) hitIndexes.add(idx);
+    for (const idx of bundle.bySci[bin] ?? []) hitIndexes.add(idx);
+  };
+  tryKey(scientificName);
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      tryKey(m ? m[0] : s);
+    }
+  }
+  return Array.from(hitIndexes)
+    .map((i) => bundle.accounts[i])
+    .filter((a): a is ClassicMonographSpeciesAccount => Boolean(a));
+}
+
+export function findButterflyMonographKeys(
+  bundle: CnButterflyMonographsBundle,
+  rank: 'order' | 'family' | 'subfamily' | 'genus',
+  targetName: string
+): ClassicDichotomousKey[] {
+  const key = `${rank}:${targetName.trim().toLowerCase()}`;
+  const idxs = bundle.keysByTarget[key] ?? [];
+  return idxs
+    .map((i) => bundle.keys[i])
+    .filter((k): k is ClassicDichotomousKey => Boolean(k));
 }
 
 export function resolveOfficialInsectForHostRow(

@@ -170,6 +170,33 @@ export function SourcesAndEthicsView() {
               徐堉峰、黃嘉龍、梁家源、黃智偉、沈宗諭 著，<em>Butterfly Fauna of Taiwan Vol. I–V</em>（鳳蝶科、粉蝶科、弄蝶科、灰蝶科、蛺蝶科解說篇及圖版標本產地索引）。提供權威臺灣中文俗名、中英雙語幼蟲寄主植物、分佈、生物學與標本採集飼養紀錄。
             </p>
           </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              《中國水鳥觀察手冊三部曲》（鳥類圖鑑繪畫學習小組 出品）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              包含《中國海鳥與游禽觀察手冊》（28 頁）、《中國涉禽觀察手冊》（33 頁）及《中國雁鴨觀察手冊》（22 頁）。原整收錄全 83 頁羽區結構與飛行／停棲辨識對比圖版（按需延遲解密），直接連動至水鳥詳情頁、生命樹水鳥科節點及文獻庫。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              中國蜻蜓經典三書：《中國習見蜻蜓》（隋敬之・孫洪國，1984）×《中國常見蜻蜓圖說》（何時新等，2007）×《中國春蜓分類》（趙修復）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              繁體化整合三部經典蜻蜓學專著（共 1,089 頁），收錄春蜓科（Gomphidae）與蜻蛉目系統二歧檢索表、形態辨識要點與分佈紀錄，掛載至生命樹檢索表、物種詳情頁精簡折疊專著卡與文獻全文檢索。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              中國蝶類經典三巨著：《中國蝶類志（上・下冊）》（周堯 主編）×《中國灰蝶志》（王敏・范驍凌 著）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              繁體化收錄兩大權威蝶類誌書（三冊共 1,419 頁），涵蓋中國各蝶科與灰蝶科（Lycaenidae）亞科／族／屬／種二歧檢索表、形態、寄主植物與分佈記述，整合至生命樹、物種詳情頁折疊專著卡與文獻庫。
+            </p>
+          </div>
         </div>
       </section>
 

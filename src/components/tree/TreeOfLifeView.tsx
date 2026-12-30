@@ -39,18 +39,25 @@ import {
   buildCollinsBirdOfficialRecord,
   buildTwButterflyOfficialRecord,
   extractGenusName,
+  findButterflyMonographKeys,
   findCnBirdFamilyOverview,
   findCnBirdOrderOverview,
   findHkscBirdFamilyProfiles,
+  findOdonataClassicKeys,
+  findWaterbirdPlatesForFamily,
   loadBiodiversityForRegion,
   loadCnBirdsIndex,
   loadCnBirdsPlates,
   loadCnButterfliesIndex,
   loadCnButterfliesPlates,
+  loadCnButterflyMonographs,
   loadCnDragonfliesIndex,
   loadCnDragonfliesPlates,
+  loadCnOdonataClassics,
   loadCnSpidersIndex,
   loadCnSpidersPlates,
+  loadCnWaterbirdsIndex,
+  loadCnWaterbirdsPlates,
   loadCollinsBirdsBundle,
   loadDragonflyBooksIndex,
   loadEBirdHKBundle,
@@ -98,16 +105,21 @@ import {
 } from '../../services/treeNavigationStorage';
 import type {
   BuiltinDichotomousKey,
+  ClassicDichotomousKey,
   CnAtlasPlateItem,
   CnBirdsIndexBundle,
   CnBirdTaxonOverviewProfile,
   CnButterfliesIndexBundle,
   CnButterflyFamilyProfile,
   CnButterflyGenusProfile,
+  CnButterflyMonographsBundle,
   CnDragonfliesIndexBundle,
   CnDragonflyTaxonProfile,
+  CnOdonataClassicsBundle,
   CnSpiderFamilyProfile,
   CnSpidersIndexBundle,
+  CnWaterbirdPlatePage,
+  CnWaterbirdsIndexBundle,
   CollinsBirdFamilyProfile,
   CollinsBirdsBundle,
   DichotomousKey,
@@ -358,6 +370,13 @@ export function TreeOfLifeView({
     useState<CollinsBirdsBundle | null>(null);
   const [twButterfliesBundle, setTwButterfliesBundle] =
     useState<TwButterfliesBundle | null>(null);
+  const [cnWaterbirdsBundle, setCnWaterbirdsBundle] =
+    useState<CnWaterbirdsIndexBundle | null>(null);
+  const [loadingWbPlateId, setLoadingWbPlateId] = useState<string | null>(null);
+  const [cnOdoClassicsBundle, setCnOdoClassicsBundle] =
+    useState<CnOdonataClassicsBundle | null>(null);
+  const [cnButtMonoBundle, setCnButtMonoBundle] =
+    useState<CnButterflyMonographsBundle | null>(null);
 
   // 1-click toggle to hide/show non-HK study genera/families/species (中國大圖鑑 / 世界蜘蛛科)
   const [hideNonHkStudy, setHideNonHkStudy] = useState(false);
@@ -846,17 +865,134 @@ export function TreeOfLifeView({
     };
   }, [isInsideOdonata, dfBooksIndex]);
 
+  // Lazy-load v2.23.0 Waterbirds Trilogy, Odonata Classics & Butterfly Monographs when browsing Aves / Odonata / Lepidoptera
+  useEffect(() => {
+    if (!isInsideAves || cnWaterbirdsBundle) return;
+    let cancelled = false;
+    loadCnWaterbirdsIndex()
+      .then((res) => {
+        if (!cancelled) setCnWaterbirdsBundle(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsideAves, cnWaterbirdsBundle]);
+
+  useEffect(() => {
+    if (!isInsideOdonata || cnOdoClassicsBundle) return;
+    let cancelled = false;
+    loadCnOdonataClassics()
+      .then((res) => {
+        if (!cancelled) setCnOdoClassicsBundle(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsideOdonata, cnOdoClassicsBundle]);
+
+  useEffect(() => {
+    if (!isInsideLepidoptera || cnButtMonoBundle) return;
+    let cancelled = false;
+    loadCnButterflyMonographs()
+      .then((res) => {
+        if (!cancelled) setCnButtMonoBundle(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsideLepidoptera, cnButtMonoBundle]);
+
+  const waterbirdPlatesForSelectedFamily = useMemo<CnWaterbirdPlatePage[]>(() => {
+    if (
+      !selectedNode ||
+      selectedNode.rank !== 'family' ||
+      !isInsideAves ||
+      !cnWaterbirdsBundle
+    ) {
+      return [];
+    }
+    return findWaterbirdPlatesForFamily(
+      cnWaterbirdsBundle,
+      selectedNode.scientificName
+    );
+  }, [selectedNode, isInsideAves, cnWaterbirdsBundle]);
+
   const builtinKeysForSelectedNode = useMemo<BuiltinDichotomousKey[]>(() => {
     if (!selectedNode) return [];
     const out: BuiltinDichotomousKey[] = [];
     const baseKey = selectedNode.key.split('@@')[0].toLowerCase();
     const sciLookup = `${selectedNode.rank}:${selectedNode.scientificName.toLowerCase()}`;
+    const toBuiltin = (k: ClassicDichotomousKey): BuiltinDichotomousKey => {
+      const bookIdMap: Record<
+        ClassicDichotomousKey['bookId'],
+        BuiltinDichotomousKey['bookId']
+      > = {
+        odo1984: 'odo-1984',
+        odo2007: 'odo-2007',
+        gomphidae: 'cn-gomphidae',
+        dielei: 'cn-dielei',
+        huidie: 'cn-huidie',
+      };
+      return {
+        id: k.id,
+        title: `${k.titleZh}（${k.bookTitleZh} P.${k.bookPage}）`,
+        source: `${k.bookTitleZh} P.${k.bookPage}`,
+        nodeKey: selectedNode.key,
+        rank: selectedNode.rank,
+        taxonSciName: selectedNode.scientificName,
+        taxonZhName: selectedNode.zhName,
+        bookId: bookIdMap[k.bookId],
+        bookPage: k.bookPage,
+        updatedAt: '2026-12-30',
+        couplets: k.couplets.map((c, idx) => {
+          const num = parseInt(c.number, 10) || idx + 1;
+          const nextA = /^\d+$/.test(c.resultA.trim())
+            ? parseInt(c.resultA.trim(), 10)
+            : undefined;
+          const nextB = /^\d+$/.test(c.resultB.trim())
+            ? parseInt(c.resultB.trim(), 10)
+            : undefined;
+          return {
+            number: num,
+            leadA: {
+              label: `${num}a`,
+              description: c.leadA,
+              nextCouplet: nextA,
+              resultTaxon: nextA ? undefined : c.resultA,
+            },
+            leadB: {
+              label: `${num}b`,
+              description: c.leadB,
+              nextCouplet: nextB,
+              resultTaxon: nextB ? undefined : c.resultB,
+            },
+          };
+        }),
+      };
+    };
+
     if (dfBooksIndex) {
       const direct = dfBooksIndex.keysByNodeKey[baseKey];
       if (direct && direct.length > 0) out.push(...direct);
       else if (dfBooksIndex.keysByNodeKey[sciLookup]) {
         out.push(...dfBooksIndex.keysByNodeKey[sciLookup]);
       }
+    }
+    if (
+      cnOdoClassicsBundle &&
+      (selectedNode.rank === 'order' ||
+        selectedNode.rank === 'family' ||
+        selectedNode.rank === 'genus')
+    ) {
+      const odoKeys = findOdonataClassicKeys(
+        cnOdoClassicsBundle,
+        selectedNode.rank,
+        selectedNode.scientificName
+      );
+      for (const k of odoKeys) out.push(toBuiltin(k));
     }
     if (spiderBooksIndex && (baseKey === 'order:araneae' || sciLookup === 'order:araneae')) {
       out.push(...spiderBooksIndex.keys);
@@ -868,8 +1004,28 @@ export function TreeOfLifeView({
         out.push(...cnButterfliesIndex.keysByNodeKey[sciLookup]);
       }
     }
+    if (
+      cnButtMonoBundle &&
+      (selectedNode.rank === 'order' ||
+        selectedNode.rank === 'family' ||
+        selectedNode.rank === 'genus')
+    ) {
+      const buttKeys = findButterflyMonographKeys(
+        cnButtMonoBundle,
+        selectedNode.rank,
+        selectedNode.scientificName
+      );
+      for (const k of buttKeys) out.push(toBuiltin(k));
+    }
     return out;
-  }, [selectedNode, dfBooksIndex, spiderBooksIndex, cnButterfliesIndex]);
+  }, [
+    selectedNode,
+    dfBooksIndex,
+    spiderBooksIndex,
+    cnButterfliesIndex,
+    cnOdoClassicsBundle,
+    cnButtMonoBundle,
+  ]);
 
   const activeBuiltinKey = useMemo<BuiltinDichotomousKey | null>(() => {
     if (builtinKeysForSelectedNode.length === 0) return null;
@@ -3155,6 +3311,69 @@ export function TreeOfLifeView({
                         </div>
                       )
                     )}
+                  </div>
+                )}
+
+                {/* v2.23.0: Waterbirds Trilogy Comparison Plates for Aves Family Nodes */}
+                {waterbirdPlatesForSelectedFamily.length > 0 && (
+                  <div
+                    aria-label="中國水鳥觀察手冊本科對比圖版"
+                    className="min-w-0 rounded-lg border border-sky-500/35 bg-sky-500/6 p-3 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-sky-900 dark:text-sky-200">
+                        <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                        《中國水鳥觀察手冊三部曲》本科對比圖版（{waterbirdPlatesForSelectedFamily.length} 頁）
+                      </span>
+                      {onJumpToLiterature && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              collectionId: 'cn-waterbirds',
+                              issueId: `waterbirds-${waterbirdPlatesForSelectedFamily[0].volumeId}`,
+                              page: waterbirdPlatesForSelectedFamily[0].page,
+                            })
+                          }
+                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-800 hover:underline dark:text-sky-300"
+                        >
+                          前往文獻圖冊 <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {waterbirdPlatesForSelectedFamily.slice(0, 12).map((pg) => (
+                        <button
+                          key={pg.id}
+                          type="button"
+                          disabled={loadingWbPlateId === pg.id}
+                          onClick={async () => {
+                            setLoadingWbPlateId(pg.id);
+                            try {
+                              const bundle = await loadCnWaterbirdsPlates();
+                              const uri = bundle.platesById[pg.id];
+                              if (uri) {
+                                setZoomedSpiderImage({
+                                  title: `${pg.volumeZh} P.${pg.page}`,
+                                  subtitle: pg.titleZh,
+                                  dataUri: uri,
+                                });
+                              }
+                            } finally {
+                              setLoadingWbPlateId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-sky-800 hover:bg-sky-600 hover:text-white dark:text-sky-200"
+                        >
+                          {loadingWbPlateId === pg.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Camera className="h-3 w-3 shrink-0" />
+                          )}
+                          P.{pg.page} · {pg.titleZh.slice(0, 18)}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 

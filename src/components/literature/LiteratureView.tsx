@@ -24,10 +24,14 @@ import {
   loadCnBirdsPlates,
   loadCnButterfliesIndex,
   loadCnButterfliesPlates,
+  loadCnButterflyMonographs,
   loadCnDragonfliesIndex,
   loadCnDragonfliesPlates,
+  loadCnOdonataClassics,
   loadCnSpidersIndex,
   loadCnSpidersPlates,
+  loadCnWaterbirdsIndex,
+  loadCnWaterbirdsPlates,
   loadCollinsBirdsBundle,
   loadDragonflyBooksFull,
   loadDragonflyBooksIndex,
@@ -41,8 +45,11 @@ import type {
   CnAtlasPlateItem,
   CnBirdsIndexBundle,
   CnButterfliesIndexBundle,
+  CnButterflyMonographsBundle,
   CnDragonfliesIndexBundle,
+  CnOdonataClassicsBundle,
   CnSpidersIndexBundle,
+  CnWaterbirdsIndexBundle,
   CollinsBirdsBundle,
   DragonflyAnatomyDiagram,
   DragonflyBooksFullBundle,
@@ -66,8 +73,14 @@ type LiteratureCollectionId =
   | 'hksc-birds'
   | 'cn-birds-2021'
   | 'collins-birds'
+  | 'cn-waterbirds'
+  | 'odo-1984'
+  | 'odo-2007'
+  | 'cn-gomphidae'
   | 'cn-butterflies-1998'
-  | 'tw-butterflies';
+  | 'tw-butterflies'
+  | 'cn-dielei'
+  | 'cn-huidie';
 
 type LiteratureGroupId =
   | 'general'
@@ -101,7 +114,7 @@ const COLLECTION_GROUPS: Array<{
   },
   {
     id: 'dragonflies',
-    label: '蜻蜓 (4)',
+    label: '蜻蜓 (7)',
     collections: [
       {
         id: 'dragonflies-2004',
@@ -131,6 +144,27 @@ const COLLECTION_GROUPS: Array<{
         idleClass:
           'border border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300',
       },
+      {
+        id: 'cn-gomphidae',
+        label: '《中國春蜓分類》',
+        activeClass: 'bg-teal-700 text-white',
+        idleClass:
+          'border border-teal-500/35 bg-teal-500/10 text-teal-800 hover:bg-teal-500/20 dark:text-teal-300',
+      },
+      {
+        id: 'odo-2007',
+        label: '《中國常見蜻蜓圖說》2007',
+        activeClass: 'bg-sky-800 text-white',
+        idleClass:
+          'border border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300',
+      },
+      {
+        id: 'odo-1984',
+        label: '《中國習見蜻蜓》1984',
+        activeClass: 'bg-slate-700 text-white',
+        idleClass:
+          'border border-slate-500/35 bg-slate-500/10 text-slate-800 hover:bg-slate-500/20 dark:text-slate-300',
+      },
     ],
   },
   {
@@ -148,7 +182,7 @@ const COLLECTION_GROUPS: Array<{
   },
   {
     id: 'birds',
-    label: '鳥類 (3)',
+    label: '鳥類 (4)',
     collections: [
       {
         id: 'hksc-birds',
@@ -171,11 +205,18 @@ const COLLECTION_GROUPS: Array<{
         idleClass:
           'border border-indigo-500/35 bg-indigo-500/10 text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-300',
       },
+      {
+        id: 'cn-waterbirds',
+        label: '《中國水鳥觀察手冊三部曲》',
+        activeClass: 'bg-sky-700 text-white',
+        idleClass:
+          'border border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300',
+      },
     ],
   },
   {
     id: 'butterflies',
-    label: '蝴蝶 (2)',
+    label: '蝴蝶 (4)',
     collections: [
       {
         id: 'cn-butterflies-1998',
@@ -190,6 +231,20 @@ const COLLECTION_GROUPS: Array<{
         activeClass: 'bg-pink-700 text-white',
         idleClass:
           'border border-pink-500/35 bg-pink-500/10 text-pink-800 hover:bg-pink-500/20 dark:text-pink-300',
+      },
+      {
+        id: 'cn-dielei',
+        label: '《中國蝶類志》上・下冊',
+        activeClass: 'bg-fuchsia-700 text-white',
+        idleClass:
+          'border border-fuchsia-500/35 bg-fuchsia-500/10 text-fuchsia-800 hover:bg-fuchsia-500/20 dark:text-fuchsia-300',
+      },
+      {
+        id: 'cn-huidie',
+        label: '《中國灰蝶志》',
+        activeClass: 'bg-purple-700 text-white',
+        idleClass:
+          'border border-purple-500/35 bg-purple-500/10 text-purple-800 hover:bg-purple-500/20 dark:text-purple-300',
       },
     ],
   },
@@ -321,6 +376,20 @@ export function LiteratureView({
   const [twButterfliesBundle, setTwButterfliesBundle] =
     useState<TwButterfliesBundle | null>(null);
   const [loadingTwButterflies, setLoadingTwButterflies] = useState(false);
+  const [cnWaterbirdsBundle, setCnWaterbirdsBundle] =
+    useState<CnWaterbirdsIndexBundle | null>(null);
+  const [loadingCnWaterbirds, setLoadingCnWaterbirds] = useState(false);
+  const [cnWaterbirdsPlates, setCnWaterbirdsPlates] = useState<
+    CnAtlasPlateItem[]
+  >([]);
+  const [loadingCnWaterbirdsPlates, setLoadingCnWaterbirdsPlates] =
+    useState(false);
+  const [cnOdoClassicsBundle, setCnOdoClassicsBundle] =
+    useState<CnOdonataClassicsBundle | null>(null);
+  const [loadingCnOdoClassics, setLoadingCnOdoClassics] = useState(false);
+  const [cnButtMonoBundle, setCnButtMonoBundle] =
+    useState<CnButterflyMonographsBundle | null>(null);
+  const [loadingCnButtMono, setLoadingCnButtMono] = useState(false);
   const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -588,6 +657,80 @@ export function LiteratureView({
     };
   }, [activeCollection, twButterfliesBundle]);
 
+  // Lazy-load Waterbirds Trilogy (12th collection)
+  useEffect(() => {
+    if (activeCollection !== 'cn-waterbirds' || cnWaterbirdsBundle) {
+      setLoadingCnWaterbirds(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCnWaterbirds(true);
+    loadCnWaterbirdsIndex()
+      .then((res) => {
+        if (cancelled) return;
+        setCnWaterbirdsBundle(res);
+        setLoadingCnWaterbirds(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingCnWaterbirds(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, cnWaterbirdsBundle]);
+
+  // Lazy-load Chinese Odonata Classics (13th-15th collections)
+  useEffect(() => {
+    if (
+      (activeCollection !== 'odo-1984' &&
+        activeCollection !== 'odo-2007' &&
+        activeCollection !== 'cn-gomphidae') ||
+      cnOdoClassicsBundle
+    ) {
+      setLoadingCnOdoClassics(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCnOdoClassics(true);
+    loadCnOdonataClassics()
+      .then((res) => {
+        if (cancelled) return;
+        setCnOdoClassicsBundle(res);
+        setLoadingCnOdoClassics(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingCnOdoClassics(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, cnOdoClassicsBundle]);
+
+  // Lazy-load Chinese Butterfly Monographs (16th-17th collections)
+  useEffect(() => {
+    if (
+      (activeCollection !== 'cn-dielei' && activeCollection !== 'cn-huidie') ||
+      cnButtMonoBundle
+    ) {
+      setLoadingCnButtMono(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCnButtMono(true);
+    loadCnButterflyMonographs()
+      .then((res) => {
+        if (cancelled) return;
+        setCnButtMonoBundle(res);
+        setLoadingCnButtMono(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingCnButtMono(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, cnButtMonoBundle]);
+
   // Lazy-load Chinese Spiders / Dragonflies / Birds / Butterflies plates ONLY when user opens 'cn-plates' view
   useEffect(() => {
     if (viewMode !== 'cn-plates') return;
@@ -646,6 +789,36 @@ export function LiteratureView({
         .catch(() => {
           if (!cancelled) setLoadingCnButterfliesPlates(false);
         });
+    } else if (
+      activeCollection === 'cn-waterbirds' &&
+      cnWaterbirdsPlates.length === 0 &&
+      cnWaterbirdsBundle
+    ) {
+      setLoadingCnWaterbirdsPlates(true);
+      loadCnWaterbirdsPlates()
+        .then((res) => {
+          if (cancelled) return;
+          const mapped: CnAtlasPlateItem[] = cnWaterbirdsBundle.pages
+            .filter((pg) => Boolean(res.platesById[pg.id]))
+            .map((pg) => ({
+              id: pg.id,
+              key: pg.id,
+              kind: 'overview' as const,
+              titleZh: `${pg.volumeZh} P.${pg.page} · ${pg.titleZh}`,
+              subtitleZh:
+                pg.speciesMatches.length > 0
+                  ? pg.speciesMatches.map((m) => m.zhName).join('、')
+                  : undefined,
+              pdfPage: pg.page,
+              bookPage: pg.page,
+              dataUri: res.platesById[pg.id],
+            }));
+          setCnWaterbirdsPlates(mapped);
+          setLoadingCnWaterbirdsPlates(false);
+        })
+        .catch(() => {
+          if (!cancelled) setLoadingCnWaterbirdsPlates(false);
+        });
     }
     return () => {
       cancelled = true;
@@ -657,6 +830,8 @@ export function LiteratureView({
     cnDfPlates.length,
     cnBirdsPlates.length,
     cnButterfliesPlates.length,
+    cnWaterbirdsPlates.length,
+    cnWaterbirdsBundle,
   ]);
 
   const activeIssues = useMemo<LiteratureIssueFull[]>(() => {
@@ -687,6 +862,34 @@ export function LiteratureView({
     if (activeCollection === 'tw-butterflies') {
       return twButterfliesBundle?.chapters ?? [];
     }
+    if (activeCollection === 'cn-waterbirds') {
+      return cnWaterbirdsBundle?.chapters ?? [];
+    }
+    if (activeCollection === 'odo-1984') {
+      return (cnOdoClassicsBundle?.chapters ?? []).filter((c) =>
+        c.id.startsWith('odo1984')
+      );
+    }
+    if (activeCollection === 'odo-2007') {
+      return (cnOdoClassicsBundle?.chapters ?? []).filter((c) =>
+        c.id.startsWith('odo2007')
+      );
+    }
+    if (activeCollection === 'cn-gomphidae') {
+      return (cnOdoClassicsBundle?.chapters ?? []).filter((c) =>
+        c.id.startsWith('gomphidae')
+      );
+    }
+    if (activeCollection === 'cn-dielei') {
+      return (cnButtMonoBundle?.chapters ?? []).filter((c) =>
+        c.id.startsWith('dielei')
+      );
+    }
+    if (activeCollection === 'cn-huidie') {
+      return (cnButtMonoBundle?.chapters ?? []).filter((c) =>
+        c.id.startsWith('huidie')
+      );
+    }
     return dfBooksFull?.collections[activeCollection]?.chapters ?? [];
   }, [
     activeCollection,
@@ -699,6 +902,9 @@ export function LiteratureView({
     cnButterfliesBundle,
     collinsBirdsBundle,
     twButterfliesBundle,
+    cnWaterbirdsBundle,
+    cnOdoClassicsBundle,
+    cnButtMonoBundle,
   ]);
 
   // Apply incoming jump from SpeciesDetailModal or TreeOfLifeView
@@ -720,6 +926,21 @@ export function LiteratureView({
       if (targetCol === 'cn-butterflies-1998' && !cnButterfliesBundle) return;
       if (targetCol === 'collins-birds' && !collinsBirdsBundle) return;
       if (targetCol === 'tw-butterflies' && !twButterfliesBundle) return;
+      if (targetCol === 'cn-waterbirds' && !cnWaterbirdsBundle) return;
+      if (
+        (targetCol === 'odo-1984' ||
+          targetCol === 'odo-2007' ||
+          targetCol === 'cn-gomphidae') &&
+        !cnOdoClassicsBundle
+      ) {
+        return;
+      }
+      if (
+        (targetCol === 'cn-dielei' || targetCol === 'cn-huidie') &&
+        !cnButtMonoBundle
+      ) {
+        return;
+      }
       if (
         (targetCol === 'dragonflies-1995' || targetCol === 'dragonflies-2004') &&
         !dfBooksFull
@@ -746,7 +967,30 @@ export function LiteratureView({
                       ? collinsBirdsBundle?.chapters ?? []
                       : targetCol === 'tw-butterflies'
                         ? twButterfliesBundle?.chapters ?? []
-                        : dfBooksFull?.collections[targetCol]?.chapters ?? [];
+                        : targetCol === 'cn-waterbirds'
+                          ? cnWaterbirdsBundle?.chapters ?? []
+                          : targetCol === 'odo-1984'
+                            ? (cnOdoClassicsBundle?.chapters ?? []).filter((c) =>
+                                c.id.startsWith('odo1984')
+                              )
+                            : targetCol === 'odo-2007'
+                              ? (cnOdoClassicsBundle?.chapters ?? []).filter(
+                                  (c) => c.id.startsWith('odo2007')
+                                )
+                              : targetCol === 'cn-gomphidae'
+                                ? (cnOdoClassicsBundle?.chapters ?? []).filter(
+                                    (c) => c.id.startsWith('gomphidae')
+                                  )
+                                : targetCol === 'cn-dielei'
+                                  ? (cnButtMonoBundle?.chapters ?? []).filter(
+                                      (c) => c.id.startsWith('dielei')
+                                    )
+                                  : targetCol === 'cn-huidie'
+                                    ? (cnButtMonoBundle?.chapters ?? []).filter(
+                                        (c) => c.id.startsWith('huidie')
+                                      )
+                                    : dfBooksFull?.collections[targetCol]
+                                        ?.chapters ?? [];
     if (pool.length === 0) return;
 
     const matchIssue =
@@ -784,6 +1028,9 @@ export function LiteratureView({
     cnButterfliesBundle,
     collinsBirdsBundle,
     twButterfliesBundle,
+    cnWaterbirdsBundle,
+    cnOdoClassicsBundle,
+    cnButtMonoBundle,
     activeCollection,
     onConsumeJump,
   ]);
@@ -1129,7 +1376,18 @@ export function LiteratureView({
       loadingCollinsBirds) ||
     (activeCollection === 'tw-butterflies' &&
       !twButterfliesBundle &&
-      loadingTwButterflies);
+      loadingTwButterflies) ||
+    (activeCollection === 'cn-waterbirds' &&
+      !cnWaterbirdsBundle &&
+      loadingCnWaterbirds) ||
+    ((activeCollection === 'odo-1984' ||
+      activeCollection === 'odo-2007' ||
+      activeCollection === 'cn-gomphidae') &&
+      !cnOdoClassicsBundle &&
+      loadingCnOdoClassics) ||
+    ((activeCollection === 'cn-dielei' || activeCollection === 'cn-huidie') &&
+      !cnButtMonoBundle &&
+      loadingCnButtMono);
 
   const activeCnPlates =
     activeCollection === 'cn-spiders-2017'
@@ -1139,7 +1397,9 @@ export function LiteratureView({
         : activeCollection === 'hksc-birds' ||
             activeCollection === 'cn-birds-2021'
           ? cnBirdsPlates
-          : cnButterfliesPlates;
+          : activeCollection === 'cn-waterbirds'
+            ? cnWaterbirdsPlates
+            : cnButterfliesPlates;
 
   const isActiveCnPlatesLoading =
     (activeCollection === 'cn-spiders-2017' &&
@@ -1152,6 +1412,9 @@ export function LiteratureView({
       activeCollection === 'cn-birds-2021') &&
       cnBirdsPlates.length === 0 &&
       loadingCnBirdsPlates) ||
+    (activeCollection === 'cn-waterbirds' &&
+      cnWaterbirdsPlates.length === 0 &&
+      loadingCnWaterbirdsPlates) ||
     (activeCollection === 'cn-butterflies-1998' &&
       cnButterfliesPlates.length === 0 &&
       loadingCnButterfliesPlates);
@@ -1237,9 +1500,21 @@ export function LiteratureView({
                               ? 'Collins Birds of the World（Norman Arlott & Ber van Perlo · William Collins）'
                               : activeCollection === 'tw-butterflies'
                                 ? '《臺灣蝶類誌》第一至五卷（徐堉峰等著 · 農委會林務局）'
-                                : activeCollection === 'dragonflies-2004'
-                              ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
-                              : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
+                                : activeCollection === 'cn-waterbirds'
+                                  ? '《中國水鳥觀察手冊三部曲》（海鳥與游禽・涉禽・雁鴨）'
+                                  : activeCollection === 'odo-1984'
+                                    ? '《中國習見蜻蜓》（隋敬之、孫洪國 編著 · 1984）'
+                                    : activeCollection === 'odo-2007'
+                                      ? '《中國常見蜻蜓圖說》（何時新等 著 · 2007）'
+                                      : activeCollection === 'cn-gomphidae'
+                                        ? '《中國春蜓分類》（趙修復 著 · 春蜓科權威專著）'
+                                        : activeCollection === 'cn-dielei'
+                                          ? '《中國蝶類志》上・下冊（周堯 主編）'
+                                          : activeCollection === 'cn-huidie'
+                                            ? '《中國灰蝶志》（王敏、范驍凌 著）'
+                                            : activeCollection === 'dragonflies-2004'
+                                              ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
+                                              : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
               {activeCollection === 'hk-biodiversity' ? (
@@ -1348,6 +1623,49 @@ export function LiteratureView({
                   </>
                 ) : (
                   '正在按需解密《臺灣蝶類誌》全五卷雙語文獻庫…'
+                )
+              ) : activeCollection === 'cn-waterbirds' ? (
+                cnWaterbirdsBundle ? (
+                  <>
+                    原整收錄海鳥與游禽 (28p)／涉禽 (33p)／雁鴨 (22p) 全{' '}
+                    <strong className="text-sky-700 dark:text-sky-300">
+                      {cnWaterbirdsBundle.totalPlates} 頁
+                    </strong>{' '}
+                    辨識對比圖版（配對 {cnWaterbirdsBundle.totalMatchedSpecies} 種水鳥，含香港{' '}
+                    {cnWaterbirdsBundle.hkMatchedSpeciesCount} 種）· 點上方「水鳥對比圖版全覽」可按需解密高清晰圖冊
+                  </>
+                ) : (
+                  '正在按需解密《中國水鳥觀察手冊三部曲》索引…'
+                )
+              ) : activeCollection === 'odo-1984' ||
+                activeCollection === 'odo-2007' ||
+                activeCollection === 'cn-gomphidae' ? (
+                cnOdoClassicsBundle ? (
+                  <>
+                    繁體化收錄中國蜻蜓經典三書共{' '}
+                    <strong className="text-teal-700 dark:text-teal-300">
+                      {cnOdoClassicsBundle.uniqueSpeciesCount.toLocaleString()} 種
+                    </strong>{' '}
+                    （含香港配對 {cnOdoClassicsBundle.hkMatchedCount} 種、越南配對{' '}
+                    {cnOdoClassicsBundle.vnMatchedCount} 種）及 {cnOdoClassicsBundle.totalKeys}{' '}
+                    份系統二歧檢索表
+                  </>
+                ) : (
+                  '正在按需解密中國蜻蜓經典三書全文與檢索表…'
+                )
+              ) : activeCollection === 'cn-dielei' ||
+                activeCollection === 'cn-huidie' ? (
+                cnButtMonoBundle ? (
+                  <>
+                    繁體化收錄《中國蝶類志（上・下冊）》與《中國灰蝶志》共{' '}
+                    <strong className="text-purple-700 dark:text-purple-300">
+                      {cnButtMonoBundle.uniqueSpeciesCount.toLocaleString()} 種
+                    </strong>{' '}
+                    （含香港配對 {cnButtMonoBundle.hkMatchedCount} 種）及 {cnButtMonoBundle.totalKeys}{' '}
+                    份蝶科／灰蝶科二歧檢索表
+                  </>
+                ) : (
+                  '正在按需解密中國蝶類經典專著全文與檢索表…'
                 )
               ) : dfBooksFull ? (
                 <>
@@ -1617,6 +1935,7 @@ export function LiteratureView({
                     activeCollection === 'cn-dragonflies-2019' ||
                     activeCollection === 'hksc-birds' ||
                     activeCollection === 'cn-birds-2021' ||
+                    activeCollection === 'cn-waterbirds' ||
                     activeCollection === 'cn-butterflies-1998') && (
                     <button
                       type="button"
@@ -1632,10 +1951,12 @@ export function LiteratureView({
                         ? '各科顯微鑑定圖版'
                         : activeCollection === 'cn-dragonflies-2019'
                           ? '形態／翅脈概述圖版'
-                          : activeCollection === 'hksc-birds' ||
-                              activeCollection === 'cn-birds-2021'
-                            ? '鳥類羽區／形態圖版'
-                            : '形態與 12 科翅脈線描圖版'}
+                          : activeCollection === 'cn-waterbirds'
+                            ? '水鳥對比圖版全覽 (83)'
+                            : activeCollection === 'hksc-birds' ||
+                                activeCollection === 'cn-birds-2021'
+                              ? '鳥類羽區／形態圖版'
+                              : '形態與 12 科翅脈線描圖版'}
                     </button>
                   )}
                 </div>
@@ -2053,12 +2374,13 @@ export function LiteratureView({
                 )}
               </section>
             )}
-            {/* VIEW 6: Chinese Spiders / Dragonflies / Birds / Butterflies Diagnostic & Overview Plates (Lazy-Loaded) */}
+            {/* VIEW 6: Chinese Spiders / Dragonflies / Birds / Waterbirds / Butterflies Diagnostic & Overview Plates (Lazy-Loaded) */}
             {viewMode === 'cn-plates' &&
               (activeCollection === 'cn-spiders-2017' ||
                 activeCollection === 'cn-dragonflies-2019' ||
                 activeCollection === 'hksc-birds' ||
                 activeCollection === 'cn-birds-2021' ||
+                activeCollection === 'cn-waterbirds' ||
                 activeCollection === 'cn-butterflies-1998') && (
                 <section
                   aria-label="專著關鍵鑑定圖版"
@@ -2071,10 +2393,12 @@ export function LiteratureView({
                         ? '《中國蜘蛛生態大圖鑑》各科顯微鑑定與代表圖版（點擊放大）'
                         : activeCollection === 'cn-dragonflies-2019'
                           ? '《中國蜻蜓大圖鑑》總論形態、翅脈與特徵圖版（點擊放大）'
-                          : activeCollection === 'hksc-birds' ||
-                              activeCollection === 'cn-birds-2021'
-                            ? '鳥類羽區結構、飛羽與形態圖解（點擊放大）'
-                            : '《中國蝴蝶分類與鑑定》形態總論與 12 科代表翅脈線描圖版（點擊放大）'}
+                          : activeCollection === 'cn-waterbirds'
+                            ? '《中國水鳥觀察手冊三部曲》全 83 頁羽區與辨識對比圖版（點擊放大）'
+                            : activeCollection === 'hksc-birds' ||
+                                activeCollection === 'cn-birds-2021'
+                              ? '鳥類羽區結構、飛羽與形態圖解（點擊放大）'
+                              : '《中國蝴蝶分類與鑑定》形態總論與 12 科代表翅脈線描圖版（點擊放大）'}
                     </h3>
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                       按需延遲解密載入原書關鍵鑑定與形態圖版，方便對照科屬辨識特徵。

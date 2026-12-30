@@ -1865,9 +1865,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.22.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.23.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.22.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.23.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -1993,7 +1993,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     fireEvent.click(screen.getByRole('button', { name: '關閉視窗' }));
 
     // Verify LiteratureView 5-taxon-group switcher & v2.20.0 hotfix (spinner clears immediately when switching lazy books!)
-    fireEvent.click(screen.getByRole('tab', { name: '蜻蜓 (4)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '蜻蜓 (7)' }));
     fireEvent.click(screen.getByRole('tab', { name: '《中國蜻蜓大圖鑑》上・下冊' }));
     await waitFor(() => {
       expect(
@@ -2001,7 +2001,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
       ).not.toBeInTheDocument();
       expect(screen.getByText(/熱帶雨林小型池塘/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('tab', { name: '鳥類 (3)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '鳥類 (4)' }));
     fireEvent.click(screen.getByRole('tab', { name: '《中國鳥類觀察手冊》' }));
     await waitFor(() => {
       expect(
@@ -2016,7 +2016,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
       ).not.toBeInTheDocument();
       expect(screen.getByText(/Distinctive spatulate bill/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('tab', { name: '蝴蝶 (2)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '蝴蝶 (4)' }));
     await waitFor(() => {
       expect(
         screen.queryByText(/正在按需解密並載入專著全文文獻庫/)
