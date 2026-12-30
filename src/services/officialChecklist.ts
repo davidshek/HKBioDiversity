@@ -1,4 +1,6 @@
 import type {
+  BeamanMadgeFamilyProfile,
+  BeamanMadgeSpeciesAccount,
   BioKingdom,
   ClassicDichotomousKey,
   ClassicMonographSpeciesAccount,
@@ -17,11 +19,14 @@ import type {
   CnSpidersIndexBundle,
   CnSpidersPlatesBundle,
   CnSpiderSpeciesAccount,
-  CnWaterbirdPlatePage,
-  CnWaterbirdsIndexBundle,
-  CnWaterbirdsPlatesBundle,
   CollinsBirdsBundle,
   CollinsBirdSpeciesAccount,
+  ElphickBirdFamilyProfile,
+  HkButterflyNoteFamilyProfile,
+  HkButterflyNotesBundle,
+  HkButterflyNoteSpeciesAccount,
+  WinklerBirdFamilyProfile,
+  WorldBirdMonographsBundle,
   DragonflyBookSpeciesAccount,
   DragonflyBooksFullBundle,
   DragonflyBooksIndexBundle,
@@ -128,10 +133,10 @@ let cnButterfliesIndexPromise: Promise<CnButterfliesIndexBundle> | null = null;
 let cnButterfliesPlatesPromise: Promise<CnButterfliesPlatesBundle> | null = null;
 let collinsBirdsPromise: Promise<CollinsBirdsBundle> | null = null;
 let twButterfliesPromise: Promise<TwButterfliesBundle> | null = null;
-let cnWaterbirdsIndexPromise: Promise<CnWaterbirdsIndexBundle> | null = null;
-let cnWaterbirdsPlatesPromise: Promise<CnWaterbirdsPlatesBundle> | null = null;
 let cnOdonataClassicsPromise: Promise<CnOdonataClassicsBundle> | null = null;
 let cnButterflyMonographsPromise: Promise<CnButterflyMonographsBundle> | null = null;
+let worldBirdMonographsPromise: Promise<WorldBirdMonographsBundle> | null = null;
+let hkButterflyNotesPromise: Promise<HkButterflyNotesBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -172,10 +177,10 @@ export function clearOfficialChecklistCache(): void {
   cnButterfliesPlatesPromise = null;
   collinsBirdsPromise = null;
   twButterfliesPromise = null;
-  cnWaterbirdsIndexPromise = null;
-  cnWaterbirdsPlatesPromise = null;
   cnOdonataClassicsPromise = null;
   cnButterflyMonographsPromise = null;
+  worldBirdMonographsPromise = null;
+  hkButterflyNotesPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -1685,70 +1690,139 @@ export function buildTwButterflyOfficialRecord(
   };
 }
 
-export function loadCnWaterbirdsIndex(): Promise<CnWaterbirdsIndexBundle> {
-  if (!cnWaterbirdsIndexPromise) {
-    cnWaterbirdsIndexPromise = fetchDecryptedVaultShard<CnWaterbirdsIndexBundle>(
-      'vault-cn-waterbirds-index.enc.json'
+export function loadWorldBirdMonographs(): Promise<WorldBirdMonographsBundle> {
+  if (!worldBirdMonographsPromise) {
+    worldBirdMonographsPromise = fetchDecryptedVaultShard<WorldBirdMonographsBundle>(
+      'vault-world-bird-monographs.enc.json'
     ).catch((err) => {
-      cnWaterbirdsIndexPromise = null;
+      worldBirdMonographsPromise = null;
       throw err;
     });
   }
-  return cnWaterbirdsIndexPromise;
+  return worldBirdMonographsPromise;
 }
 
-export function loadCnWaterbirdsPlates(): Promise<CnWaterbirdsPlatesBundle> {
-  if (!cnWaterbirdsPlatesPromise) {
-    cnWaterbirdsPlatesPromise = fetchDecryptedVaultShard<CnWaterbirdsPlatesBundle>(
-      'vault-cn-waterbirds-plates.enc.json'
-    ).catch((err) => {
-      cnWaterbirdsPlatesPromise = null;
-      throw err;
-    });
+export function findWinklerBirdFamily(
+  bundle: WorldBirdMonographsBundle,
+  familyName: string
+): WinklerBirdFamilyProfile | null {
+  const key = familyName.trim().toLowerCase();
+  if (!key) return null;
+  if (bundle.winklerFamiliesByName[key]) return bundle.winklerFamiliesByName[key];
+  for (const alias of bundle.familyAliases?.[key] ?? []) {
+    if (bundle.winklerFamiliesByName[alias]) return bundle.winklerFamiliesByName[alias];
   }
-  return cnWaterbirdsPlatesPromise;
+  return null;
 }
 
-export function findWaterbirdPlatesForSpecies(
-  bundle: CnWaterbirdsIndexBundle,
+export function findElphickBirdFamily(
+  bundle: WorldBirdMonographsBundle,
+  familyName: string
+): ElphickBirdFamilyProfile | null {
+  const key = familyName.trim().toLowerCase();
+  if (!key) return null;
+  if (bundle.elphickFamiliesByName[key]) return bundle.elphickFamiliesByName[key];
+  for (const alias of bundle.familyAliases?.[key] ?? []) {
+    if (bundle.elphickFamiliesByName[alias]) return bundle.elphickFamiliesByName[alias];
+  }
+  return null;
+}
+
+export function findBeamanMadgeBirdFamily(
+  bundle: WorldBirdMonographsBundle,
+  familyName: string
+): BeamanMadgeFamilyProfile | null {
+  const key = familyName.trim().toLowerCase();
+  if (!key) return null;
+  if (bundle.bmFamiliesByName[key]) return bundle.bmFamiliesByName[key];
+  for (const alias of bundle.familyAliases?.[key] ?? []) {
+    if (bundle.bmFamiliesByName[alias]) return bundle.bmFamiliesByName[alias];
+  }
+  return null;
+}
+
+export function findBeamanMadgeBirdAccount(
+  bundle: WorldBirdMonographsBundle,
   scientificName: string,
   synonyms?: string[]
-): CnWaterbirdPlatePage[] {
-  const plateIds = new Set<string>();
-  const tryKey = (raw?: string) => {
-    if (!raw) return;
+): BeamanMadgeSpeciesAccount | null {
+  const tryKey = (raw?: string): BeamanMadgeSpeciesAccount | null => {
+    if (!raw) return null;
     const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
-    if (!cleaned) return;
+    if (!cleaned) return null;
     const exact = cleaned.toLowerCase();
+    if (bundle.bmSpeciesBySci[exact]) return bundle.bmSpeciesBySci[exact];
     const bin = normalizeBinomialKey(cleaned);
-    for (const id of bundle.bySci[exact] ?? []) plateIds.add(id);
-    for (const id of bundle.bySci[bin] ?? []) plateIds.add(id);
+    if (bin && bundle.bmSpeciesBySci[bin]) return bundle.bmSpeciesBySci[bin];
+    return null;
   };
-  tryKey(scientificName);
+  const direct = tryKey(scientificName);
+  if (direct) return direct;
   if (synonyms) {
     for (const s of synonyms) {
       const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
-      tryKey(m ? m[0] : s);
+      const found = tryKey(m ? m[0] : s);
+      if (found) return found;
     }
   }
-  if (plateIds.size === 0) return [];
-  const byId = new Map(bundle.pages.map((p) => [p.id, p]));
-  return Array.from(plateIds)
-    .map((id) => byId.get(id))
-    .filter((p): p is CnWaterbirdPlatePage => Boolean(p));
+  return null;
 }
 
-export function findWaterbirdPlatesForFamily(
-  bundle: CnWaterbirdsIndexBundle,
+export function loadHkButterflyNotes(): Promise<HkButterflyNotesBundle> {
+  if (!hkButterflyNotesPromise) {
+    hkButterflyNotesPromise = fetchDecryptedVaultShard<HkButterflyNotesBundle>(
+      'vault-hk-butterfly-notes.enc.json'
+    ).catch((err) => {
+      hkButterflyNotesPromise = null;
+      throw err;
+    });
+  }
+  return hkButterflyNotesPromise;
+}
+
+export function findHkButterflyNoteFamilies(
+  bundle: HkButterflyNotesBundle,
   familyName: string
-): CnWaterbirdPlatePage[] {
+): HkButterflyNoteFamilyProfile[] {
   const key = familyName.trim().toLowerCase();
-  const ids = bundle.byFamily[key] ?? [];
-  if (ids.length === 0) return [];
-  const byId = new Map(bundle.pages.map((p) => [p.id, p]));
-  return ids
-    .map((id) => byId.get(id))
-    .filter((p): p is CnWaterbirdPlatePage => Boolean(p));
+  return bundle.familiesByModern[key] ?? [];
+}
+
+export function findHkButterflyNoteAccounts(
+  bundle: HkButterflyNotesBundle,
+  scientificName: string,
+  zhName?: string
+): HkButterflyNoteSpeciesAccount[] {
+  const seen = new Set<string>();
+  const out: HkButterflyNoteSpeciesAccount[] = [];
+  const pushAll = (arr?: HkButterflyNoteSpeciesAccount[]) => {
+    if (!arr) return;
+    for (const acc of arr) {
+      if (!seen.has(acc.id)) {
+        seen.add(acc.id);
+        out.push(acc);
+      }
+    }
+  };
+  const cleaned = scientificName.replace(/^[^A-Za-z]+/, '').trim();
+  if (cleaned) {
+    const exact = cleaned.toLowerCase();
+    pushAll(bundle.speciesBySci[exact]);
+    const bin = normalizeBinomialKey(cleaned);
+    if (bin) {
+      pushAll(bundle.speciesBySci[bin]);
+      for (const [k, list] of Object.entries(bundle.speciesBySci)) {
+        if (k === bin || k.startsWith(`${bin} `)) {
+          pushAll(list);
+        }
+      }
+    }
+  }
+  if (out.length === 0 && zhName) {
+    const normZh = zhName.replace(/鳯/g, '鳳').replace(/\s+/g, '').trim();
+    pushAll(bundle.speciesByZh[normZh]);
+  }
+  return out;
 }
 
 export function loadCnOdonataClassics(): Promise<CnOdonataClassicsBundle> {

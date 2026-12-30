@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  findBeamanMadgeBirdAccount,
+  findBeamanMadgeBirdFamily,
   findButterflyMonographAccounts,
   findButterflyMonographKeys,
   findCnBirdAccount,
@@ -13,14 +15,16 @@ import {
   findCnSpiderAccount,
   findCollinsBirdAccount,
   findDragonflyBookAccount,
+  findElphickBirdFamily,
+  findHkButterflyNoteAccounts,
+  findHkButterflyNoteFamilies,
   findHkscBirdAccount,
   findHkscBirdFamilyProfiles,
   findOdonataClassicAccounts,
   findOdonataClassicKeys,
   findReelsAssessmentForSpecies,
   findTwButterflyAccount,
-  findWaterbirdPlatesForFamily,
-  findWaterbirdPlatesForSpecies,
+  findWinklerBirdFamily,
   matchCuratedSpeciesId,
   resolveOfficialInsectForHostRow,
   setCuratedSpeciesIndex,
@@ -33,13 +37,14 @@ import type {
   CnDragonfliesIndexBundle,
   CnOdonataClassicsBundle,
   CnSpidersIndexBundle,
-  CnWaterbirdsIndexBundle,
   CollinsBirdsBundle,
   DragonflyBooksIndexBundle,
+  HkButterflyNotesBundle,
   HostRelationRecord,
   JidfDragonflyIndexBundle,
   OfficialChecklistSpecies,
   TwButterfliesBundle,
+  WorldBirdMonographsBundle,
 } from '../../types/biodiversity';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -245,10 +250,12 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(encFiles).toContain('vault-cn-butterflies-plates.enc.json');
     expect(encFiles).toContain('vault-collins-birds.enc.json');
     expect(encFiles).toContain('vault-tw-butterflies.enc.json');
-    expect(encFiles).toContain('vault-cn-waterbirds-index.enc.json');
-    expect(encFiles).toContain('vault-cn-waterbirds-plates.enc.json');
     expect(encFiles).toContain('vault-cn-odonata-classics.enc.json');
     expect(encFiles).toContain('vault-cn-butterfly-monographs.enc.json');
+    expect(encFiles).toContain('vault-world-bird-monographs.enc.json');
+    expect(encFiles).toContain('vault-hk-butterfly-notes.enc.json');
+    expect(encFiles).not.toContain('vault-cn-waterbirds-index.enc.json');
+    expect(encFiles).not.toContain('vault-cn-waterbirds-plates.enc.json');
     const salts = new Set(
       encFiles.map((f) => {
         const parsed = JSON.parse(
@@ -728,41 +735,120 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     ).toBe('喙鳳蝶屬');
   });
 
-  it('resolves v2.23.0 Waterbird plates, Odonata Classics & Butterfly Monographs accounts and keys', () => {
-    const mockWb: CnWaterbirdsIndexBundle = {
+  it('resolves v2.25.0 World Bird Monographs, HK Butterfly Surveyor Notes, Odonata Classics & Butterfly Monographs accounts and keys', () => {
+    const mockBirdMono: WorldBirdMonographsBundle = {
       generatedAt: '2026-12-30T00:00:00Z',
-      sourceTitle: '《中國水鳥觀察手冊三部曲》',
-      authors: '鳥類圖鑑繪畫學習小組',
-      totalVolumes: 3,
-      totalPlates: 1,
-      totalMatchedSpecies: 1,
-      hkMatchedSpeciesCount: 1,
-      volumes: [],
-      pages: [
-        {
-          id: 'waders-p12',
-          volumeId: 'waders',
-          volumeZh: '《中國涉禽觀察手冊》',
-          page: 12,
-          titleZh: '黑臉琵鷺辨識圖版',
-          ocrTextZh: '黑臉琵鷺 Platalea minor',
-          speciesMatches: [
-            {
-              scientificName: 'Platalea minor',
-              zhName: '黑臉琵鷺',
-              family: 'Threskiornithidae',
-              inHK: true,
-            },
-          ],
-          families: ['Threskiornithidae'],
+      books: {
+        winkler: { title: 'Bird Families of the World', authors: 'Winkler et al.', publisher: 'Lynx', totalOrders: 16, totalFamilies: 200 },
+        elphick: { title: 'The Handbook of Bird Families', authors: 'Elphick', publisher: 'NHM', totalOrders: 36, totalFamilies: 234 },
+        beamanMadge: { title: 'The Handbook of Bird Identification', authors: 'Beaman & Madge', publisher: 'Helm', totalFamilies: 74, totalSpecies: 846, hkMatchedSpecies: 200 },
+      },
+      familyAliases: { phylloscopidae: ['sylviidae'] },
+      winklerOrdersByName: {},
+      winklerFamiliesByName: {
+        gaviidae: {
+          family: 'Gaviidae',
+          enName: 'Loons',
+          bookPage: 161,
+          pdfPage: 167,
+          chapterId: 'winkler-part-1',
+          relatedFamilies: 'Spheniscidae',
+          similarBirds: 'Podicipedidae',
+          description: 'Large foot-propelled diving birds.',
+          habitat: 'Open lakes and coastal waters.',
+          food: 'Fish.',
+          breeding: 'Monogamous.',
+          conservation: 'Least Concern.',
+          relationships: 'Gaviidae is sister to penguins and tubenoses.',
         },
-      ],
-      bySci: { 'platalea minor': ['waders-p12'] },
-      byFamily: { threskiornithidae: ['waders-p12'] },
+      },
+      elphickOrdersByName: {},
+      elphickFamiliesByName: {
+        sylviidae: {
+          family: 'Sylviidae',
+          bookPage: 340,
+          endPage: 344,
+          chapterId: 'elphick-passeriformes-5',
+          summary: 'Old World warblers family narrative.',
+        },
+      },
+      bmFamiliesByName: {
+        gaviidae: {
+          family: 'Gaviidae',
+          enName: 'Divers',
+          speciesCountNote: '4 species',
+          chapterId: 'bm-gaviidae',
+          overview: 'Complete pre-breeding moult.',
+          keyFeatures: 'Head shape • Bill shape',
+        },
+      },
+      bmSpeciesBySci: {
+        'gavia stellata': {
+          scientificName: 'Gavia stellata',
+          enName: 'Red-throated Diver',
+          family: 'Gaviidae',
+          chapterId: 'bm-gaviidae',
+          measurements: 'L 53-69 cm',
+          identification: 'Slim upturned bill.',
+          sexAge: 'Juvenile duller.',
+          voice: 'Rapid cackle.',
+          statusHabitat: 'Coastal waters.',
+          variation: '',
+          notes: '',
+        },
+      },
       chapters: [],
     };
-    expect(findWaterbirdPlatesForSpecies(mockWb, 'Platalea minor')).toHaveLength(1);
-    expect(findWaterbirdPlatesForFamily(mockWb, 'Threskiornithidae')[0]?.id).toBe('waders-p12');
+    expect(findWinklerBirdFamily(mockBirdMono, 'Gaviidae')?.enName).toBe('Loons');
+    expect(findElphickBirdFamily(mockBirdMono, 'Phylloscopidae')?.family).toBe('Sylviidae');
+    expect(findBeamanMadgeBirdFamily(mockBirdMono, 'Gaviidae')?.keyFeatures).toContain('Bill shape');
+    expect(findBeamanMadgeBirdAccount(mockBirdMono, 'Gavia stellata')?.enName).toBe('Red-throated Diver');
+
+    const mockGpNotes: HkButterflyNotesBundle = {
+      generatedAt: '2026-12-30T00:00:00Z',
+      sourceTitle: '綠色力量蝴蝶普查員筆記',
+      publisher: 'Green Power',
+      totalAccounts: 1,
+      uniqueSpeciesCount: 1,
+      matchedAccountsCount: 1,
+      totalSimilarComparisons: 1,
+      matchedSimilarComparisons: 1,
+      familiesByModern: {
+        papilionidae: [
+          {
+            traditionalFamilyZh: '鳳蝶科',
+            modernFamily: 'Papilionidae',
+            lecturePart: 1,
+            chapterId: 'gp-butterfly-lecture-1',
+            page: 4,
+            traits: ['體型大，後翅常有翅尾'],
+          },
+        ],
+      },
+      speciesBySci: {
+        'papilio agenor agenor': [
+          {
+            id: 'gp-1',
+            zhName: '美鳳蝶',
+            formNote: '雄性',
+            scientificName: 'Papilio agenor agenor',
+            traditionalFamilyZh: '鳳蝶科',
+            family: 'Papilionidae',
+            lecturePart: 1,
+            chapterId: 'gp-butterfly-lecture-1',
+            page: 4,
+            diagnosticBullets: ['翅底基部有紅斑'],
+            similarSpecies: [
+              { zhName: '藍鳳蝶', scientificName: 'Papilio protenor protenor', differenceZh: '翅底基部無紅斑' },
+            ],
+          },
+        ],
+      },
+      speciesByZh: {},
+      chapters: [],
+    };
+    expect(findHkButterflyNoteFamilies(mockGpNotes, 'Papilionidae')).toHaveLength(1);
+    expect(findHkButterflyNoteAccounts(mockGpNotes, 'Papilio agenor')[0]?.zhName).toBe('美鳳蝶');
 
     const mockOdo: CnOdonataClassicsBundle = {
       generatedAt: '2026-12-30T00:00:00Z',

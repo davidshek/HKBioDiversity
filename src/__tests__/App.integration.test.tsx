@@ -1865,9 +1865,9 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.24.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
+  it('starts in Simple Mode (v2.25.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', () => {
     render(<App />);
-    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.24.0');
+    expect(screen.getByTestId('app-version-badge')).toHaveTextContent('v2.25.0');
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();
 
@@ -2001,7 +2001,19 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
       ).not.toBeInTheDocument();
       expect(screen.getByText(/熱帶雨林小型池塘/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('tab', { name: '鳥類 (4)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '鳥類 (6)' }));
+    expect(
+      screen.queryByRole('tab', { name: /中國水鳥觀察手冊三部曲/ })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('tab', { name: 'Bird Families (Winkler 2015)' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('tab', { name: 'Bird Families (Elphick 2014)' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('tab', { name: 'Bird Identification (Beaman & Madge)' })
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '《中國鳥類觀察手冊》' }));
     await waitFor(() => {
       expect(
@@ -2016,7 +2028,10 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
       ).not.toBeInTheDocument();
       expect(screen.getByText(/Distinctive spatulate bill/)).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('tab', { name: '蝴蝶 (4)' }));
+    fireEvent.click(screen.getByRole('tab', { name: '蝴蝶 (5)' }));
+    expect(
+      screen.getByRole('tab', { name: '綠色力量蝴蝶普查員筆記 (2022)' })
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(
         screen.queryByText(/正在按需解密並載入專著全文文獻庫/)

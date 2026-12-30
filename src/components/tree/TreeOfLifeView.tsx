@@ -39,12 +39,15 @@ import {
   buildCollinsBirdOfficialRecord,
   buildTwButterflyOfficialRecord,
   extractGenusName,
+  findBeamanMadgeBirdFamily,
   findButterflyMonographKeys,
   findCnBirdFamilyOverview,
   findCnBirdOrderOverview,
+  findElphickBirdFamily,
+  findHkButterflyNoteFamilies,
   findHkscBirdFamilyProfiles,
   findOdonataClassicKeys,
-  findWaterbirdPlatesForFamily,
+  findWinklerBirdFamily,
   loadBiodiversityForRegion,
   loadCnBirdsIndex,
   loadCnBirdsPlates,
@@ -56,14 +59,14 @@ import {
   loadCnOdonataClassics,
   loadCnSpidersIndex,
   loadCnSpidersPlates,
-  loadCnWaterbirdsIndex,
-  loadCnWaterbirdsPlates,
   loadCollinsBirdsBundle,
   loadDragonflyBooksIndex,
   loadEBirdHKBundle,
+  loadHkButterflyNotes,
   loadSpiderBooksIndex,
   loadSpiderPlatesBundle,
   loadTwButterfliesBundle,
+  loadWorldBirdMonographs,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import {
@@ -119,8 +122,6 @@ import type {
   CnOdonataClassicsBundle,
   CnSpiderFamilyProfile,
   CnSpidersIndexBundle,
-  CnWaterbirdPlatePage,
-  CnWaterbirdsIndexBundle,
   CollinsBirdFamilyProfile,
   CollinsBirdsBundle,
   DichotomousKey,
@@ -129,6 +130,8 @@ import type {
   DragonflyBooksIndexBundle,
   EcoSpot,
   GenusHKPhotoSpecies,
+  HkButterflyNoteFamilyProfile,
+  HkButterflyNotesBundle,
   HkscBirdFamilyProfile,
   LiteratureJumpRequest,
   OfficialChecklistSpecies,
@@ -141,6 +144,7 @@ import type {
   TaxonomyFilterJumpRequest,
   TwButterfliesBundle,
   TwButterflyTaxonProfile,
+  WorldBirdMonographsBundle,
 } from '../../types/biodiversity';
 
 interface TreeOfLifeViewProps {
@@ -371,9 +375,10 @@ export function TreeOfLifeView({
     useState<CollinsBirdsBundle | null>(null);
   const [twButterfliesBundle, setTwButterfliesBundle] =
     useState<TwButterfliesBundle | null>(null);
-  const [cnWaterbirdsBundle, setCnWaterbirdsBundle] =
-    useState<CnWaterbirdsIndexBundle | null>(null);
-  const [loadingWbPlateId, setLoadingWbPlateId] = useState<string | null>(null);
+  const [worldBirdMonographs, setWorldBirdMonographs] =
+    useState<WorldBirdMonographsBundle | null>(null);
+  const [hkButterflyNotes, setHkButterflyNotes] =
+    useState<HkButterflyNotesBundle | null>(null);
   const [cnOdoClassicsBundle, setCnOdoClassicsBundle] =
     useState<CnOdonataClassicsBundle | null>(null);
   const [cnButtMonoBundle, setCnButtMonoBundle] =
@@ -868,19 +873,19 @@ export function TreeOfLifeView({
     };
   }, [isInsideOdonata, dfBooksIndex]);
 
-  // Lazy-load v2.23.0 Waterbirds Trilogy, Odonata Classics & Butterfly Monographs when browsing Aves / Odonata / Lepidoptera
+  // Lazy-load v2.25.0 World Bird Monographs, Odonata Classics, Butterfly Monographs & Green Power Butterfly Notes
   useEffect(() => {
-    if (!isInsideAves || cnWaterbirdsBundle) return;
+    if (!isInsideAves || worldBirdMonographs) return;
     let cancelled = false;
-    loadCnWaterbirdsIndex()
+    loadWorldBirdMonographs()
       .then((res) => {
-        if (!cancelled) setCnWaterbirdsBundle(res);
+        if (!cancelled) setWorldBirdMonographs(res);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [isInsideAves, cnWaterbirdsBundle]);
+  }, [isInsideAves, worldBirdMonographs]);
 
   useEffect(() => {
     if (!isInsideOdonata || cnOdoClassicsBundle) return;
@@ -908,20 +913,74 @@ export function TreeOfLifeView({
     };
   }, [isInsideLepidoptera, cnButtMonoBundle]);
 
-  const waterbirdPlatesForSelectedFamily = useMemo<CnWaterbirdPlatePage[]>(() => {
-    if (
-      !selectedNode ||
-      selectedNode.rank !== 'family' ||
-      !isInsideAves ||
-      !cnWaterbirdsBundle
-    ) {
-      return [];
+  useEffect(() => {
+    if (!isInsideLepidoptera || hkButterflyNotes) return;
+    let cancelled = false;
+    loadHkButterflyNotes()
+      .then((res) => {
+        if (!cancelled) setHkButterflyNotes(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsideLepidoptera, hkButterflyNotes]);
+
+  const selectedWinklerOrder = useMemo(() => {
+    if (!selectedNode || selectedNode.rank !== 'order' || !isInsideAves || !worldBirdMonographs) {
+      return null;
     }
-    return findWaterbirdPlatesForFamily(
-      cnWaterbirdsBundle,
+    return (
+      worldBirdMonographs.winklerOrdersByName[
+        selectedNode.scientificName.trim().toLowerCase()
+      ] ?? null
+    );
+  }, [selectedNode, isInsideAves, worldBirdMonographs]);
+
+  const selectedWinklerFamily = useMemo(() => {
+    if (!selectedNode || selectedNode.rank !== 'family' || !isInsideAves || !worldBirdMonographs) {
+      return null;
+    }
+    return findWinklerBirdFamily(worldBirdMonographs, selectedNode.scientificName);
+  }, [selectedNode, isInsideAves, worldBirdMonographs]);
+
+  const selectedElphickOrder = useMemo(() => {
+    if (!selectedNode || selectedNode.rank !== 'order' || !isInsideAves || !worldBirdMonographs) {
+      return null;
+    }
+    return (
+      worldBirdMonographs.elphickOrdersByName[
+        selectedNode.scientificName.trim().toLowerCase()
+      ] ?? null
+    );
+  }, [selectedNode, isInsideAves, worldBirdMonographs]);
+
+  const selectedElphickFamily = useMemo(() => {
+    if (!selectedNode || selectedNode.rank !== 'family' || !isInsideAves || !worldBirdMonographs) {
+      return null;
+    }
+    return findElphickBirdFamily(worldBirdMonographs, selectedNode.scientificName);
+  }, [selectedNode, isInsideAves, worldBirdMonographs]);
+
+  const selectedBeamanMadgeFamily = useMemo(() => {
+    if (!selectedNode || selectedNode.rank !== 'family' || !isInsideAves || !worldBirdMonographs) {
+      return null;
+    }
+    return findBeamanMadgeBirdFamily(
+      worldBirdMonographs,
       selectedNode.scientificName
     );
-  }, [selectedNode, isInsideAves, cnWaterbirdsBundle]);
+  }, [selectedNode, isInsideAves, worldBirdMonographs]);
+
+  const selectedGpButterflyFamilies = useMemo<HkButterflyNoteFamilyProfile[]>(() => {
+    if (!selectedNode || selectedNode.rank !== 'family' || !isInsideLepidoptera || !hkButterflyNotes) {
+      return [];
+    }
+    return findHkButterflyNoteFamilies(
+      hkButterflyNotes,
+      selectedNode.scientificName
+    );
+  }, [selectedNode, isInsideLepidoptera, hkButterflyNotes]);
 
   const builtinKeysForSelectedNode = useMemo<BuiltinDichotomousKey[]>(() => {
     if (!selectedNode) return [];
@@ -1483,6 +1542,8 @@ export function TreeOfLifeView({
 
     if (node.rank === 'order') {
       if (cnBirdsIndex?.cnOrdersByName?.[k]) litCount++;
+      if (worldBirdMonographs?.winklerOrdersByName?.[k]) litCount++;
+      if (worldBirdMonographs?.elphickOrdersByName?.[k]) litCount++;
       if (k === 'odonata' && (dfBooksIndex || cnDragonfliesIndex || cnOdoClassicsBundle)) {
         litCount += 2;
       }
@@ -1490,17 +1551,16 @@ export function TreeOfLifeView({
         litCount += 2;
         if (spiderBooksIndex?.keys?.length) keyCount += spiderBooksIndex.keys.length;
       }
-      if (k === 'lepidoptera' && (cnButterfliesIndex || twButterfliesBundle || cnButtMonoBundle)) {
+      if (k === 'lepidoptera' && (cnButterfliesIndex || twButterfliesBundle || cnButtMonoBundle || hkButterflyNotes)) {
         litCount += 2;
       }
     } else if (node.rank === 'family') {
       if (cnBirdsIndex?.hkscFamiliesByName?.[k]?.length) litCount++;
       if (cnBirdsIndex?.cnFamiliesByName?.[k]) litCount++;
       if (collinsBirdsBundle?.familiesByName?.[k]) litCount++;
-      if (cnWaterbirdsBundle?.byFamily?.[k]?.length) {
-        litCount++;
-        hasPlates = true;
-      }
+      if (worldBirdMonographs && findWinklerBirdFamily(worldBirdMonographs, node.scientificName)) litCount++;
+      if (worldBirdMonographs && findElphickBirdFamily(worldBirdMonographs, node.scientificName)) litCount++;
+      if (worldBirdMonographs && findBeamanMadgeBirdFamily(worldBirdMonographs, node.scientificName)) litCount++;
       if (spiderBooksIndex?.byFamily?.[k]) litCount++;
       if (cnSpidersIndex?.familiesByName?.[k]) {
         litCount++;
@@ -1512,6 +1572,7 @@ export function TreeOfLifeView({
         hasPlates = true;
       }
       if (twButterfliesBundle?.familiesByName?.[k]) litCount++;
+      if (hkButterflyNotes?.familiesByModern?.[k]?.length) litCount++;
     } else if (node.rank === 'genus') {
       if (cnDragonfliesIndex?.generaByName?.[k]) litCount++;
       if (cnButterfliesIndex?.generaByName?.[k]) litCount++;
@@ -1550,16 +1611,14 @@ export function TreeOfLifeView({
     if (cnBirdsIndex?.hkscBySci?.[exact] !== undefined || cnBirdsIndex?.hkscBySci?.[bin] !== undefined) litCount++;
     if (cnBirdsIndex?.cnBySci?.[exact] !== undefined || cnBirdsIndex?.cnBySci?.[bin] !== undefined) litCount++;
     if (collinsBirdsBundle?.bySci?.[exact] !== undefined || collinsBirdsBundle?.bySci?.[bin] !== undefined) litCount++;
-    if (cnWaterbirdsBundle?.bySci?.[exact]?.length || cnWaterbirdsBundle?.bySci?.[bin]?.length) {
-      litCount++;
-      hasPlates = true;
-    }
+    if (worldBirdMonographs?.bmSpeciesBySci?.[exact] || worldBirdMonographs?.bmSpeciesBySci?.[bin]) litCount++;
     if (cnDragonfliesIndex?.bySci?.[exact] !== undefined || cnDragonfliesIndex?.bySci?.[bin] !== undefined) litCount++;
     if (cnOdoClassicsBundle?.bySci?.[exact]?.length || cnOdoClassicsBundle?.bySci?.[bin]?.length) litCount++;
     if (dfBooksIndex?.bySci?.[exact] || dfBooksIndex?.bySci?.[bin]) litCount++;
     if (cnSpidersIndex?.bySci?.[exact] !== undefined || cnSpidersIndex?.bySci?.[bin] !== undefined) litCount++;
     if (twButterfliesBundle?.bySci?.[exact] !== undefined || twButterfliesBundle?.bySci?.[bin] !== undefined) litCount++;
     if (cnButtMonoBundle?.bySci?.[exact]?.length || cnButtMonoBundle?.bySci?.[bin]?.length) litCount++;
+    if (hkButterflyNotes?.speciesBySci?.[exact]?.length || hkButterflyNotes?.speciesBySci?.[bin]?.length) litCount++;
     return { litCount, hasPlates };
   }
 
@@ -1588,7 +1647,8 @@ export function TreeOfLifeView({
     childSort,
     cnBirdsIndex,
     collinsBirdsBundle,
-    cnWaterbirdsBundle,
+    worldBirdMonographs,
+    hkButterflyNotes,
     spiderBooksIndex,
     cnSpidersIndex,
     cnDragonfliesIndex,
@@ -3440,67 +3500,220 @@ export function TreeOfLifeView({
                   </div>
                 )}
 
-                {/* v2.23.0: Waterbirds Trilogy Comparison Plates for Aves Family Nodes */}
-                {waterbirdPlatesForSelectedFamily.length > 0 && (
+                {/* v2.25.0: World Bird Monographs (Winkler 2015, Elphick 2014, Beaman & Madge) for Aves Order/Family Nodes */}
+                {(selectedWinklerOrder ||
+                  selectedWinklerFamily ||
+                  selectedElphickOrder ||
+                  selectedElphickFamily ||
+                  selectedBeamanMadgeFamily) && (
                   <div
-                    aria-label="中國水鳥觀察手冊本科對比圖版"
-                    className="min-w-0 rounded-lg border border-sky-500/35 bg-sky-500/6 p-3 text-xs space-y-2"
+                    aria-label="世界鳥類權威專著科目導讀"
+                    className="min-w-0 space-y-2 text-xs"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-sky-900 dark:text-sky-200">
-                        <ImageIcon className="h-3.5 w-3.5 shrink-0" />
-                        《中國水鳥觀察手冊三部曲》本科對比圖版（{waterbirdPlatesForSelectedFamily.length} 頁）
-                      </span>
-                      {onJumpToLiterature && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onJumpToLiterature({
-                              collectionId: 'cn-waterbirds',
-                              issueId: `waterbirds-${waterbirdPlatesForSelectedFamily[0].volumeId}`,
-                              page: waterbirdPlatesForSelectedFamily[0].page,
-                            })
-                          }
-                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-800 hover:underline dark:text-sky-300"
-                        >
-                          前往文獻圖冊 <ArrowUpRight className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {waterbirdPlatesForSelectedFamily.slice(0, 12).map((pg) => (
-                        <button
-                          key={pg.id}
-                          type="button"
-                          disabled={loadingWbPlateId === pg.id}
-                          onClick={async () => {
-                            setLoadingWbPlateId(pg.id);
-                            try {
-                              const bundle = await loadCnWaterbirdsPlates();
-                              const uri = bundle.platesById[pg.id];
-                              if (uri) {
-                                setZoomedSpiderImage({
-                                  title: `${pg.volumeZh} P.${pg.page}`,
-                                  subtitle: pg.titleZh,
-                                  dataUri: uri,
-                                });
-                              }
-                            } finally {
-                              setLoadingWbPlateId(null);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-medium text-sky-800 hover:bg-sky-600 hover:text-white dark:text-sky-200"
-                        >
-                          {loadingWbPlateId === pg.id ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Camera className="h-3 w-3 shrink-0" />
+                    {selectedWinklerOrder && (
+                      <details className="rounded-lg border border-sky-500/35 bg-sky-500/6 p-3">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-sky-900 dark:text-sky-200">
+                          <span>
+                            Bird Families of the World (Winkler 2015) · Order {selectedWinklerOrder.order}
+                          </span>
+                          <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                            展開導讀 ▾
+                          </span>
+                        </summary>
+                        <div className="mt-2 space-y-1.5 border-t border-sky-500/20 pt-2 leading-relaxed text-[var(--text-secondary)]">
+                          {selectedWinklerOrder.families.length > 0 && (
+                            <p className="text-[11px]">
+                              <strong className="text-[var(--text-primary)]">Families:</strong>{' '}
+                              {selectedWinklerOrder.families.join(', ')}
+                            </p>
                           )}
-                          P.{pg.page} · {pg.titleZh.slice(0, 18)}
-                        </button>
+                          <p>{selectedWinklerOrder.summary}</p>
+                        </div>
+                      </details>
+                    )}
+
+                    {selectedWinklerFamily && (
+                      <details className="rounded-lg border border-sky-500/35 bg-sky-500/6 p-3">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-sky-900 dark:text-sky-200">
+                          <span>
+                            Bird Families of the World (Winkler 2015) · {selectedWinklerFamily.family}
+                            {selectedWinklerFamily.enName ? ` (${selectedWinklerFamily.enName})` : ''} · P.{selectedWinklerFamily.bookPage}
+                          </span>
+                          <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                            展開導讀 ▾
+                          </span>
+                        </summary>
+                        <div className="mt-2 space-y-2 border-t border-sky-500/20 pt-2 leading-relaxed text-[var(--text-secondary)]">
+                          {onJumpToLiterature && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onJumpToLiterature({
+                                  collectionId: 'winkler-bird-families',
+                                  issueId: selectedWinklerFamily.chapterId,
+                                  page: selectedWinklerFamily.bookPage,
+                                  highlightTerm: selectedWinklerFamily.family,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                            >
+                              前往文獻 P.{selectedWinklerFamily.bookPage} <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          )}
+                          {selectedWinklerFamily.relatedFamilies && (
+                            <p><strong className="text-[var(--text-primary)]">Related Families:</strong> {selectedWinklerFamily.relatedFamilies}</p>
+                          )}
+                          {selectedWinklerFamily.similarBirds && (
+                            <p><strong className="text-[var(--text-primary)]">Similar Birds:</strong> {selectedWinklerFamily.similarBirds}</p>
+                          )}
+                          {selectedWinklerFamily.description && (
+                            <p><strong className="text-[var(--text-primary)]">Description:</strong> {selectedWinklerFamily.description}</p>
+                          )}
+                          {selectedWinklerFamily.habitat && (
+                            <p><strong className="text-[var(--text-primary)]">Habitat:</strong> {selectedWinklerFamily.habitat}</p>
+                          )}
+                          {selectedWinklerFamily.food && (
+                            <p><strong className="text-[var(--text-primary)]">Food:</strong> {selectedWinklerFamily.food}</p>
+                          )}
+                          {selectedWinklerFamily.breeding && (
+                            <p><strong className="text-[var(--text-primary)]">Breeding:</strong> {selectedWinklerFamily.breeding}</p>
+                          )}
+                          {selectedWinklerFamily.conservation && (
+                            <p><strong className="text-[var(--text-primary)]">Conservation:</strong> {selectedWinklerFamily.conservation}</p>
+                          )}
+                          {selectedWinklerFamily.relationships && (
+                            <p><strong className="text-[var(--text-primary)]">Relationships:</strong> {selectedWinklerFamily.relationships}</p>
+                          )}
+                        </div>
+                      </details>
+                    )}
+
+                    {(selectedElphickOrder || selectedElphickFamily) && (
+                      <details className="rounded-lg border border-blue-500/35 bg-blue-500/6 p-3">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-blue-900 dark:text-blue-200">
+                          <span>
+                            The Handbook of Bird Families (Elphick 2014) ·{' '}
+                            {selectedElphickFamily
+                              ? `${selectedElphickFamily.family} (P.${selectedElphickFamily.bookPage})`
+                              : `${selectedElphickOrder!.order} (P.${selectedElphickOrder!.bookPage})`}
+                          </span>
+                          <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                            展開專述 ▾
+                          </span>
+                        </summary>
+                        <div className="mt-2 space-y-2 border-t border-blue-500/20 pt-2 leading-relaxed text-[var(--text-secondary)]">
+                          {onJumpToLiterature && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const target = selectedElphickFamily ?? selectedElphickOrder!;
+                                onJumpToLiterature({
+                                  collectionId: 'elphick-bird-families',
+                                  issueId: target.chapterId,
+                                  page: target.bookPage,
+                                  highlightTerm: selectedElphickFamily?.family || selectedElphickOrder?.order,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-blue-500/40 bg-blue-500/10 px-2 py-0.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-500/20 dark:text-blue-300"
+                            >
+                              前往文獻 P.{(selectedElphickFamily ?? selectedElphickOrder!).bookPage} <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          )}
+                          <p>{(selectedElphickFamily ?? selectedElphickOrder!).summary}</p>
+                        </div>
+                      </details>
+                    )}
+
+                    {selectedBeamanMadgeFamily && (
+                      <details className="rounded-lg border border-indigo-500/35 bg-indigo-500/6 p-3">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-indigo-900 dark:text-indigo-200">
+                          <span>
+                            Handbook of Bird Identification (Beaman &amp; Madge) · {selectedBeamanMadgeFamily.family} 換羽與辨識總論
+                          </span>
+                          <span className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                            展開總論 ▾
+                          </span>
+                        </summary>
+                        <div className="mt-2 space-y-2 border-t border-indigo-500/20 pt-2 leading-relaxed text-[var(--text-secondary)]">
+                          {onJumpToLiterature && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onJumpToLiterature({
+                                  collectionId: 'beaman-madge-birds',
+                                  issueId: selectedBeamanMadgeFamily.chapterId,
+                                  page: 1,
+                                  highlightTerm: selectedBeamanMadgeFamily.family,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-300"
+                            >
+                              前往文獻 <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          )}
+                          {selectedBeamanMadgeFamily.keyFeatures && (
+                            <p className="rounded bg-indigo-500/10 px-2 py-1 font-medium text-indigo-900 dark:text-indigo-200">
+                              Key ID Features: {selectedBeamanMadgeFamily.keyFeatures}
+                            </p>
+                          )}
+                          <p className="whitespace-pre-line">{selectedBeamanMadgeFamily.overview}</p>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )}
+
+                {/* v2.25.0: Green Power HK Butterfly Surveyor Family Notes (for Lepidoptera Butterfly Families) */}
+                {selectedGpButterflyFamilies.length > 0 && (
+                  <details
+                    aria-label="綠色力量蝴蝶普查員本科實戰要點"
+                    className="min-w-0 rounded-lg border border-emerald-500/35 bg-emerald-500/6 p-3 text-xs"
+                  >
+                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+                      <span>
+                        綠色力量「蝴蝶普查員」本科香港實戰要點（
+                        {selectedGpButterflyFamilies.map((f) => f.traditionalFamilyZh).join('・')}）
+                      </span>
+                      <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        展開要點 ▾
+                      </span>
+                    </summary>
+                    <div className="mt-2 space-y-2.5 border-t border-emerald-500/20 pt-2">
+                      {selectedGpButterflyFamilies.map((fam) => (
+                        <div
+                          key={fam.traditionalFamilyZh}
+                          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-[var(--text-primary)]">
+                              {fam.traditionalFamilyZh}（第 {fam.lecturePart} 部份 P.{fam.page}）
+                            </span>
+                            {onJumpToLiterature && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onJumpToLiterature({
+                                    collectionId: 'gp-butterfly-notes',
+                                    issueId: fam.chapterId,
+                                    page: fam.page,
+                                    highlightTerm: fam.traditionalFamilyZh,
+                                  })
+                                }
+                                className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300"
+                              >
+                                前往筆記 P.{fam.page} <ArrowUpRight className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                          <ul className="list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                            {fam.traits.map((t, ti) => (
+                              <li key={ti}>{t}</li>
+                            ))}
+                          </ul>
+                        </div>
                       ))}
                     </div>
-                  </div>
+                  </details>
                 )}
 
                 {/* 3. Extensible Dichotomous Identification Keys (Order / Family / Genus) */}

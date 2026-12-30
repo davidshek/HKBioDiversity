@@ -30,15 +30,15 @@ import {
   loadCnOdonataClassics,
   loadCnSpidersIndex,
   loadCnSpidersPlates,
-  loadCnWaterbirdsIndex,
-  loadCnWaterbirdsPlates,
   loadCollinsBirdsBundle,
   loadDragonflyBooksFull,
   loadDragonflyBooksIndex,
+  loadHkButterflyNotes,
   loadJidfDragonflyFull,
   loadJidfTablePlates,
   loadLiteratureFull,
   loadTwButterfliesBundle,
+  loadWorldBirdMonographs,
   normalizeBinomialKey,
 } from '../../services/officialChecklist';
 import type {
@@ -49,10 +49,10 @@ import type {
   CnDragonfliesIndexBundle,
   CnOdonataClassicsBundle,
   CnSpidersIndexBundle,
-  CnWaterbirdsIndexBundle,
   CollinsBirdsBundle,
   DragonflyAnatomyDiagram,
   DragonflyBooksFullBundle,
+  HkButterflyNotesBundle,
   JidfDragonflyFullBundle,
   JidfTablePlate,
   LiteratureFullBundle,
@@ -61,6 +61,7 @@ import type {
   LiteraturePageMention,
   OfficialChecklistSpecies,
   TwButterfliesBundle,
+  WorldBirdMonographsBundle,
 } from '../../types/biodiversity';
 
 type LiteratureCollectionId =
@@ -73,14 +74,17 @@ type LiteratureCollectionId =
   | 'hksc-birds'
   | 'cn-birds-2021'
   | 'collins-birds'
-  | 'cn-waterbirds'
+  | 'winkler-bird-families'
+  | 'elphick-bird-families'
+  | 'beaman-madge-birds'
   | 'odo-1984'
   | 'odo-2007'
   | 'cn-gomphidae'
   | 'cn-butterflies-1998'
   | 'tw-butterflies'
   | 'cn-dielei'
-  | 'cn-huidie';
+  | 'cn-huidie'
+  | 'gp-butterfly-notes';
 
 type LiteratureGroupId =
   | 'general'
@@ -182,7 +186,7 @@ const COLLECTION_GROUPS: Array<{
   },
   {
     id: 'birds',
-    label: '鳥類 (4)',
+    label: '鳥類 (6)',
     collections: [
       {
         id: 'hksc-birds',
@@ -206,17 +210,31 @@ const COLLECTION_GROUPS: Array<{
           'border border-indigo-500/35 bg-indigo-500/10 text-indigo-800 hover:bg-indigo-500/20 dark:text-indigo-300',
       },
       {
-        id: 'cn-waterbirds',
-        label: '《中國水鳥觀察手冊三部曲》',
+        id: 'winkler-bird-families',
+        label: 'Bird Families (Winkler 2015)',
         activeClass: 'bg-sky-700 text-white',
         idleClass:
           'border border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-300',
+      },
+      {
+        id: 'elphick-bird-families',
+        label: 'Bird Families (Elphick 2014)',
+        activeClass: 'bg-blue-800 text-white',
+        idleClass:
+          'border border-blue-500/35 bg-blue-500/10 text-blue-800 hover:bg-blue-500/20 dark:text-blue-300',
+      },
+      {
+        id: 'beaman-madge-birds',
+        label: 'Bird Identification (Beaman & Madge)',
+        activeClass: 'bg-slate-700 text-white',
+        idleClass:
+          'border border-slate-500/35 bg-slate-500/10 text-slate-800 hover:bg-slate-500/20 dark:text-slate-300',
       },
     ],
   },
   {
     id: 'butterflies',
-    label: '蝴蝶 (4)',
+    label: '蝴蝶 (5)',
     collections: [
       {
         id: 'cn-butterflies-1998',
@@ -246,6 +264,13 @@ const COLLECTION_GROUPS: Array<{
         idleClass:
           'border border-purple-500/35 bg-purple-500/10 text-purple-800 hover:bg-purple-500/20 dark:text-purple-300',
       },
+      {
+        id: 'gp-butterfly-notes',
+        label: '綠色力量蝴蝶普查員筆記 (2022)',
+        activeClass: 'bg-emerald-700 text-white',
+        idleClass:
+          'border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300',
+      },
     ],
   },
 ];
@@ -255,6 +280,32 @@ function groupForCollection(col: LiteratureCollectionId): LiteratureGroupId {
     if (g.collections.some((c) => c.id === col)) return g.id;
   }
   return 'general';
+}
+
+function adaptChaptersToIssues(
+  chapters: Array<{
+    id: string;
+    title: string;
+    pages: Array<{ page: number; title?: string; text: string }>;
+  }>,
+  dateLabel: string
+): LiteratureIssueFull[] {
+  return chapters.map((ch, idx) => ({
+    id: ch.id,
+    issueNum: idx + 1,
+    issueLabel: ch.title,
+    dateLabel,
+    filename: ch.id,
+    highlightTitle: ch.title,
+    pageCount: ch.pages.length,
+    mentionedSpeciesCount: 0,
+    mentionedSpecies: [],
+    pages: ch.pages.map((pg) => ({
+      p: pg.page,
+      text: pg.title ? `${pg.title}\n\n${pg.text}` : pg.text,
+      mentions: [],
+    })),
+  }));
 }
 
 interface LiteratureViewProps {
@@ -376,14 +427,12 @@ export function LiteratureView({
   const [twButterfliesBundle, setTwButterfliesBundle] =
     useState<TwButterfliesBundle | null>(null);
   const [loadingTwButterflies, setLoadingTwButterflies] = useState(false);
-  const [cnWaterbirdsBundle, setCnWaterbirdsBundle] =
-    useState<CnWaterbirdsIndexBundle | null>(null);
-  const [loadingCnWaterbirds, setLoadingCnWaterbirds] = useState(false);
-  const [cnWaterbirdsPlates, setCnWaterbirdsPlates] = useState<
-    CnAtlasPlateItem[]
-  >([]);
-  const [loadingCnWaterbirdsPlates, setLoadingCnWaterbirdsPlates] =
-    useState(false);
+  const [worldBirdBundle, setWorldBirdBundle] =
+    useState<WorldBirdMonographsBundle | null>(null);
+  const [loadingWorldBird, setLoadingWorldBird] = useState(false);
+  const [hkButterflyNotesBundle, setHkButterflyNotesBundle] =
+    useState<HkButterflyNotesBundle | null>(null);
+  const [loadingHkButterflyNotes, setLoadingHkButterflyNotes] = useState(false);
   const [cnOdoClassicsBundle, setCnOdoClassicsBundle] =
     useState<CnOdonataClassicsBundle | null>(null);
   const [loadingCnOdoClassics, setLoadingCnOdoClassics] = useState(false);
@@ -657,27 +706,54 @@ export function LiteratureView({
     };
   }, [activeCollection, twButterfliesBundle]);
 
-  // Lazy-load Waterbirds Trilogy (12th collection)
+  // Lazy-load v2.25.0 World Bird Monographs (Winkler 2015, Elphick 2014, Beaman & Madge)
   useEffect(() => {
-    if (activeCollection !== 'cn-waterbirds' || cnWaterbirdsBundle) {
-      setLoadingCnWaterbirds(false);
+    if (
+      (activeCollection !== 'winkler-bird-families' &&
+        activeCollection !== 'elphick-bird-families' &&
+        activeCollection !== 'beaman-madge-birds') ||
+      worldBirdBundle
+    ) {
+      setLoadingWorldBird(false);
       return;
     }
     let cancelled = false;
-    setLoadingCnWaterbirds(true);
-    loadCnWaterbirdsIndex()
+    setLoadingWorldBird(true);
+    loadWorldBirdMonographs()
       .then((res) => {
         if (cancelled) return;
-        setCnWaterbirdsBundle(res);
-        setLoadingCnWaterbirds(false);
+        setWorldBirdBundle(res);
+        setLoadingWorldBird(false);
       })
       .catch(() => {
-        if (!cancelled) setLoadingCnWaterbirds(false);
+        if (!cancelled) setLoadingWorldBird(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [activeCollection, cnWaterbirdsBundle]);
+  }, [activeCollection, worldBirdBundle]);
+
+  // Lazy-load v2.25.0 Green Power HK Butterfly Surveyor Training Notes (2022)
+  useEffect(() => {
+    if (activeCollection !== 'gp-butterfly-notes' || hkButterflyNotesBundle) {
+      setLoadingHkButterflyNotes(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingHkButterflyNotes(true);
+    loadHkButterflyNotes()
+      .then((res) => {
+        if (cancelled) return;
+        setHkButterflyNotesBundle(res);
+        setLoadingHkButterflyNotes(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingHkButterflyNotes(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, hkButterflyNotesBundle]);
 
   // Lazy-load Chinese Odonata Classics (13th-15th collections)
   useEffect(() => {
@@ -789,36 +865,6 @@ export function LiteratureView({
         .catch(() => {
           if (!cancelled) setLoadingCnButterfliesPlates(false);
         });
-    } else if (
-      activeCollection === 'cn-waterbirds' &&
-      cnWaterbirdsPlates.length === 0 &&
-      cnWaterbirdsBundle
-    ) {
-      setLoadingCnWaterbirdsPlates(true);
-      loadCnWaterbirdsPlates()
-        .then((res) => {
-          if (cancelled) return;
-          const mapped: CnAtlasPlateItem[] = cnWaterbirdsBundle.pages
-            .filter((pg) => Boolean(res.platesById[pg.id]))
-            .map((pg) => ({
-              id: pg.id,
-              key: pg.id,
-              kind: 'overview' as const,
-              titleZh: `${pg.volumeZh} P.${pg.page} · ${pg.titleZh}`,
-              subtitleZh:
-                pg.speciesMatches.length > 0
-                  ? pg.speciesMatches.map((m) => m.zhName).join('、')
-                  : undefined,
-              pdfPage: pg.page,
-              bookPage: pg.page,
-              dataUri: res.platesById[pg.id],
-            }));
-          setCnWaterbirdsPlates(mapped);
-          setLoadingCnWaterbirdsPlates(false);
-        })
-        .catch(() => {
-          if (!cancelled) setLoadingCnWaterbirdsPlates(false);
-        });
     }
     return () => {
       cancelled = true;
@@ -830,8 +876,6 @@ export function LiteratureView({
     cnDfPlates.length,
     cnBirdsPlates.length,
     cnButterfliesPlates.length,
-    cnWaterbirdsPlates.length,
-    cnWaterbirdsBundle,
   ]);
 
   const activeIssues = useMemo<LiteratureIssueFull[]>(() => {
@@ -862,8 +906,31 @@ export function LiteratureView({
     if (activeCollection === 'tw-butterflies') {
       return twButterfliesBundle?.chapters ?? [];
     }
-    if (activeCollection === 'cn-waterbirds') {
-      return cnWaterbirdsBundle?.chapters ?? [];
+    if (activeCollection === 'winkler-bird-families') {
+      return adaptChaptersToIssues(
+        (worldBirdBundle?.chapters ?? []).filter((c) => c.bookId === 'winkler'),
+        '2015'
+      );
+    }
+    if (activeCollection === 'elphick-bird-families') {
+      return adaptChaptersToIssues(
+        (worldBirdBundle?.chapters ?? []).filter((c) => c.bookId === 'elphick'),
+        '2014'
+      );
+    }
+    if (activeCollection === 'beaman-madge-birds') {
+      return adaptChaptersToIssues(
+        (worldBirdBundle?.chapters ?? []).filter(
+          (c) => c.bookId === 'beaman-madge'
+        ),
+        'Beaman & Madge'
+      );
+    }
+    if (activeCollection === 'gp-butterfly-notes') {
+      return adaptChaptersToIssues(
+        hkButterflyNotesBundle?.chapters ?? [],
+        '2022'
+      );
     }
     if (activeCollection === 'odo-1984') {
       return (cnOdoClassicsBundle?.chapters ?? []).filter((c) =>
@@ -902,7 +969,8 @@ export function LiteratureView({
     cnButterfliesBundle,
     collinsBirdsBundle,
     twButterfliesBundle,
-    cnWaterbirdsBundle,
+    worldBirdBundle,
+    hkButterflyNotesBundle,
     cnOdoClassicsBundle,
     cnButtMonoBundle,
   ]);
@@ -926,7 +994,15 @@ export function LiteratureView({
       if (targetCol === 'cn-butterflies-1998' && !cnButterfliesBundle) return;
       if (targetCol === 'collins-birds' && !collinsBirdsBundle) return;
       if (targetCol === 'tw-butterflies' && !twButterfliesBundle) return;
-      if (targetCol === 'cn-waterbirds' && !cnWaterbirdsBundle) return;
+      if (
+        (targetCol === 'winkler-bird-families' ||
+          targetCol === 'elphick-bird-families' ||
+          targetCol === 'beaman-madge-birds') &&
+        !worldBirdBundle
+      ) {
+        return;
+      }
+      if (targetCol === 'gp-butterfly-notes' && !hkButterflyNotesBundle) return;
       if (
         (targetCol === 'odo-1984' ||
           targetCol === 'odo-2007' ||
@@ -967,9 +1043,33 @@ export function LiteratureView({
                       ? collinsBirdsBundle?.chapters ?? []
                       : targetCol === 'tw-butterflies'
                         ? twButterfliesBundle?.chapters ?? []
-                        : targetCol === 'cn-waterbirds'
-                          ? cnWaterbirdsBundle?.chapters ?? []
-                          : targetCol === 'odo-1984'
+                        : targetCol === 'winkler-bird-families'
+                          ? adaptChaptersToIssues(
+                              (worldBirdBundle?.chapters ?? []).filter(
+                                (c) => c.bookId === 'winkler'
+                              ),
+                              '2015'
+                            )
+                          : targetCol === 'elphick-bird-families'
+                            ? adaptChaptersToIssues(
+                                (worldBirdBundle?.chapters ?? []).filter(
+                                  (c) => c.bookId === 'elphick'
+                                ),
+                                '2014'
+                              )
+                            : targetCol === 'beaman-madge-birds'
+                              ? adaptChaptersToIssues(
+                                  (worldBirdBundle?.chapters ?? []).filter(
+                                    (c) => c.bookId === 'beaman-madge'
+                                  ),
+                                  'Beaman & Madge'
+                                )
+                              : targetCol === 'gp-butterfly-notes'
+                                ? adaptChaptersToIssues(
+                                    hkButterflyNotesBundle?.chapters ?? [],
+                                    '2022'
+                                  )
+                                : targetCol === 'odo-1984'
                             ? (cnOdoClassicsBundle?.chapters ?? []).filter((c) =>
                                 c.id.startsWith('odo1984')
                               )
@@ -1028,7 +1128,8 @@ export function LiteratureView({
     cnButterfliesBundle,
     collinsBirdsBundle,
     twButterfliesBundle,
-    cnWaterbirdsBundle,
+    worldBirdBundle,
+    hkButterflyNotesBundle,
     cnOdoClassicsBundle,
     cnButtMonoBundle,
     activeCollection,
@@ -1377,9 +1478,14 @@ export function LiteratureView({
     (activeCollection === 'tw-butterflies' &&
       !twButterfliesBundle &&
       loadingTwButterflies) ||
-    (activeCollection === 'cn-waterbirds' &&
-      !cnWaterbirdsBundle &&
-      loadingCnWaterbirds) ||
+    ((activeCollection === 'winkler-bird-families' ||
+      activeCollection === 'elphick-bird-families' ||
+      activeCollection === 'beaman-madge-birds') &&
+      !worldBirdBundle &&
+      loadingWorldBird) ||
+    (activeCollection === 'gp-butterfly-notes' &&
+      !hkButterflyNotesBundle &&
+      loadingHkButterflyNotes) ||
     ((activeCollection === 'odo-1984' ||
       activeCollection === 'odo-2007' ||
       activeCollection === 'cn-gomphidae') &&
@@ -1397,9 +1503,7 @@ export function LiteratureView({
         : activeCollection === 'hksc-birds' ||
             activeCollection === 'cn-birds-2021'
           ? cnBirdsPlates
-          : activeCollection === 'cn-waterbirds'
-            ? cnWaterbirdsPlates
-            : cnButterfliesPlates;
+          : cnButterfliesPlates;
 
   const isActiveCnPlatesLoading =
     (activeCollection === 'cn-spiders-2017' &&
@@ -1412,9 +1516,6 @@ export function LiteratureView({
       activeCollection === 'cn-birds-2021') &&
       cnBirdsPlates.length === 0 &&
       loadingCnBirdsPlates) ||
-    (activeCollection === 'cn-waterbirds' &&
-      cnWaterbirdsPlates.length === 0 &&
-      loadingCnWaterbirdsPlates) ||
     (activeCollection === 'cn-butterflies-1998' &&
       cnButterfliesPlates.length === 0 &&
       loadingCnButterfliesPlates);
@@ -1500,9 +1601,15 @@ export function LiteratureView({
                               ? 'Collins Birds of the World（Norman Arlott & Ber van Perlo · William Collins）'
                               : activeCollection === 'tw-butterflies'
                                 ? '《臺灣蝶類誌》第一至五卷（徐堉峰等著 · 農委會林務局）'
-                                : activeCollection === 'cn-waterbirds'
-                                  ? '《中國水鳥觀察手冊三部曲》（海鳥與游禽・涉禽・雁鴨）'
-                                  : activeCollection === 'odo-1984'
+                                : activeCollection === 'winkler-bird-families'
+                                  ? 'Bird Families of the World（Winkler, Billerman & Lovette, 2015）'
+                                  : activeCollection === 'elphick-bird-families'
+                                    ? 'The Handbook of Bird Families（Jonathan Elphick, 2014）'
+                                    : activeCollection === 'beaman-madge-birds'
+                                      ? 'The Handbook of Bird Identification（Mark Beaman & Steve Madge）'
+                                      : activeCollection === 'gp-butterfly-notes'
+                                        ? '綠色力量「蝴蝶普查員」計劃課堂訓練筆記（2022 · 第一及二部份）'
+                                        : activeCollection === 'odo-1984'
                                     ? '《中國習見蜻蜓》（隋敬之、孫洪國 編著 · 1984）'
                                     : activeCollection === 'odo-2007'
                                       ? '《中國常見蜻蜓圖說》（何時新等 著 · 2007）'
@@ -1624,18 +1731,53 @@ export function LiteratureView({
                 ) : (
                   '正在按需解密《臺灣蝶類誌》全五卷雙語文獻庫…'
                 )
-              ) : activeCollection === 'cn-waterbirds' ? (
-                cnWaterbirdsBundle ? (
+              ) : activeCollection === 'winkler-bird-families' ? (
+                worldBirdBundle ? (
                   <>
-                    原整收錄海鳥與游禽 (28p)／涉禽 (33p)／雁鴨 (22p) 全{' '}
+                    收錄 Cornell Lab / Lynx Edicions 權威專著全{' '}
                     <strong className="text-sky-700 dark:text-sky-300">
-                      {cnWaterbirdsBundle.totalPlates} 頁
+                      {worldBirdBundle.books.winkler.totalFamilies} 個世界鳥科
                     </strong>{' '}
-                    辨識對比圖版（配對 {cnWaterbirdsBundle.totalMatchedSpecies} 種水鳥，含香港{' '}
-                    {cnWaterbirdsBundle.hkMatchedSpeciesCount} 種）· 點上方「水鳥對比圖版全覽」可按需解密高清晰圖冊
+                    與 {worldBirdBundle.books.winkler.totalOrders} 個鳥目之形態、生境、食性、繁殖、保育與親緣關係結構化專文
                   </>
                 ) : (
-                  '正在按需解密《中國水鳥觀察手冊三部曲》索引…'
+                  '正在按需解密 Bird Families of the World (Winkler 2015)…'
+                )
+              ) : activeCollection === 'elphick-bird-families' ? (
+                worldBirdBundle ? (
+                  <>
+                    收錄全{' '}
+                    <strong className="text-blue-700 dark:text-blue-300">
+                      {worldBirdBundle.books.elphick.totalOrders} 個鳥目、{worldBirdBundle.books.elphick.totalFamilies} 個世界鳥科
+                    </strong>{' '}
+                    之生態習性與系統演化專述（Jonathan Elphick, 2014）
+                  </>
+                ) : (
+                  '正在按需解密 The Handbook of Bird Families (Elphick 2014)…'
+                )
+              ) : activeCollection === 'beaman-madge-birds' ? (
+                worldBirdBundle ? (
+                  <>
+                    收錄 {worldBirdBundle.books.beamanMadge.totalFamilies} 個鳥科換羽規律與{' '}
+                    <strong className="text-slate-700 dark:text-slate-200">
+                      {worldBirdBundle.books.beamanMadge.totalSpecies} 種鳥類
+                    </strong>{' '}
+                    （含香港配對 {worldBirdBundle.books.beamanMadge.hkMatchedSpecies} 種）之深度羽衣、齡期、換羽與相似種辨識解析
+                  </>
+                ) : (
+                  '正在按需解密 The Handbook of Bird Identification (Beaman & Madge)…'
+                )
+              ) : activeCollection === 'gp-butterfly-notes' ? (
+                hkButterflyNotesBundle ? (
+                  <>
+                    收錄綠色力量課堂訓練筆記（第一及二部份共 40 頁）、6 大蝶科要點與{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-300">
+                      {hkButterflyNotesBundle.totalAccounts} 筆
+                    </strong>{' '}
+                    香港蝴蝶實戰辨認特徵及相似種對比（涵蓋 {hkButterflyNotesBundle.uniqueSpeciesCount} 種香港蝴蝶）
+                  </>
+                ) : (
+                  '正在按需解密綠色力量「蝴蝶普查員」課堂訓練筆記…'
                 )
               ) : activeCollection === 'odo-1984' ||
                 activeCollection === 'odo-2007' ||
@@ -1935,7 +2077,6 @@ export function LiteratureView({
                     activeCollection === 'cn-dragonflies-2019' ||
                     activeCollection === 'hksc-birds' ||
                     activeCollection === 'cn-birds-2021' ||
-                    activeCollection === 'cn-waterbirds' ||
                     activeCollection === 'cn-butterflies-1998') && (
                     <button
                       type="button"
@@ -1951,12 +2092,10 @@ export function LiteratureView({
                         ? '各科顯微鑑定圖版'
                         : activeCollection === 'cn-dragonflies-2019'
                           ? '形態／翅脈概述圖版'
-                          : activeCollection === 'cn-waterbirds'
-                            ? '水鳥對比圖版全覽 (83)'
-                            : activeCollection === 'hksc-birds' ||
-                                activeCollection === 'cn-birds-2021'
-                              ? '鳥類羽區／形態圖版'
-                              : '形態與 12 科翅脈線描圖版'}
+                          : activeCollection === 'hksc-birds' ||
+                              activeCollection === 'cn-birds-2021'
+                            ? '鳥類羽區／形態圖版'
+                            : '形態與 12 科翅脈線描圖版'}
                     </button>
                   )}
                 </div>
@@ -2374,13 +2513,12 @@ export function LiteratureView({
                 )}
               </section>
             )}
-            {/* VIEW 6: Chinese Spiders / Dragonflies / Birds / Waterbirds / Butterflies Diagnostic & Overview Plates (Lazy-Loaded) */}
+            {/* VIEW 6: Chinese Spiders / Dragonflies / Birds / Butterflies Diagnostic & Overview Plates (Lazy-Loaded) */}
             {viewMode === 'cn-plates' &&
               (activeCollection === 'cn-spiders-2017' ||
                 activeCollection === 'cn-dragonflies-2019' ||
                 activeCollection === 'hksc-birds' ||
                 activeCollection === 'cn-birds-2021' ||
-                activeCollection === 'cn-waterbirds' ||
                 activeCollection === 'cn-butterflies-1998') && (
                 <section
                   aria-label="專著關鍵鑑定圖版"
@@ -2393,12 +2531,10 @@ export function LiteratureView({
                         ? '《中國蜘蛛生態大圖鑑》各科顯微鑑定與代表圖版（點擊放大）'
                         : activeCollection === 'cn-dragonflies-2019'
                           ? '《中國蜻蜓大圖鑑》總論形態、翅脈與特徵圖版（點擊放大）'
-                          : activeCollection === 'cn-waterbirds'
-                            ? '《中國水鳥觀察手冊三部曲》全 83 頁羽區與辨識對比圖版（點擊放大）'
-                            : activeCollection === 'hksc-birds' ||
-                                activeCollection === 'cn-birds-2021'
-                              ? '鳥類羽區結構、飛羽與形態圖解（點擊放大）'
-                              : '《中國蝴蝶分類與鑑定》形態總論與 12 科代表翅脈線描圖版（點擊放大）'}
+                          : activeCollection === 'hksc-birds' ||
+                              activeCollection === 'cn-birds-2021'
+                            ? '鳥類羽區結構、飛羽與形態圖解（點擊放大）'
+                            : '《中國蝴蝶分類與鑑定》形態總論與 12 科代表翅脈線描圖版（點擊放大）'}
                     </h3>
                     <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                       按需延遲解密載入原書關鍵鑑定與形態圖版，方便對照科屬辨識特徵。

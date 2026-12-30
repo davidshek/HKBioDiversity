@@ -173,10 +173,37 @@ export function SourcesAndEthicsView() {
 
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
             <p className="font-semibold text-[var(--text-primary)]">
-              《中國水鳥觀察手冊三部曲》（鳥類圖鑑繪畫學習小組 出品）
+              <em>Bird Families of the World: An Invitation to the Spectacular Diversity of Birds</em>（Winkler, Billerman &amp; Lovette, 2015 · Cornell Lab of Ornithology / Lynx Edicions）
             </p>
             <p className="mt-1 text-[var(--text-secondary)]">
-              包含《中國海鳥與游禽觀察手冊》（28 頁）、《中國涉禽觀察手冊》（33 頁）及《中國雁鴨觀察手冊》（22 頁）。原整收錄全 83 頁羽區結構與飛行／停棲辨識對比圖版（按需延遲解密），直接連動至水鳥詳情頁、生命樹水鳥科節點及文獻庫。
+              收錄全球 200 個鳥科與 16 個鳥目之權威結構化專文（相關科、相似鳥類、形態特徵、生境、食性、繁殖、保育及系統親緣關係），純文字結構化整合至生命樹鳥綱節點及「文獻」鳥類書系。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              <em>The Handbook of Bird Families</em>（Jonathan Elphick, 2014 · Natural History Museum / Firefly Books）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              收錄全球 36 個鳥目與 234 個鳥科之生態習性、演化與行為專述，掛載至生命樹鳥綱目／科節點及「文獻」鳥類書系。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              <em>The Handbook of Bird Identification: For Europe and the Western Palearctic</em>（Mark Beaman &amp; Steve Madge · Christopher Helm / Bloomsbury）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              收錄 74 個鳥科換羽規律與 846 種鳥類（涵蓋 200 種香港常見冬候鳥、遷徙鷸鴴與猛禽）之深度野外辨識、性別齡期羽衣（SEX/AGE）、鳴聲與亞種變異解析，整合至物種詳情頁、生命樹與文獻庫。
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              綠色力量《「蝴蝶普查員」計劃課堂訓練筆記》（第一及二部份，2022 · Green Power）
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              涵蓋香港 6 大現代蝶科（含原 11 傳統蝶科分類）之野外總覽、274 筆實戰條列式辨認特徵（涵蓋 239 種香港蝴蝶）及可點按跳轉之香港常見相似種對比，整合至生命樹蝶科、物種詳情頁與「文獻」蝴蝶書系。
             </p>
           </div>
 

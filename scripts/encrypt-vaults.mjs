@@ -59,8 +59,8 @@ const VAULT_FILES = [
   { src: 'cn-butterflies-plates.json', out: 'vault-cn-butterflies-plates.enc.json' },
   { src: 'collins-birds.json', out: 'vault-collins-birds.enc.json' },
   { src: 'tw-butterflies.json', out: 'vault-tw-butterflies.enc.json' },
-  { src: 'cn-waterbirds-index.json', out: 'vault-cn-waterbirds-index.enc.json' },
-  { src: 'cn-waterbirds-plates.json', out: 'vault-cn-waterbirds-plates.enc.json' },
+  { src: 'world-bird-monographs.json', out: 'vault-world-bird-monographs.enc.json' },
+  { src: 'hk-butterfly-notes.json', out: 'vault-hk-butterfly-notes.enc.json' },
   { src: 'cn-odonata-classics.json', out: 'vault-cn-odonata-classics.enc.json' },
   { src: 'cn-butterfly-monographs.json', out: 'vault-cn-butterfly-monographs.enc.json' },
 ];

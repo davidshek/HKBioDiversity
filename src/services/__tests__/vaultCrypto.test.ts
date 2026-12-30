@@ -135,10 +135,10 @@ describe('AES-256-GCM Vault Cryptography & Static Ciphertext Hygiene', () => {
       'vault-cn-butterflies-plates.enc.json',
       'vault-collins-birds.enc.json',
       'vault-tw-butterflies.enc.json',
-      'vault-cn-waterbirds-index.enc.json',
-      'vault-cn-waterbirds-plates.enc.json',
       'vault-cn-odonata-classics.enc.json',
       'vault-cn-butterfly-monographs.enc.json',
+      'vault-world-bird-monographs.enc.json',
+      'vault-hk-butterfly-notes.enc.json',
     ];
 
     const filesInPublicData = fs.readdirSync(PUBLIC_DATA);

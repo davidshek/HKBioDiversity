@@ -626,7 +626,10 @@ export interface LiteratureJumpRequest {
     | 'cn-butterflies-1998'
     | 'collins-birds'
     | 'tw-butterflies'
-    | 'cn-waterbirds'
+    | 'winkler-bird-families'
+    | 'elphick-bird-families'
+    | 'beaman-madge-birds'
+    | 'gp-butterfly-notes'
     | 'odo-1984'
     | 'odo-2007'
     | 'cn-gomphidae'
@@ -1631,48 +1634,169 @@ export interface RecentSpeciesRecord {
   lastViewedAt: string;
 }
 
-// ── v2.23.0: Waterbird Trilogy, Odonata Classics & Butterfly Monographs ───────
-export interface CnWaterbirdPlatePage {
+// ── v2.23.0 + v2.25.0: Classic Monographs, World Bird Monographs & HK Butterfly Notes ──
+export interface WorldBirdMonographChapter {
   id: string;
-  volumeId: 'seabirds' | 'waders' | 'waterfowl';
-  volumeZh: string;
-  page: number;
-  titleZh: string;
-  ocrTextZh: string;
-  speciesMatches: Array<{
-    scientificName: string;
-    zhName: string;
-    family: string;
-    inHK: boolean;
+  bookId: 'winkler' | 'elphick' | 'beaman-madge';
+  title: string;
+  startPage: number;
+  pages: Array<{
+    page: number;
+    title?: string;
+    text: string;
   }>;
-  families: string[];
 }
 
-export interface CnWaterbirdsIndexBundle {
+export interface WinklerBirdOrderProfile {
+  order: string;
+  families: string[];
+  summary: string;
+  page: number;
+}
+
+export interface WinklerBirdFamilyProfile {
+  family: string;
+  enName: string;
+  bookPage: number;
+  pdfPage: number;
+  chapterId: string;
+  relatedFamilies: string;
+  similarBirds: string;
+  description: string;
+  habitat: string;
+  food: string;
+  breeding: string;
+  conservation: string;
+  relationships: string;
+}
+
+export interface ElphickBirdOrderProfile {
+  order: string;
+  bookPage: number;
+  endPage: number;
+  chapterId: string;
+  summary: string;
+}
+
+export interface ElphickBirdFamilyProfile {
+  family: string;
+  bookPage: number;
+  endPage: number;
+  chapterId: string;
+  summary: string;
+}
+
+export interface BeamanMadgeFamilyProfile {
+  family: string;
+  enName: string;
+  speciesCountNote: string;
+  chapterId: string;
+  overview: string;
+  keyFeatures: string;
+}
+
+export interface BeamanMadgeSpeciesAccount {
+  scientificName: string;
+  enName: string;
+  family: string;
+  chapterId: string;
+  measurements: string;
+  identification: string;
+  sexAge: string;
+  voice: string;
+  statusHabitat: string;
+  variation: string;
+  notes: string;
+}
+
+export interface WorldBirdMonographsBundle {
+  generatedAt: string;
+  books: {
+    winkler: {
+      title: string;
+      authors: string;
+      publisher: string;
+      totalOrders: number;
+      totalFamilies: number;
+    };
+    elphick: {
+      title: string;
+      authors: string;
+      publisher: string;
+      totalOrders: number;
+      totalFamilies: number;
+    };
+    beamanMadge: {
+      title: string;
+      authors: string;
+      publisher: string;
+      totalFamilies: number;
+      totalSpecies: number;
+      hkMatchedSpecies: number;
+    };
+  };
+  familyAliases: Record<string, string[]>;
+  winklerOrdersByName: Record<string, WinklerBirdOrderProfile>;
+  winklerFamiliesByName: Record<string, WinklerBirdFamilyProfile>;
+  elphickOrdersByName: Record<string, ElphickBirdOrderProfile>;
+  elphickFamiliesByName: Record<string, ElphickBirdFamilyProfile>;
+  bmFamiliesByName: Record<string, BeamanMadgeFamilyProfile>;
+  bmSpeciesBySci: Record<string, BeamanMadgeSpeciesAccount>;
+  chapters: WorldBirdMonographChapter[];
+}
+
+export interface HkButterflyNoteFamilyProfile {
+  traditionalFamilyZh: string;
+  modernFamily: string;
+  lecturePart: 1 | 2;
+  chapterId: string;
+  page: number;
+  traits: string[];
+}
+
+export interface HkButterflyNoteSimilarSpecies {
+  zhName: string;
+  scientificName: string;
+  differenceZh: string;
+}
+
+export interface HkButterflyNoteSpeciesAccount {
+  id: string;
+  zhName: string;
+  formNote: string;
+  scientificName: string;
+  traditionalFamilyZh: string;
+  family: string;
+  lecturePart: 1 | 2;
+  chapterId: string;
+  page: number;
+  diagnosticBullets: string[];
+  similarSpecies: HkButterflyNoteSimilarSpecies[];
+}
+
+export interface HkButterflyNotesBundle {
   generatedAt: string;
   sourceTitle: string;
-  authors: string;
-  totalVolumes: number;
-  totalPlates: number;
-  totalMatchedSpecies: number;
-  hkMatchedSpeciesCount: number;
-  volumes: Array<{
-    id: 'seabirds' | 'waders' | 'waterfowl';
-    titleZh: string;
-    titleEn: string;
-    shortLabel: string;
-    pageCount: number;
+  publisher: string;
+  totalAccounts: number;
+  uniqueSpeciesCount: number;
+  matchedAccountsCount: number;
+  totalSimilarComparisons: number;
+  matchedSimilarComparisons: number;
+  familiesByModern: Record<string, HkButterflyNoteFamilyProfile[]>;
+  speciesBySci: Record<string, HkButterflyNoteSpeciesAccount[]>;
+  speciesByZh: Record<string, HkButterflyNoteSpeciesAccount[]>;
+  chapters: Array<{
+    id: string;
+    bookId: 'gp-butterfly-notes';
+    title: string;
+    startPage: number;
+    pages: Array<{
+      page: number;
+      title?: string;
+      text: string;
+    }>;
   }>;
-  pages: CnWaterbirdPlatePage[];
-  bySci: Record<string, string[]>;
-  byFamily: Record<string, string[]>;
-  chapters: LiteratureIssueFull[];
-}
-
-export interface CnWaterbirdsPlatesBundle {
-  generatedAt: string;
-  totalPlates: number;
-  platesById: Record<string, string>;
 }
 
 export interface ClassicMonographSpeciesAccount {

@@ -54,6 +54,7 @@ import {
 } from '../../services/regionRegistry';
 import {
   buildOfficialRecordForDragonflyProfile,
+  findBeamanMadgeBirdAccount,
   findButterflyMonographAccounts,
   findCnBirdAccount,
   findCnButterflyGenusProfile,
@@ -66,13 +67,13 @@ import {
   findEBirdSightingsForSpecies,
   findEBirdTaxonForSpecies,
   findHkbihProfile,
+  findHkButterflyNoteAccounts,
   findHkscBirdAccount,
   findLiteratureEntryForSpecies,
   findOdonataClassicAccounts,
   findOfficialSpeciesForCurated,
   findReelsAssessmentForSpecies,
   findTwButterflyAccount,
-  findWaterbirdPlatesForSpecies,
   getEcologicalRelationsForInsect,
   loadAllOfficialBiodiversity,
   loadCnBirdsIndex,
@@ -81,16 +82,16 @@ import {
   loadCnDragonfliesIndex,
   loadCnOdonataClassics,
   loadCnSpidersIndex,
-  loadCnWaterbirdsIndex,
-  loadCnWaterbirdsPlates,
   loadCollinsBirdsBundle,
   loadDragonflyBooksIndex,
   loadDragonflyGuide,
   loadEBirdHKBundle,
   loadHkbihProfiles,
+  loadHkButterflyNotes,
   loadJidfDragonflyIndex,
   loadLiteratureIndex,
   loadTwButterfliesBundle,
+  loadWorldBirdMonographs,
 } from '../../services/officialChecklist';
 import {
   getTagsForSpecies,
@@ -104,13 +105,13 @@ import {
 } from '../../services/fieldTripStorage';
 import { getSpeciesPhotoSummary } from '../../services/speciesPhotoProgressStorage';
 import type {
+  BeamanMadgeSpeciesAccount,
   Citation,
   ClassicMonographSpeciesAccount,
   CnBirdAccount,
   CnButterflyGenusProfile,
   CnDragonflySpeciesAccount,
   CnSpiderSpeciesAccount,
-  CnWaterbirdPlatePage,
   CollinsBirdSpeciesAccount,
   DragonflyBookSpeciesAccount,
   DragonflyGuideBundle,
@@ -126,6 +127,7 @@ import type {
   GbifHKStats,
   HkbihCompactProfile,
   HkbihProfilesBundle,
+  HkButterflyNoteSpeciesAccount,
   HkscBirdAccount,
   HostCategory,
   HostRelationRecord,
@@ -221,8 +223,9 @@ const ALL_DETAIL_SECTION_IDS = [
   'hkscBird',
   'cnBird',
   'collinsBird',
-  'waterbirdPlates',
+  'beamanMadgeBird',
   'twButterfly',
+  'hkButterflyNotes',
   'butterflyMonographs',
   'cnButterflyGenus',
   'curatedTraits',
@@ -374,16 +377,11 @@ export function SpeciesDetailModal({
     useState<CollinsBirdSpeciesAccount | null>(null);
   const [twButterflyAccount, setTwButterflyAccount] =
     useState<TwButterflySpeciesAccount | null>(null);
-  const [waterbirdPlates, setWaterbirdPlates] = useState<
-    CnWaterbirdPlatePage[]
+  const [beamanMadgeAccount, setBeamanMadgeAccount] =
+    useState<BeamanMadgeSpeciesAccount | null>(null);
+  const [hkButterflyNotes, setHkButterflyNotes] = useState<
+    HkButterflyNoteSpeciesAccount[]
   >([]);
-  const [loadingWaterbirdPlateId, setLoadingWaterbirdPlateId] = useState<
-    string | null
-  >(null);
-  const [zoomedWaterbirdPlate, setZoomedWaterbirdPlate] = useState<{
-    title: string;
-    dataUri: string;
-  } | null>(null);
   const [odonataClassicAccounts, setOdonataClassicAccounts] = useState<
     ClassicMonographSpeciesAccount[]
   >([]);
@@ -1071,7 +1069,7 @@ export function SpeciesDetailModal({
       setHkscBirdAccount(null);
       setCnBirdAccount(null);
       setCollinsBirdAccount(null);
-      setWaterbirdPlates([]);
+      setBeamanMadgeAccount(null);
       return;
     }
     let cancelled = false;
@@ -1124,11 +1122,11 @@ export function SpeciesDetailModal({
         if (!cancelled) setCollinsBirdAccount(null);
       });
 
-    loadCnWaterbirdsIndex()
+    loadWorldBirdMonographs()
       .then((wb) => {
         if (cancelled) return;
-        setWaterbirdPlates(
-          findWaterbirdPlatesForSpecies(
+        setBeamanMadgeAccount(
+          findBeamanMadgeBirdAccount(
             wb,
             scientificName,
             activeOfficial?.synonyms
@@ -1136,7 +1134,7 @@ export function SpeciesDetailModal({
         );
       })
       .catch(() => {
-        if (!cancelled) setWaterbirdPlates([]);
+        if (!cancelled) setBeamanMadgeAccount(null);
       });
     return () => {
       cancelled = true;
@@ -1154,6 +1152,7 @@ export function SpeciesDetailModal({
       setCnButterflyGenusProfile(null);
       setTwButterflyAccount(null);
       setButterflyMonoAccounts([]);
+      setHkButterflyNotes([]);
       return;
     }
     let cancelled = false;
@@ -1200,6 +1199,16 @@ export function SpeciesDetailModal({
       })
       .catch(() => {
         if (!cancelled) setButterflyMonoAccounts([]);
+      });
+    loadHkButterflyNotes()
+      .then((notes) => {
+        if (cancelled) return;
+        setHkButterflyNotes(
+          findHkButterflyNoteAccounts(notes, scientificName, primaryTitle)
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setHkButterflyNotes([]);
       });
     return () => {
       cancelled = true;
@@ -3827,53 +3836,211 @@ export function SpeciesDetailModal({
             </CollapsibleDetailCard>
           )}
 
-          {/* v2.23.0: Waterbird Trilogy Visual Comparison Plates (Lazy-Loaded Lightbox) */}
-          {waterbirdPlates.length > 0 && (
+          {/* Book #15: The Handbook of Bird Identification (Beaman & Madge) */}
+          {beamanMadgeAccount && (
             <CollapsibleDetailCard
-              title="《中國水鳥觀察手冊三部曲》辨識對比圖版"
-              subtitle="鳥類圖鑑繪畫學習小組 · 點按展開高清晰羽區／飛行對比圖版"
+              title="《The Handbook of Bird Identification》羽衣與換羽深度檔案"
+              subtitle={`Mark Beaman & Steve Madge · ${beamanMadgeAccount.enName}${beamanMadgeAccount.measurements ? ` · ${beamanMadgeAccount.measurements.slice(0, 48)}` : ''}`}
               icon={<Bird className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
+              borderClassName="border-sky-500/35"
+              ariaLabel="Beaman and Madge 鳥類羽衣與換羽辨識檔案"
+              isOpen={isSectionOpen('beamanMadgeBird')}
+              onToggle={() => toggleSection('beamanMadgeBird')}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Mark Beaman &amp; Steve Madge · {beamanMadgeAccount.enName} (
+                  <span className="font-mono-sci italic">
+                    {beamanMadgeAccount.scientificName}
+                  </span>
+                  )
+                </p>
+                {onJumpToLiterature && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJumpToLiterature({
+                        collectionId: 'beaman-madge-birds',
+                        issueId: beamanMadgeAccount.chapterId,
+                        page: 1,
+                        highlightTerm: beamanMadgeAccount.scientificName,
+                        speciesLabel: beamanMadgeAccount.enName,
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-500/20 dark:text-sky-300"
+                  >
+                    前往文獻 <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              {beamanMadgeAccount.measurements && (
+                <p className="rounded-md bg-sky-500/10 px-2.5 py-1.5 font-mono-sci text-[11px] font-semibold text-sky-900 dark:text-sky-200">
+                  {beamanMadgeAccount.measurements}
+                </p>
+              )}
+
+              {beamanMadgeAccount.identification && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+                  <p className="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                    IDENTIFICATION（野外辨識與相似種）
+                  </p>
+                  <p className="mt-1 leading-relaxed text-[var(--text-primary)]">
+                    {beamanMadgeAccount.identification}
+                  </p>
+                </div>
+              )}
+
+              {beamanMadgeAccount.sexAge && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+                  <p className="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                    SEX / AGE &amp; MOULT（性別、齡期羽衣與換羽）
+                  </p>
+                  <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                    {beamanMadgeAccount.sexAge}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                {beamanMadgeAccount.voice && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      VOICE（鳴聲）
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {beamanMadgeAccount.voice}
+                    </p>
+                  </div>
+                )}
+                {beamanMadgeAccount.statusHabitat && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      STATUS / HABITAT（生境與現況）
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {beamanMadgeAccount.statusHabitat}
+                    </p>
+                  </div>
+                )}
+                {beamanMadgeAccount.variation && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 sm:col-span-2">
+                    <p className="text-[10px] font-bold text-[var(--text-muted)]">
+                      GEOGRAPHICAL VARIATION（亞種變異）
+                    </p>
+                    <p className="mt-0.5 leading-relaxed text-[var(--text-secondary)]">
+                      {beamanMadgeAccount.variation}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </CollapsibleDetailCard>
+          )}
+
+          {/* Books #5-6: Green Power HK Butterfly Surveyor Training Notes (2022) */}
+          {hkButterflyNotes.length > 0 && (
+            <CollapsibleDetailCard
+              title="綠色力量「蝴蝶普查員」香港實戰辨認筆記（2022）"
+              subtitle={`第 ${hkButterflyNotes[0].lecturePart} 部份 P.${hkButterflyNotes[0].page} · 條列辨認特徵與香港相似種對比`}
+              icon={<Sprout className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
               badge={
-                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-                  {waterbirdPlates.length} 頁圖版
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                  {hkButterflyNotes.length} 條目
                 </span>
               }
-              borderClassName="border-sky-500/35"
-              ariaLabel="中國水鳥觀察手冊辨識對比圖版"
-              bodyClassName="space-y-2.5"
-              isOpen={isSectionOpen('waterbirdPlates')}
-              onToggle={() => toggleSection('waterbirdPlates')}
+              borderClassName="border-emerald-500/35"
+              ariaLabel="綠色力量蝴蝶普查員香港實戰辨認筆記"
+              isOpen={isSectionOpen('hkButterflyNotes')}
+              onToggle={() => toggleSection('hkButterflyNotes')}
             >
-              <div className="flex flex-wrap gap-1.5">
-                {waterbirdPlates.map((pg) => (
-                  <button
-                    key={pg.id}
-                    type="button"
-                    disabled={loadingWaterbirdPlateId === pg.id}
-                    onClick={async () => {
-                      setLoadingWaterbirdPlateId(pg.id);
-                      try {
-                        const bundle = await loadCnWaterbirdsPlates();
-                        const uri = bundle.platesById[pg.id];
-                        if (uri) {
-                          setZoomedWaterbirdPlate({
-                            title: `${pg.volumeZh} P.${pg.page} · ${pg.titleZh}`,
-                            dataUri: uri,
-                          });
-                        }
-                      } finally {
-                        setLoadingWaterbirdPlateId(null);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-800 hover:bg-sky-600 hover:text-white disabled:opacity-60 dark:text-sky-200"
+              <div className="space-y-3">
+                {hkButterflyNotes.map((acc) => (
+                  <div
+                    key={acc.id}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs space-y-2"
                   >
-                    {loadingWaterbirdPlateId === pg.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Camera className="h-3.5 w-3.5 shrink-0" />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        {acc.zhName}
+                        {acc.formNote ? `（${acc.formNote}）` : ''}
+                        <span className="ml-1.5 font-normal text-[11px] text-[var(--text-muted)]">
+                          {acc.traditionalFamilyZh} · 第 {acc.lecturePart} 部份 P.{acc.page}
+                        </span>
+                      </span>
+                      {onJumpToLiterature && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              collectionId: 'gp-butterfly-notes',
+                              issueId: acc.chapterId,
+                              page: acc.page,
+                              highlightTerm: acc.zhName,
+                              speciesLabel: acc.zhName,
+                            })
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                        >
+                          前往筆記 P.{acc.page} <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    {acc.diagnosticBullets.length > 0 && (
+                      <div>
+                        <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                          實戰辨認特徵
+                        </p>
+                        <ol className="mt-1 list-decimal space-y-0.5 pl-4 leading-relaxed text-[var(--text-primary)]">
+                          {acc.diagnosticBullets.map((b, bi) => (
+                            <li key={bi}>{b}</li>
+                          ))}
+                        </ol>
+                      </div>
                     )}
-                    {pg.volumeZh} P.{pg.page}
-                  </button>
+
+                    {acc.similarSpecies.length > 0 && (
+                      <div className="border-t border-[var(--border-subtle)] pt-2 space-y-1.5">
+                        <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                          香港常見相似種區別（點擊物種名直跳詳情）
+                        </p>
+                        <div className="space-y-1">
+                          {acc.similarSpecies.map((sim, si) => (
+                            <div
+                              key={`${sim.zhName}-${si}`}
+                              className="flex flex-wrap items-baseline gap-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]"
+                            >
+                              {sim.scientificName && onSelectOfficialSpecies ? (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const all = await loadAllOfficialBiodiversity();
+                                    const targetLower = sim.scientificName.toLowerCase();
+                                    const hit = all.find(
+                                      (s) =>
+                                        s.scientificName.toLowerCase() === targetLower ||
+                                        s.scientificName.toLowerCase().startsWith(targetLower.split(' ').slice(0, 2).join(' '))
+                                    );
+                                    if (hit) onSelectOfficialSpecies(hit);
+                                  }}
+                                  className="font-semibold text-[var(--accent-primary)] underline decoration-dotted hover:decoration-solid"
+                                >
+                                  {sim.zhName}
+                                </button>
+                              ) : (
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  {sim.zhName}
+                                </span>
+                              )}
+                              {sim.differenceZh && (
+                                <span>— {sim.differenceZh}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             </CollapsibleDetailCard>
@@ -4887,40 +5054,6 @@ export function SpeciesDetailModal({
           </CollapsibleDetailCard>
         </div>
       </div>
-
-      {/* Zoomed Waterbird Comparison Plate Lightbox */}
-      {zoomedWaterbirdPlate && (
-        <div
-          className="fixed inset-0 z-[1300] flex items-center justify-center bg-black/80 p-3 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label={zoomedWaterbirdPlate.title}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setZoomedWaterbirdPlate(null);
-          }}
-        >
-          <div className="max-h-[92dvh] max-w-5xl overflow-auto rounded-2xl bg-[var(--bg-surface)] p-3 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-[var(--text-primary)]">
-                {zoomedWaterbirdPlate.title}
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoomedWaterbirdPlate(null)}
-                aria-label="關閉水鳥圖版預覽"
-                className="rounded-lg border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:bg-[var(--bg-muted)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <img
-              src={zoomedWaterbirdPlate.dataUri}
-              alt={zoomedWaterbirdPlate.title}
-              className="h-auto max-h-[82dvh] w-auto rounded-lg bg-white"
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }
