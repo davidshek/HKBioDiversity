@@ -288,7 +288,8 @@ export interface OfficialChecklistSpecies {
     | 'cn_dragonflies_atlas'
     | 'cn_birds_handbook'
     | 'collins_world_birds'
-    | 'tw_butterflies_fauna';
+    | 'tw_butterflies_fauna'
+    | 'hku_reptiles';
   curatedSpeciesId?: string;
   isPart2Fallback?: boolean;
   ebirdSpeciesCode?: string;
@@ -635,7 +636,8 @@ export interface LiteratureJumpRequest {
     | 'cn-gomphidae'
     | 'cn-dielei'
     | 'cn-huidie'
-    | 'hku-odonata-larvae';
+    | 'hku-odonata-larvae'
+    | 'hku-reptiles';
   issueId: string;
   page?: number;
   highlightTerm?: string;
@@ -957,7 +959,8 @@ export interface BuiltinDichotomousKey extends DichotomousKey {
     | 'cn-gomphidae'
     | 'cn-dielei'
     | 'cn-huidie'
-    | 'hku-odonata-larvae';
+    | 'hku-odonata-larvae'
+    | 'hku-reptiles';
   bookPage: number;
 }
 
@@ -1943,6 +1946,108 @@ export interface HkuOdonataLarvaePlatesBundle {
 export interface HkuOdonataLarvaePhotosBundle {
   generatedAt: string;
   suborder: 'Anisoptera' | 'Zygoptera';
+  totalPhotos: number;
+  photosById: Record<string, string>;
+}
+
+export interface HkuReptilePhotoMeta {
+  id: string;
+  labelZh: string;
+  labelEn: string;
+  sourceUrl: string;
+}
+
+export interface HkuReptileChecklistRow {
+  order: string;
+  family: string;
+  scientificName: string;
+  commonName: string;
+  chineseName: string;
+  status: string;
+  adesKendrick2004: string;
+  karsen1998: string;
+  uetz: string;
+}
+
+export interface HkuReptileAddedSpeciesRecord {
+  id: string;
+  scientificName: string;
+  authority?: string;
+  enName: string;
+  zhName: string;
+  order: string;
+  orderZh: string;
+  suborder?: string;
+  suborderZh?: string;
+  family: string;
+  familyZh: string;
+  genus: string;
+  genusZh: string;
+  originStatus: string;
+  synonyms: string[];
+}
+
+export interface HkuReptileAccount {
+  id: string;
+  group: 'snakes' | 'lizards' | 'turtles';
+  hkuSciName: string;
+  scientificName: string;
+  authority: string;
+  enName: string;
+  zhName: string;
+  otherEnNames: string;
+  otherZhNames: string;
+  venomousStatus: string;
+  order: string;
+  orderZh: string;
+  suborder: string;
+  suborderZh: string;
+  family: string;
+  familyZh: string;
+  genus: string;
+  genusZh: string;
+  sizeText: string;
+  originStatus: string;
+  descriptionEn: string;
+  habitatEn: string;
+  behaviourEn: string;
+  dietEn: string;
+  reproductionEn: string;
+  distributionEn: string;
+  conservationStatusEn: string;
+  adesKendrick2004: string;
+  karsen1998: string;
+  uetz: string;
+  matchedExistingCatalog: boolean;
+  sourceUrl: string;
+  photos: HkuReptilePhotoMeta[];
+}
+
+export interface HkuReptilesIndexBundle {
+  generatedAt: string;
+  sourceTitle: string;
+  sourceOrg: string;
+  sourceUrl: string;
+  checklistPdfUrl: string;
+  copyrightNotice: string;
+  introEn: string;
+  referencesText: string;
+  totalSpecies: number;
+  matchedExistingCount: number;
+  addedUniqueCount: number;
+  venomousCount: number;
+  totalPhotos: number;
+  checklistRows: HkuReptileChecklistRow[];
+  addedSpecies: HkuReptileAddedSpeciesRecord[];
+  accounts: HkuReptileAccount[];
+  bySci: Record<string, string>;
+  byFamily: Record<string, string[]>;
+  chapters: LiteratureIssueFull[];
+}
+
+export interface HkuReptilesPhotosBundle {
+  generatedAt: string;
+  group: 'snakes' | 'lizards' | 'turtles';
   totalPhotos: number;
   photosById: Record<string, string>;
 }

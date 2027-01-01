@@ -1,4 +1,9 @@
-export type MorphologyClade = 'birds' | 'odonata' | 'butterflies' | 'spiders';
+export type MorphologyClade =
+  | 'birds'
+  | 'odonata'
+  | 'butterflies'
+  | 'spiders'
+  | 'reptiles';
 
 export interface MorphologyDescriptorSpec {
   id: string;
@@ -71,6 +76,11 @@ export const MORPHOLOGY_CLADE_LABELS: Record<
     labelZh: '蛛形綱・蜘蛛目（Araneae）',
     emoji: '🕷️',
     sourceHint: 'Spider Families of the World (2006) / 《中國蜘蛛生態大圖鑑》',
+  },
+  reptiles: {
+    labelZh: '爬行綱（Reptilia 龜鱉・蜥蜴・蛇類）',
+    emoji: '🦎',
+    sourceHint: 'HKU 香港爬行動物圖鑑 (94 種) / Karsen et al. (1998)',
   },
 };
 
@@ -301,6 +311,72 @@ const CLADE_PART_CATALOG: Record<MorphologyClade, MorphologyPartSpec[]> = {
         { id: 'sw-sheet-funnel', labelZh: '片網／漏斗網／管網', labelEn: 'sheet / funnel / retreat web', pattern: /sheet[- ]?web|funnel[- ]?web|tubular|片網|漏斗網|管巢/i },
         { id: 'sw-tangle', labelZh: '立體不規則網（棚網）', labelEn: 'tangle / space / cobweb', pattern: /tangle[- ]?web|space[- ]?web|irregular web|cobweb|不規則網|立體網/i },
         { id: 'sw-hunter', labelZh: '不結網游獵／伏擊／掘洞', labelEn: 'wandering / ambush / burrowing', pattern: /wander|free[- ]?living|ambush|burrow|trapdoor|no web|游獵|伏擊|不結網|穴居/i },
+      ],
+    },
+  ],
+
+  reptiles: [
+    {
+      id: 'rep-scales-shell',
+      partZh: '鱗被與龜鱉甲殼',
+      partEn: 'Scales & Shell',
+      emoji: '🛡️',
+      descriptors: [
+        { id: 'rs-keeled', labelZh: '起稜背鱗（稜鱗）', labelEn: 'keeled scales', pattern: /\bkeeled\b|weakly keeled|strongly keeled|moderately keeled|稜鱗|起稜/i },
+        { id: 'rs-smooth', labelZh: '光滑背鱗（平滑亮澤）', labelEn: 'smooth / glossy scales', pattern: /smooth(?:\s+dorsal)?\s+scales?|scales?\s+(?:are\s+)?smooth|glossy|iridescent|光滑/i },
+        { id: 'rs-granular', labelZh: '粒狀鱗／疣鱗（壁虎・蝰蛇頭）', labelEn: 'granular / tubercular scales', pattern: /granular|tubercle|tuberculate|粒狀鱗|疣鱗/i },
+        { id: 'rs-carapace', labelZh: '骨質背甲與腹甲（水龜・海龜）', labelEn: 'carapace & plastron / scutes', pattern: /\bcarapace\b|\bplastron\b|\bscutes?\b|背甲|腹甲/i },
+        { id: 'rs-hinged-soft', labelZh: '閉殼鉸鏈／軟殼鱉甲', labelEn: 'hinged plastron / soft-shelled', pattern: /hinged\s+plastron|soft[- ]?shelled|leathery|閉殼|軟殼/i },
+      ],
+    },
+    {
+      id: 'rep-head-eyes',
+      partZh: '頭部、眼瞳與頭飾',
+      partEn: 'Head, Eyes & Crest',
+      emoji: '👁️',
+      descriptors: [
+        { id: 'rh-triangular', labelZh: '三角形頭（蝰蛇／擬態蛇）', labelEn: 'triangular / broad head', pattern: /triangular\s+head|head[^.]{0,30}triangular|三角形/i },
+        { id: 'rh-vertical-pupil', labelZh: '直立貓眼瞳孔（夜行）', labelEn: 'vertical / slit-like pupil', pattern: /vertical[^.]{0,20}pupil|slit[- ]?like\s+pupil|直立瞳孔/i },
+        { id: 'rh-round-pupil', labelZh: '圓形瞳孔', labelEn: 'round pupil', pattern: /round\s+pupil|圓形瞳孔/i },
+        { id: 'rh-heat-pit', labelZh: '頰窩（紅外線熱感應）', labelEn: 'heat-sensing pit', pattern: /heat[- ]?sensing\s+pit|loreal\s+pit|頰窩/i },
+        { id: 'rh-crest-gular', labelZh: '背鬣／喉囊／鉤喙', labelEn: 'crest / gular pouch / hooked beak', pattern: /\bcrest\b|gular\s+pouch|hooked\s+beak|unretractable|喉囊|背鬣|鉤喙/i },
+      ],
+    },
+    {
+      id: 'rep-venom-defence',
+      partZh: '毒牙與防禦行為',
+      partEn: 'Venom & Defence',
+      emoji: '⚠️',
+      descriptors: [
+        { id: 'rv-venomous', labelZh: '劇毒／前毒牙（眼鏡蛇・蝰蛇・海蛇）', labelEn: 'venomous / fangs', pattern: /\bvenomous\b|hinged\s+fangs?|front\s+fangs?|neurotoxic|劇毒|毒牙/i },
+        { id: 'rv-rear-fanged', labelZh: '後溝牙／微毒（林蛇・水蛇・瘦蛇）', labelEn: 'mildly venomous / rear-fanged', pattern: /mildly\s+venomous|rear[- ]?fanged|後溝牙|微毒/i },
+        { id: 'rv-hood-inflate', labelZh: '膨頸／鼓身／立威擬態', labelEn: 'hood / flatten / inflate / hiss', pattern: /\bhood\b|flattens?\s+(?:its\s+)?neck|inflates?|\bhiss(?:es|ing)?\b|膨頸/i },
+      ],
+    },
+    {
+      id: 'rep-limbs-tail',
+      partZh: '四肢、趾墊與尾型',
+      partEn: 'Limbs, Digits & Tail',
+      emoji: '🦎',
+      descriptors: [
+        { id: 'rl-toe-pads', labelZh: '趾下攀瓣／吸盤（壁虎）', labelEn: 'toe pads / lamellae / clawed', pattern: /toe\s+pads?|lamellae|adhesive|suction|趾墊|攀瓣/i },
+        { id: 'rl-whip-tail', labelZh: '長鞭尾／纏繞尾', labelEn: 'long whip-like / prehensile tail', pattern: /whip[- ]?like|prehensile|very\s+long\s+tail|長尾|鞭尾/i },
+        { id: 'rl-paddle-tail', labelZh: '側扁槳狀泳尾（海蛇）', labelEn: 'paddle-like / flattened tail', pattern: /paddle[- ]?like|laterally\s+compressed\s+tail|flattened\s+tail|槳狀尾/i },
+        { id: 'rl-burrowing', labelZh: '四肢退化／圓柱鑽土體型', labelEn: 'limbless / worm-like / burrowing', pattern: /limbless|worm[- ]?like|burrow(?:ing|s)?|fossorial|無足|穴居|鑽土/i },
+      ],
+    },
+    {
+      id: 'rep-habits-repro',
+      partZh: '活動時段、生境與繁殖',
+      partEn: 'Habits, Habitat & Breeding',
+      emoji: '🌙',
+      descriptors: [
+        { id: 'rb-nocturnal', labelZh: '夜行性（Nocturnal）', labelEn: 'nocturnal', pattern: /\bnocturnal\b|at\s+night|夜行/i },
+        { id: 'rb-diurnal', labelZh: '日行性（Diurnal）', labelEn: 'diurnal / sun-loving', pattern: /\bdiurnal\b|sun[- ]?loving|basking|日行/i },
+        { id: 'rb-arboreal', labelZh: '樹棲／灌叢攀爬', labelEn: 'arboreal / bushes / trees', pattern: /\barboreal\b|climbs?\s+(?:trees?|bushes|shrubs)|樹棲/i },
+        { id: 'rb-aquatic', labelZh: '溪澗／濕地／海洋水棲', labelEn: 'streams / aquatic / marine', pattern: /\baquatic\b|\bmarine\b|mountain\s+streams?|hill\s+streams?|mangrove|溪澗|水棲|海洋/i },
+        { id: 'rb-viviparous', labelZh: '卵胎生（直接產仔）', labelEn: 'viviparous / gives birth', pattern: /\bviviparous\b|gives?\s+birth|live\s+young|卵胎生/i },
+        { id: 'rb-oviparous', labelZh: '卵生（產卵）', labelEn: 'oviparous / lays eggs', pattern: /\boviparous\b|lays?\s+(?:\d+[\s–-]*\d*\s+)?eggs?|clutch|卵生/i },
       ],
     },
   ],

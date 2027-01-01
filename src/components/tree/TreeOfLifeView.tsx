@@ -66,6 +66,7 @@ import {
   loadHkButterflyNotes,
   loadHkuOdonataLarvaeIndex,
   loadHkuOdonataLarvaePlates,
+  loadHkuReptilesIndex,
   loadSpiderBooksIndex,
   loadSpiderPlatesBundle,
   loadTwButterfliesBundle,
@@ -142,6 +143,7 @@ import type {
   HkButterflyNoteFamilyProfile,
   HkButterflyNotesBundle,
   HkuOdonataLarvaeIndexBundle,
+  HkuReptilesIndexBundle,
   HkscBirdFamilyProfile,
   LiteratureJumpRequest,
   OfficialChecklistSpecies,
@@ -359,6 +361,11 @@ export function TreeOfLifeView({
   const [showHkuLarvaeCard, setShowHkuLarvaeCard] = useState(false);
   const [showHkuLarvaePlatesDrawer, setShowHkuLarvaePlatesDrawer] =
     useState(false);
+
+  // HKU Reptiles of Hong Kong (94 species + Karsen 1998 / Ades 2004 crosswalk)
+  const [hkuReptilesIndex, setHkuReptilesIndex] =
+    useState<HkuReptilesIndexBundle | null>(null);
+  const [showHkuReptilesCard, setShowHkuReptilesCard] = useState(false);
 
   // Collapsible Comparative Morphology Adjective Matrix (Birds / Odonata / Butterflies / Spiders)
   const [showMorphologyMatrixCard, setShowMorphologyMatrixCard] =
@@ -656,6 +663,30 @@ export function TreeOfLifeView({
     [breadcrumbNodes]
   );
 
+  const isInsideReptilia = useMemo(
+    () =>
+      breadcrumbNodes.some(
+        (n) => n.scientificName.toLowerCase() === 'reptilia'
+      ),
+    [breadcrumbNodes]
+  );
+
+  // Lazy-load HKU Reptiles index whenever entering Reptilia
+  useEffect(() => {
+    if (!isInsideReptilia || hkuReptilesIndex) return;
+    let cancelled = false;
+    loadHkuReptilesIndex()
+      .then((bundle) => {
+        if (!cancelled) setHkuReptilesIndex(bundle);
+      })
+      .catch(() => {
+        // optional shard
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isInsideReptilia, hkuReptilesIndex]);
+
   // Lazy-load HKU Odonata Larvae index whenever entering Odonata
   useEffect(() => {
     if (!isInsideOdonata || hkuLarvaeIndex) return;
@@ -723,8 +754,9 @@ export function TreeOfLifeView({
     if (isInsideOdonata) return 'odonata';
     if (isInsideLepidoptera) return 'butterflies';
     if (isInsideAraneae) return 'spiders';
+    if (isInsideReptilia) return 'reptiles';
     return null;
-  }, [selectedNode, isInsideAves, isInsideOdonata, isInsideLepidoptera, isInsideAraneae]);
+  }, [selectedNode, isInsideAves, isInsideOdonata, isInsideLepidoptera, isInsideAraneae, isInsideReptilia]);
 
   const nodeMorphologyMatrix = useMemo(() => {
     if (!activeMorphologyClade || !selectedNode) return null;
@@ -893,6 +925,30 @@ export function TreeOfLifeView({
           }
         }
       }
+    } else if (activeMorphologyClade === 'reptiles') {
+      if (hkuReptilesIndex) {
+        for (const acc of hkuReptilesIndex.accounts || []) {
+          if (targetFamLower && acc.family.toLowerCase() !== targetFamLower) continue;
+          const text = [
+            acc.venomousStatus,
+            acc.descriptionEn,
+            acc.habitatEn,
+            acc.behaviourEn,
+            acc.reproductionEn,
+          ]
+            .filter(Boolean)
+            .join(' ');
+          if (text) {
+            items.push({
+              taxonName: acc.scientificName,
+              taxonNameZh: acc.zhName || acc.enName,
+              rank: 'species',
+              sourceLabel: `HKU 香港爬行動物圖鑑 (${acc.family})`,
+              text,
+            });
+          }
+        }
+      }
     }
 
     if (items.length === 0) return null;
@@ -912,6 +968,7 @@ export function TreeOfLifeView({
     cnButtMonoBundle,
     spiderBooksIndex,
     cnSpidersIndex,
+    hkuReptilesIndex,
   ]);
 
   const currentCnButterflyFamily = useMemo<CnButterflyFamilyProfile | null>(() => {
@@ -1842,6 +1899,10 @@ export function TreeOfLifeView({
       if (k === 'lepidoptera' && (cnButterfliesIndex || twButterfliesBundle || cnButtMonoBundle || hkButterflyNotes)) {
         litCount += 2;
       }
+      if ((k === 'squamata' || k === 'testudines') && hkuReptilesIndex) {
+        litCount++;
+        hasPlates = true;
+      }
     } else if (node.rank === 'family') {
       if (cnBirdsIndex?.hkscFamiliesByName?.[k]?.length) litCount++;
       if (cnBirdsIndex?.cnFamiliesByName?.[k]) litCount++;
@@ -1865,6 +1926,10 @@ export function TreeOfLifeView({
       }
       if (twButterfliesBundle?.familiesByName?.[k]) litCount++;
       if (hkButterflyNotes?.familiesByModern?.[k]?.length) litCount++;
+      if (hkuReptilesIndex?.byFamily?.[k]?.length) {
+        litCount++;
+        hasPlates = true;
+      }
     } else if (node.rank === 'genus') {
       if (cnDragonfliesIndex?.generaByName?.[k]) litCount++;
       if (cnButterfliesIndex?.generaByName?.[k]) litCount++;
@@ -1915,6 +1980,10 @@ export function TreeOfLifeView({
     if (twButterfliesBundle?.bySci?.[exact] !== undefined || twButterfliesBundle?.bySci?.[bin] !== undefined) litCount++;
     if (cnButtMonoBundle?.bySci?.[exact]?.length || cnButtMonoBundle?.bySci?.[bin]?.length) litCount++;
     if (hkButterflyNotes?.speciesBySci?.[exact]?.length || hkButterflyNotes?.speciesBySci?.[bin]?.length) litCount++;
+    if (hkuReptilesIndex?.bySci?.[exact] || hkuReptilesIndex?.bySci?.[bin]) {
+      litCount++;
+      hasPlates = true;
+    }
     return { litCount, hasPlates };
   }
 
@@ -1953,6 +2022,7 @@ export function TreeOfLifeView({
     twButterfliesBundle,
     dfBooksIndex,
     hkuLarvaeIndex,
+    hkuReptilesIndex,
     cnOdoClassicsBundle,
     cnButtMonoBundle,
     taxonNotesMap,
@@ -4933,6 +5003,92 @@ export function TreeOfLifeView({
                           })}
                         </div>
                       ) : null}
+                    </div>
+                  )}
+                </section>
+              )}
+
+            {/* ==================== HKU REPTILES OF HONG KONG GUIDE CARD (Reptilia Class / Order / Family) ==================== */}
+            {isInsideReptilia &&
+              hkuReptilesIndex &&
+              selectedNode &&
+              (selectedNode.rank === 'class' ||
+                selectedNode.rank === 'order' ||
+                (selectedNode.rank === 'family' &&
+                  (hkuReptilesIndex.byFamily[
+                    selectedNode.scientificName.toLowerCase()
+                  ]?.length ?? 0) > 0)) && (
+                <section
+                  aria-label="HKU 香港爬行動物圖鑑總覽"
+                  className="min-w-0 max-w-full rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 shadow-xs sm:p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowHkuReptilesCard((v) => !v)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                    >
+                      {showHkuReptilesCard ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                      )}
+                      <span className="font-serif-editorial text-sm font-bold text-emerald-950 dark:text-emerald-200">
+                        HKU 香港爬行動物圖鑑（Karsen 1998 更新版 · 含毒蛇警示與歷史名錄）
+                      </span>
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
+                        {selectedNode.rank === 'family'
+                          ? `本科收錄 ${hkuReptilesIndex.byFamily[selectedNode.scientificName.toLowerCase()]?.length ?? 0} 種`
+                          : `全港 ${hkuReptilesIndex.totalSpecies} 種 · ${hkuReptilesIndex.totalPhotos} 圖`}
+                      </span>
+                    </button>
+                    {onJumpToLiterature && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onJumpToLiterature({
+                            collectionId: 'hku-reptiles',
+                            issueId:
+                              selectedNode.rank === 'family'
+                                ? `hku-reptiles-fam-${selectedNode.scientificName.toLowerCase()}`
+                                : 'hku-reptiles-checklist',
+                            page: 1,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-500/25 dark:text-emerald-200"
+                      >
+                        94 種對照表與全文 <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  {showHkuReptilesCard && (
+                    <div className="mt-3 space-y-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {hkuReptilesIndex.introEn && (
+                        <p className="whitespace-pre-line">{hkuReptilesIndex.introEn}</p>
+                      )}
+                      <p className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                        已配對現有 AFCD／HKBIH {hkuReptilesIndex.matchedExistingCount} 種，並補充併入 {hkuReptilesIndex.addedUniqueCount} 種 HKU 獨有紀錄（含 {hkuReptilesIndex.venomousCount} 種劇毒／微毒蛇安全標註）。
+                      </p>
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        出處：{hkuReptilesIndex.sourceOrg} ·{' '}
+                        <a
+                          href={hkuReptilesIndex.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline hover:text-emerald-600"
+                        >
+                          hkreptiles/index.html
+                        </a>{' '}
+                        ·{' '}
+                        <a
+                          href={hkuReptilesIndex.checklistPdfUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline hover:text-emerald-600"
+                        >
+                          HKU_Reptile_Checklist.pdf
+                        </a>
+                      </p>
                     </div>
                   )}
                 </section>

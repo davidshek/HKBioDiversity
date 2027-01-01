@@ -67,6 +67,10 @@ const VAULT_FILES = [
   { src: 'hku-odonata-larvae-plates.json', out: 'vault-hku-odonata-larvae-plates.enc.json' },
   { src: 'hku-odonata-larvae-anisoptera-photos.json', out: 'vault-hku-odonata-larvae-anisoptera-photos.enc.json' },
   { src: 'hku-odonata-larvae-zygoptera-photos.json', out: 'vault-hku-odonata-larvae-zygoptera-photos.enc.json' },
+  { src: 'hku-reptiles-index.json', out: 'vault-hku-reptiles-index.enc.json' },
+  { src: 'hku-reptiles-snakes-photos.json', out: 'vault-hku-reptiles-snakes-photos.enc.json' },
+  { src: 'hku-reptiles-lizards-photos.json', out: 'vault-hku-reptiles-lizards-photos.enc.json' },
+  { src: 'hku-reptiles-turtles-photos.json', out: 'vault-hku-reptiles-turtles-photos.enc.json' },
 ];
 
 const PLAINTEXT_TO_REMOVE = [

@@ -241,6 +241,33 @@ export function SourcesAndEthicsView() {
               HKU Odonata Larvae Pictorial Guide 原頁 <ExternalLink className="h-3 w-3" />
             </a>
           </div>
+
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">
+              香港大學生物科學學院《Reptiles of Hong Kong 香港爬行動物》與《HKU Reptile Checklist》
+            </p>
+            <p className="mt-1 text-[var(--text-secondary)]">
+              Ecological Restoration and Conservation Laboratory, School of Biological Sciences, The University of Hong Kong（基於 Karsen, Lau &amp; Bogadek 1998 並更新至 2013 年）。收錄香港 94 種爬行動物（16 龜鱉、23 蜥蜴、55 蛇類，含 21 種毒蛇／微毒蛇安全警示）、Ades &amp; Kendrick (2004) × Karsen (1998) × Uetz 歷史學名對照表及 374 張多角度實拍相片（按權限以 AES-256-GCM 加密分片保存於個人金庫）。
+            </p>
+            <div className="mt-2 flex flex-wrap gap-3">
+              <a
+                href="https://www.biosch.hku.hk/ecology/hkreptiles/index.html"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+              >
+                HKU 香港爬行動物主頁 <ExternalLink className="h-3 w-3" />
+              </a>
+              <a
+                href="https://www.biosch.hku.hk/ecology/hkreptiles/HKU_Reptile_Checklist.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+              >
+                HKU Reptile Checklist PDF <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
         </div>
       </section>
 

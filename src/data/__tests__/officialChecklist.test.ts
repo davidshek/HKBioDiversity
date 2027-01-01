@@ -225,11 +225,11 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
       ).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     }
 
-    // Verify all 41 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
+    // Verify all 45 encrypted vaults exist and reuse a single consistent salt (zero re-unlock on update)
     const encFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'data'))
       .filter((f) => f.startsWith('vault-') && f.endsWith('.enc.json'));
-    expect(encFiles.length).toBe(41);
+    expect(encFiles.length).toBe(45);
     expect(encFiles).toContain('vault-vn-odonata.enc.json');
     expect(encFiles).toContain('vault-sssi.enc.json');
     expect(encFiles).toContain('vault-sssi-maps.enc.json');
@@ -258,6 +258,10 @@ describe('AFCD Official Checklists, Encrypted Vaults & Export Hygiene', () => {
     expect(encFiles).toContain('vault-hku-odonata-larvae-plates.enc.json');
     expect(encFiles).toContain('vault-hku-odonata-larvae-anisoptera-photos.enc.json');
     expect(encFiles).toContain('vault-hku-odonata-larvae-zygoptera-photos.enc.json');
+    expect(encFiles).toContain('vault-hku-reptiles-index.enc.json');
+    expect(encFiles).toContain('vault-hku-reptiles-snakes-photos.enc.json');
+    expect(encFiles).toContain('vault-hku-reptiles-lizards-photos.enc.json');
+    expect(encFiles).toContain('vault-hku-reptiles-turtles-photos.enc.json');
     expect(encFiles).not.toContain('vault-cn-waterbirds-index.enc.json');
     expect(encFiles).not.toContain('vault-cn-waterbirds-plates.enc.json');
     const salts = new Set(

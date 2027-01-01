@@ -29,6 +29,9 @@ import type {
   HkuOdonataLarvaeIndexBundle,
   HkuOdonataLarvaePhotosBundle,
   HkuOdonataLarvaePlatesBundle,
+  HkuReptileAccount,
+  HkuReptilesIndexBundle,
+  HkuReptilesPhotosBundle,
   WinklerBirdFamilyProfile,
   WorldBirdMonographsBundle,
   DragonflyBookSpeciesAccount,
@@ -145,6 +148,10 @@ let hkuOdonataLarvaeIndexPromise: Promise<HkuOdonataLarvaeIndexBundle> | null = 
 let hkuOdonataLarvaePlatesPromise: Promise<HkuOdonataLarvaePlatesBundle> | null = null;
 let hkuOdonataAnisopteraPhotosPromise: Promise<HkuOdonataLarvaePhotosBundle> | null = null;
 let hkuOdonataZygopteraPhotosPromise: Promise<HkuOdonataLarvaePhotosBundle> | null = null;
+let hkuReptilesIndexPromise: Promise<HkuReptilesIndexBundle> | null = null;
+let hkuReptilesSnakesPhotosPromise: Promise<HkuReptilesPhotosBundle> | null = null;
+let hkuReptilesLizardsPhotosPromise: Promise<HkuReptilesPhotosBundle> | null = null;
+let hkuReptilesTurtlesPhotosPromise: Promise<HkuReptilesPhotosBundle> | null = null;
 
 /**
  * Clears all decrypted biological checklist caches from memory upon vault lock.
@@ -193,6 +200,10 @@ export function clearOfficialChecklistCache(): void {
   hkuOdonataLarvaePlatesPromise = null;
   hkuOdonataAnisopteraPhotosPromise = null;
   hkuOdonataZygopteraPhotosPromise = null;
+  hkuReptilesIndexPromise = null;
+  hkuReptilesSnakesPhotosPromise = null;
+  hkuReptilesLizardsPhotosPromise = null;
+  hkuReptilesTurtlesPhotosPromise = null;
 }
 
 export function loadTaxonomyIndex(): Promise<TaxonomyIndex> {
@@ -745,23 +756,37 @@ export function loadAllOfficialBiodiversity(): Promise<
       loadInsectsChecklist(),
       loadHkbihAddedSpecies().catch(() => [] as OfficialChecklistSpecies[]),
       loadEBirdAddedSpecies().catch(() => [] as OfficialChecklistSpecies[]),
+      loadHkuAddedReptiles().catch(() => [] as OfficialChecklistSpecies[]),
     ])
-      .then(([chordates, insects, hkbihAdded, ebirdAdded]) => [
-        ...chordates.map((c) => ({
-          ...c,
-          kingdom: 'Animalia' as BioKingdom,
-          kingdomZh: '動物界',
-          regionCode: 'HK',
-        })),
-        ...insects.map((i) => ({
-          ...i,
-          kingdom: 'Animalia' as BioKingdom,
-          kingdomZh: '動物界',
-          regionCode: 'HK',
-        })),
-        ...hkbihAdded.map((h) => ({ ...h, regionCode: 'HK' })),
-        ...ebirdAdded.map((e) => ({ ...e, regionCode: 'HK' })),
-      ])
+      .then(([chordates, insects, hkbihAdded, ebirdAdded, hkuReptilesAdded]) => {
+        const base: OfficialChecklistSpecies[] = [
+          ...chordates.map((c) => ({
+            ...c,
+            kingdom: 'Animalia' as BioKingdom,
+            kingdomZh: '動物界',
+            regionCode: 'HK',
+          })),
+          ...insects.map((i) => ({
+            ...i,
+            kingdom: 'Animalia' as BioKingdom,
+            kingdomZh: '動物界',
+            regionCode: 'HK',
+          })),
+          ...hkbihAdded.map((h) => ({ ...h, regionCode: 'HK' })),
+          ...ebirdAdded.map((e) => ({ ...e, regionCode: 'HK' })),
+        ];
+        if (hkuReptilesAdded.length === 0) return base;
+        const existingBins = new Set(
+          base.map((s) => normalizeBinomialKey(s.scientificName))
+        );
+        const uniqueReptiles = hkuReptilesAdded.filter((r) => {
+          const bin = normalizeBinomialKey(r.scientificName);
+          if (!bin || existingBins.has(bin)) return false;
+          existingBins.add(bin);
+          return true;
+        });
+        return [...base, ...uniqueReptiles];
+      })
       .catch((err) => {
         allBiodiversityPromise = null;
         throw err;
@@ -1994,6 +2019,122 @@ export function findHkuLarvaAccountForSpecies(
   synonyms?: string[]
 ): HkuOdonataLarvaAccount | null {
   const tryKey = (raw?: string): HkuOdonataLarvaAccount | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
+    if (!cleaned) return null;
+    const exactId = bundle.bySci[cleaned.toLowerCase()];
+    if (exactId) {
+      return bundle.accounts.find((a) => a.id === exactId) ?? null;
+    }
+    const binId = bundle.bySci[normalizeBinomialKey(cleaned)];
+    if (binId) {
+      return bundle.accounts.find((a) => a.id === binId) ?? null;
+    }
+    return null;
+  };
+  const direct = tryKey(scientificName);
+  if (direct) return direct;
+  if (synonyms) {
+    for (const s of synonyms) {
+      const m = s.match(/[A-Z][a-z]+\s+[a-z]+/);
+      const found = tryKey(m ? m[0] : s);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export function loadHkuReptilesIndex(): Promise<HkuReptilesIndexBundle> {
+  if (!hkuReptilesIndexPromise) {
+    hkuReptilesIndexPromise = fetchDecryptedVaultShard<HkuReptilesIndexBundle>(
+      'vault-hku-reptiles-index.enc.json'
+    ).catch((err) => {
+      hkuReptilesIndexPromise = null;
+      throw err;
+    });
+  }
+  return hkuReptilesIndexPromise;
+}
+
+export function loadHkuReptilesPhotos(
+  group: 'snakes' | 'lizards' | 'turtles'
+): Promise<HkuReptilesPhotosBundle> {
+  if (group === 'snakes') {
+    if (!hkuReptilesSnakesPhotosPromise) {
+      hkuReptilesSnakesPhotosPromise = fetchDecryptedVaultShard<HkuReptilesPhotosBundle>(
+        'vault-hku-reptiles-snakes-photos.enc.json'
+      ).catch((err) => {
+        hkuReptilesSnakesPhotosPromise = null;
+        throw err;
+      });
+    }
+    return hkuReptilesSnakesPhotosPromise;
+  }
+  if (group === 'lizards') {
+    if (!hkuReptilesLizardsPhotosPromise) {
+      hkuReptilesLizardsPhotosPromise = fetchDecryptedVaultShard<HkuReptilesPhotosBundle>(
+        'vault-hku-reptiles-lizards-photos.enc.json'
+      ).catch((err) => {
+        hkuReptilesLizardsPhotosPromise = null;
+        throw err;
+      });
+    }
+    return hkuReptilesLizardsPhotosPromise;
+  }
+  if (!hkuReptilesTurtlesPhotosPromise) {
+    hkuReptilesTurtlesPhotosPromise = fetchDecryptedVaultShard<HkuReptilesPhotosBundle>(
+      'vault-hku-reptiles-turtles-photos.enc.json'
+    ).catch((err) => {
+      hkuReptilesTurtlesPhotosPromise = null;
+      throw err;
+    });
+  }
+  return hkuReptilesTurtlesPhotosPromise;
+}
+
+export function mapHkuAddedReptiles(
+  bundle: HkuReptilesIndexBundle
+): OfficialChecklistSpecies[] {
+  return (bundle.addedSpecies || []).map((r) => ({
+    id: r.id,
+    scientificName: r.scientificName,
+    authority: r.authority || undefined,
+    enName: r.enName || '',
+    zhName: r.zhName || '',
+    zhNameSource: 'HKU 香港爬行動物名錄 (2012)',
+    kingdom: 'Animalia' as BioKingdom,
+    kingdomZh: '動物界',
+    phylum: 'Chordata',
+    phylumZh: '脊索動物門',
+    className: 'Reptilia',
+    classZh: '爬行綱',
+    order: r.order || 'Squamata',
+    orderZh: r.orderZh || '有鱗目',
+    suborder: r.suborder || undefined,
+    suborderZh: r.suborderZh || undefined,
+    family: r.family || 'Unplaced',
+    familyZh: r.familyZh || '',
+    genus: r.genus || extractGenusName(r.scientificName),
+    genusZh: r.genusZh || '',
+    synonyms: r.synonyms?.length ? r.synonyms : undefined,
+    checklistEn: `HKU Checklist of Reptiles in Hong Kong (${r.originStatus || 'Recorded'})`,
+    checklistZh: `HKU 香港爬行動物名錄補充（${r.originStatus === 'Introduced' ? '外來種' : r.originStatus === 'Uncertain' ? '現況待定／歷史紀錄' : '原生紀錄'}）`,
+    sourceKind: 'hku_reptiles' as const,
+    curatedSpeciesId: matchCuratedSpeciesId(r.scientificName),
+    regionCode: 'HK',
+  }));
+}
+
+export function loadHkuAddedReptiles(): Promise<OfficialChecklistSpecies[]> {
+  return loadHkuReptilesIndex().then(mapHkuAddedReptiles);
+}
+
+export function findHkuReptileAccountForSpecies(
+  bundle: HkuReptilesIndexBundle,
+  scientificName: string,
+  synonyms?: string[]
+): HkuReptileAccount | null {
+  const tryKey = (raw?: string): HkuReptileAccount | null => {
     if (!raw) return null;
     const cleaned = raw.replace(/^[^A-Za-z]+/, '').trim();
     if (!cleaned) return null;

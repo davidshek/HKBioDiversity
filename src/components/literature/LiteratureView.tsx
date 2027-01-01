@@ -36,6 +36,7 @@ import {
   loadHkButterflyNotes,
   loadHkuOdonataLarvaeIndex,
   loadHkuOdonataLarvaePlates,
+  loadHkuReptilesIndex,
   loadJidfDragonflyFull,
   loadJidfTablePlates,
   loadLiteratureFull,
@@ -56,6 +57,7 @@ import type {
   DragonflyBooksFullBundle,
   HkButterflyNotesBundle,
   HkuOdonataLarvaeIndexBundle,
+  HkuReptilesIndexBundle,
   JidfDragonflyFullBundle,
   JidfTablePlate,
   LiteratureFullBundle,
@@ -88,14 +90,16 @@ type LiteratureCollectionId =
   | 'cn-dielei'
   | 'cn-huidie'
   | 'gp-butterfly-notes'
-  | 'hku-odonata-larvae';
+  | 'hku-odonata-larvae'
+  | 'hku-reptiles';
 
 type LiteratureGroupId =
   | 'general'
   | 'dragonflies'
   | 'spiders'
   | 'birds'
-  | 'butterflies';
+  | 'butterflies'
+  | 'reptiles';
 
 const COLLECTION_GROUPS: Array<{
   id: LiteratureGroupId;
@@ -284,6 +288,19 @@ const COLLECTION_GROUPS: Array<{
       },
     ],
   },
+  {
+    id: 'reptiles',
+    label: '爬行類 (1)',
+    collections: [
+      {
+        id: 'hku-reptiles',
+        label: 'HKU 香港爬行動物圖鑑（94 種 ＋ 歷史名錄）',
+        activeClass: 'bg-emerald-700 text-white',
+        idleClass:
+          'border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300',
+      },
+    ],
+  },
 ];
 
 function groupForCollection(col: LiteratureCollectionId): LiteratureGroupId {
@@ -459,6 +476,9 @@ export function LiteratureView({
   const [loadingHkuLarvae, setLoadingHkuLarvae] = useState(false);
   const [hkuLarvaePlates, setHkuLarvaePlates] = useState<CnAtlasPlateItem[]>([]);
   const [loadingHkuLarvaePlates, setLoadingHkuLarvaePlates] = useState(false);
+  const [hkuReptilesBundle, setHkuReptilesBundle] =
+    useState<HkuReptilesIndexBundle | null>(null);
+  const [loadingHkuReptiles, setLoadingHkuReptiles] = useState(false);
   const [allSpecies, setAllSpecies] = useState<OfficialChecklistSpecies[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -849,6 +869,28 @@ export function LiteratureView({
     };
   }, [activeCollection, hkuLarvaeBundle]);
 
+  // Lazy-load HKU Reptiles of Hong Kong
+  useEffect(() => {
+    if (activeCollection !== 'hku-reptiles' || hkuReptilesBundle) {
+      setLoadingHkuReptiles(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingHkuReptiles(true);
+    loadHkuReptilesIndex()
+      .then((res) => {
+        if (cancelled) return;
+        setHkuReptilesBundle(res);
+        setLoadingHkuReptiles(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingHkuReptiles(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCollection, hkuReptilesBundle]);
+
   // Lazy-load Chinese Spiders / Dragonflies / Birds / Butterflies plates ONLY when user opens 'cn-plates' view
   useEffect(() => {
     if (viewMode !== 'cn-plates') return;
@@ -1027,6 +1069,9 @@ export function LiteratureView({
     if (activeCollection === 'hku-odonata-larvae') {
       return hkuLarvaeBundle?.chapters ?? [];
     }
+    if (activeCollection === 'hku-reptiles') {
+      return hkuReptilesBundle?.chapters ?? [];
+    }
     return dfBooksFull?.collections[activeCollection]?.chapters ?? [];
   }, [
     activeCollection,
@@ -1044,6 +1089,7 @@ export function LiteratureView({
     cnOdoClassicsBundle,
     cnButtMonoBundle,
     hkuLarvaeBundle,
+    hkuReptilesBundle,
   ]);
 
   // Apply incoming jump from SpeciesDetailModal or TreeOfLifeView
@@ -1089,6 +1135,9 @@ export function LiteratureView({
         return;
       }
       if (targetCol === 'hku-odonata-larvae' && !hkuLarvaeBundle) {
+        return;
+      }
+      if (targetCol === 'hku-reptiles' && !hkuReptilesBundle) {
         return;
       }
       if (
@@ -1165,8 +1214,10 @@ export function LiteratureView({
                                       )
                                     : targetCol === 'hku-odonata-larvae'
                                       ? hkuLarvaeBundle?.chapters ?? []
-                                      : dfBooksFull?.collections[targetCol]
-                                          ?.chapters ?? [];
+                                      : targetCol === 'hku-reptiles'
+                                        ? hkuReptilesBundle?.chapters ?? []
+                                        : dfBooksFull?.collections[targetCol]
+                                            ?.chapters ?? [];
     if (pool.length === 0) return;
 
     const matchIssue =
@@ -1209,6 +1260,7 @@ export function LiteratureView({
     cnOdoClassicsBundle,
     cnButtMonoBundle,
     hkuLarvaeBundle,
+    hkuReptilesBundle,
     activeCollection,
     onConsumeJump,
   ]);
@@ -1573,7 +1625,10 @@ export function LiteratureView({
       loadingCnButtMono) ||
     (activeCollection === 'hku-odonata-larvae' &&
       !hkuLarvaeBundle &&
-      loadingHkuLarvae);
+      loadingHkuLarvae) ||
+    (activeCollection === 'hku-reptiles' &&
+      !hkuReptilesBundle &&
+      loadingHkuReptiles);
 
   const activeCnPlates =
     activeCollection === 'cn-spiders-2017'
@@ -1706,7 +1761,9 @@ export function LiteratureView({
                                             ? '《中國灰蝶志》（王敏、范驍凌 著）'
                                             : activeCollection === 'hku-odonata-larvae'
                                               ? 'HKU 香港蜻蜓稚蟲（水蠆）圖鑑（School of Biological Sciences, HKU）'
-                                              : activeCollection === 'dragonflies-2004'
+                                              : activeCollection === 'hku-reptiles'
+                                                ? 'HKU 香港爬行動物圖鑑與歷史名錄（School of Biological Sciences, HKU）'
+                                                : activeCollection === 'dragonflies-2004'
                                                 ? '《香港蜻蜓圖鑑》（第二版，2004 · 韋敬輝等／漁護署）'
                                                 : 'Hong Kong Dragonflies（1995 · K.D.P. Wilson／市政局）'}
             </h2>
@@ -1910,6 +1967,18 @@ export function LiteratureView({
                 ) : (
                   '正在按需解密 HKU 香港蜻蜓稚蟲圖鑑…'
                 )
+              ) : activeCollection === 'hku-reptiles' ? (
+                hkuReptilesBundle ? (
+                  <>
+                    原整收錄香港大學生物科學學院{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-300">
+                      {hkuReptilesBundle.totalSpecies} 種
+                    </strong>{' '}
+                    香港爬行動物（16 龜鱉・23 蜥蜴・55 蛇類，含 {hkuReptilesBundle.venomousCount} 種毒蛇／微毒蛇警示）、《HKU Reptile Checklist》三書歷史學名對照表及 {hkuReptilesBundle.totalPhotos} 張實拍相片
+                  </>
+                ) : (
+                  '正在按需解密 HKU 香港爬行動物圖鑑與 Checklist…'
+                )
               ) : dfBooksFull ? (
                 <>
                   收錄 {dfBooksFull.collections[activeCollection].totalChapters}{' '}
@@ -1958,7 +2027,9 @@ export function LiteratureView({
                             ? 'butterflies'
                             : activeGroupId === 'spiders'
                               ? 'spiders'
-                              : 'all',
+                              : activeGroupId === 'reptiles'
+                                ? 'reptiles'
+                                : 'all',
                   })
                 }
                 title="即時查閱中英專有名詞詞典與形態形容詞"

@@ -35,7 +35,7 @@ export function loadCustomGlossaryTerms(): BioGlossaryTerm[] {
         definitionZh: String(t.definitionZh || '').trim(),
         source: String(t.source || '自訂詞條').trim(),
         category: (
-          ['birds', 'odonata', 'butterflies', 'spiders', 'general'].includes(t.category)
+          ['birds', 'odonata', 'butterflies', 'spiders', 'reptiles', 'general'].includes(t.category)
             ? t.category
             : 'general'
         ) as BioGlossaryCategory,
@@ -146,7 +146,7 @@ export function importAndMergeCustomGlossaryJson(rawJson: string): {
       zh,
       abbr: typeof obj.abbr === 'string' && obj.abbr.trim() ? obj.abbr.trim() : undefined,
       category: (
-        ['birds', 'odonata', 'butterflies', 'spiders', 'general'].includes(cat)
+        ['birds', 'odonata', 'butterflies', 'spiders', 'reptiles', 'general'].includes(cat)
           ? cat
           : 'general'
       ) as BioGlossaryCategory,

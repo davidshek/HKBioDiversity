@@ -41,6 +41,7 @@ import {
   loadDragonflyBooksIndex,
   loadHkButterflyNotes,
   loadHkuOdonataLarvaeIndex,
+  loadHkuReptilesIndex,
   loadSpiderBooksIndex,
   loadWorldBirdMonographs,
 } from '../../services/officialChecklist';
@@ -59,6 +60,7 @@ const ALL_CATEGORIES: Array<BioGlossaryCategory | 'all' | 'custom'> = [
   'odonata',
   'butterflies',
   'spiders',
+  'reptiles',
   'general',
   'custom',
 ];
@@ -68,6 +70,7 @@ const ALL_CLADES: MorphologyClade[] = [
   'odonata',
   'butterflies',
   'spiders',
+  'reptiles',
 ];
 
 export function BioGlossaryModal({
@@ -332,6 +335,30 @@ export function BioGlossaryModal({
                 rank: 'family',
                 sourceLabel: `《中國蜘蛛生態大圖鑑》(2017) P.${fam.bookPage}`,
                 text: fam.descriptionZh,
+              });
+            }
+          }
+        }
+      } else if (target === 'reptiles') {
+        const hkuRep = await loadHkuReptilesIndex().catch(() => null);
+        if (hkuRep) {
+          for (const acc of hkuRep.accounts || []) {
+            const text = [
+              acc.venomousStatus,
+              acc.descriptionEn,
+              acc.habitatEn,
+              acc.behaviourEn,
+              acc.reproductionEn,
+            ]
+              .filter(Boolean)
+              .join(' ');
+            if (text) {
+              items.push({
+                taxonName: acc.scientificName,
+                taxonNameZh: acc.zhName || acc.enName,
+                rank: 'species',
+                sourceLabel: `HKU 香港爬行動物圖鑑 (${acc.family})`,
+                text,
               });
             }
           }

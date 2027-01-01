@@ -13,9 +13,14 @@ import {
   searchBioGlossary,
 } from '../glossaryStorage';
 import { extractMorphologyMatrixFromTexts } from '../morphologyMatrix';
-import { findHkuLarvaAccountForSpecies } from '../officialChecklist';
+import {
+  findHkuLarvaAccountForSpecies,
+  findHkuReptileAccountForSpecies,
+  mapHkuAddedReptiles,
+} from '../officialChecklist';
 import type {
   HkuOdonataLarvaeIndexBundle,
+  HkuReptilesIndexBundle,
   SpiderBooksIndexBundle,
 } from '../../types/biodiversity';
 
@@ -44,6 +49,12 @@ describe('Bilingual Natural History Glossary & Comparative Morphology Engine (v2
 
     const cribHits = searchBioGlossary(BUILTIN_BIO_GLOSSARY, '篩器', 'spiders');
     expect(cribHits.some((t) => t.en.toLowerCase().includes('cribellum'))).toBe(true);
+
+    const repHits = searchBioGlossary(BUILTIN_BIO_GLOSSARY, 'carapace', 'reptiles');
+    expect(repHits.some((t) => t.zh.includes('背甲'))).toBe(true);
+
+    const pitHits = searchBioGlossary(BUILTIN_BIO_GLOSSARY, '頰窩', 'reptiles');
+    expect(pitHits.some((t) => t.en.toLowerCase().includes('heat-sensing pit'))).toBe(true);
   });
 
   it('merges custom glossary terms cleanly with deduplicated JSON export/import and Spider glossary adaptation', () => {
@@ -130,6 +141,31 @@ describe('Bilingual Natural History Glossary & Comparative Morphology Engine (v2
     const labiumPart = odoMatrix.find((p) => p.id === 'odo-larval-labium');
     expect(labiumPart?.descriptors.find((d) => d.id === 'ol-spoon')?.count).toBe(1);
     expect(labiumPart?.descriptors.find((d) => d.id === 'ol-setae')?.count).toBe(1);
+
+    const repMatrix = extractMorphologyMatrixFromTexts('reptiles', [
+      {
+        taxonName: 'Trimeresurus albolabris',
+        taxonNameZh: '青竹蛇',
+        rank: 'species',
+        sourceLabel: 'HKU Reptiles',
+        text: 'Venomous. Head strongly triangular, vertical slit-like pupil, heat-sensing pit, hinged fangs, dorsal scales moderately keeled, viviparous.',
+      },
+    ]);
+    expect(
+      repMatrix
+        .find((p) => p.id === 'rep-head-eyes')
+        ?.descriptors.find((d) => d.id === 'rh-heat-pit')?.count
+    ).toBe(1);
+    expect(
+      repMatrix
+        .find((p) => p.id === 'rep-scales-shell')
+        ?.descriptors.find((d) => d.id === 'rs-keeled')?.count
+    ).toBe(1);
+    expect(
+      repMatrix
+        .find((p) => p.id === 'rep-scales-shell')
+        ?.descriptors.find((d) => d.id === 'rs-carapace')?.count
+    ).toBe(0);
   });
 
   it('matches HKU Odonata Larvae accounts by canonical name or historical synonym', () => {
@@ -227,5 +263,97 @@ describe('Bilingual Natural History Glossary & Comparative Morphology Engine (v2
     expect(zygopteraKey).toBeDefined();
     expect(zygopteraKey.targetRank).toBe('order');
     expect(zygopteraKey.targetName).toBe('Odonata');
+  });
+
+  it('matches HKU Reptiles accounts via 2025 canonical name / historical synonyms and maps HKU-unique added species', () => {
+    const mockHkuRep: HkuReptilesIndexBundle = {
+      generatedAt: '2027-01-02T00:00:00Z',
+      sourceTitle: 'Reptiles of Hong Kong',
+      sourceOrg: 'HKU SBS',
+      sourceUrl: 'https://www.biosch.hku.hk/ecology/hkreptiles/index.html',
+      checklistPdfUrl: 'https://www.biosch.hku.hk/ecology/hkreptiles/HKU_Reptile_Checklist.pdf',
+      copyrightNotice: 'All rights reserved',
+      introEn: 'Intro',
+      referencesText: 'Refs',
+      totalSpecies: 2,
+      matchedExistingCount: 1,
+      addedUniqueCount: 1,
+      venomousCount: 1,
+      totalPhotos: 10,
+      checklistRows: [],
+      addedSpecies: [
+        {
+          id: 'hku-rep-sp-cuora-amboinensis',
+          scientificName: 'Cuora amboinensis',
+          enName: 'Malayan Box Turtle',
+          zhName: '馬來閉殼龜',
+          order: 'Testudines',
+          orderZh: '龜鱉目',
+          family: 'Geoemydidae',
+          familyZh: '地龜科',
+          genus: 'Cuora',
+          genusZh: '閉殼龜屬',
+          originStatus: 'Introduced',
+          synonyms: [],
+        },
+      ],
+      accounts: [
+        {
+          id: 'hku-rep-1',
+          group: 'snakes',
+          hkuSciName: 'Amphiesma boulengeri',
+          scientificName: 'Hebius boulengeri',
+          authority: '(Gressitt, 1937)',
+          enName: 'White-browed Keelback',
+          zhName: '白眉游蛇',
+          otherEnNames: '',
+          otherZhNames: '',
+          venomousStatus: 'Non-venomous',
+          order: 'Squamata',
+          orderZh: '有鱗目',
+          suborder: 'Serpentes',
+          suborderZh: '蛇亞目',
+          family: 'Natricidae',
+          familyZh: '水游蛇科',
+          genus: 'Hebius',
+          genusZh: '東亞腹鏈蛇屬',
+          sizeText: '60 cm',
+          originStatus: 'Native',
+          descriptionEn: 'Keeled dorsal scales.',
+          habitatEn: 'Hill streams',
+          behaviourEn: 'Nocturnal',
+          dietEn: 'Frogs',
+          reproductionEn: 'Oviparous',
+          distributionEn: 'HK',
+          conservationStatusEn: 'LC',
+          adesKendrick2004: '✓',
+          karsen1998: '✓',
+          uetz: '✓',
+          matchedExistingCatalog: true,
+          sourceUrl: 'https://www.biosch.hku.hk/',
+          photos: [],
+        },
+      ],
+      bySci: {
+        'hebius boulengeri': 'hku-rep-1',
+        'amphiesma boulengeri': 'hku-rep-1',
+      },
+      byFamily: { natricidae: ['hku-rep-1'] },
+      chapters: [],
+    };
+
+    expect(findHkuReptileAccountForSpecies(mockHkuRep, 'Hebius boulengeri')?.id).toBe(
+      'hku-rep-1'
+    );
+    expect(
+      findHkuReptileAccountForSpecies(mockHkuRep, 'Unknown sp.', ['Amphiesma boulengeri'])
+        ?.id
+    ).toBe('hku-rep-1');
+
+    const added = mapHkuAddedReptiles(mockHkuRep);
+    expect(added).toHaveLength(1);
+    expect(added[0].sourceKind).toBe('hku_reptiles');
+    expect(added[0].className).toBe('Reptilia');
+    expect(added[0].scientificName).toBe('Cuora amboinensis');
   });
 });

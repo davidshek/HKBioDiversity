@@ -69,6 +69,7 @@ import {
   findHkbihProfile,
   findHkButterflyNoteAccounts,
   findHkuLarvaAccountForSpecies,
+  findHkuReptileAccountForSpecies,
   findHkscBirdAccount,
   findLiteratureEntryForSpecies,
   findOdonataClassicAccounts,
@@ -91,6 +92,8 @@ import {
   loadHkButterflyNotes,
   loadHkuOdonataLarvaeIndex,
   loadHkuOdonataLarvaePhotos,
+  loadHkuReptilesIndex,
+  loadHkuReptilesPhotos,
   loadJidfDragonflyIndex,
   loadLiteratureIndex,
   loadTwButterfliesBundle,
@@ -133,6 +136,7 @@ import type {
   HkbihProfilesBundle,
   HkButterflyNoteSpeciesAccount,
   HkuOdonataLarvaAccount,
+  HkuReptileAccount,
   HkscBirdAccount,
   HostCategory,
   HostRelationRecord,
@@ -221,6 +225,7 @@ const ALL_DETAIL_SECTION_IDS = [
   'cnDragonfly',
   'odonataClassics',
   'hkuOdonataLarva',
+  'hkuReptile',
   'cnSpider',
   'reelsAssessment',
   'hkbih',
@@ -366,6 +371,14 @@ export function SpeciesDetailModal({
     subtitle: string;
     dataUri: string;
   } | null>(null);
+  const [hkuReptileAccount, setHkuReptileAccount] =
+    useState<HkuReptileAccount | null>(null);
+  const [hkuReptilePhotosById, setHkuReptilePhotosById] = useState<Record<
+    string,
+    string
+  > | null>(null);
+  const [loadingHkuReptilePhotos, setLoadingHkuReptilePhotos] = useState(false);
+  const [showHkuReptilePhotos, setShowHkuReptilePhotos] = useState(false);
 
   // HKBIH (bih.gov.hk) official structured species profile (for all 15 groups)
   const [hkbihBundle, setHkbihBundle] = useState<HkbihProfilesBundle | null>(
@@ -887,6 +900,39 @@ export function SpeciesDetailModal({
       cancelled = true;
     };
   }, [isSpider, scientificName, activeOfficial?.synonyms]);
+
+  // Load HKU Reptiles of Hong Kong account when viewing any reptile species (Reptilia)
+  const isReptile =
+    activeOfficial?.className === 'Reptilia' ||
+    activeOfficial?.sourceKind === 'hku_reptiles' ||
+    species?.taxonGroup === 'reptiles';
+
+  useEffect(() => {
+    if (!isReptile || !scientificName) {
+      setHkuReptileAccount(null);
+      setShowHkuReptilePhotos(false);
+      return;
+    }
+    let cancelled = false;
+    loadHkuReptilesIndex()
+      .then((hkuRep) => {
+        if (cancelled) return;
+        setHkuReptileAccount(
+          findHkuReptileAccountForSpecies(
+            hkuRep,
+            scientificName,
+            activeOfficial?.synonyms
+          )
+        );
+        setShowHkuReptilePhotos(false);
+      })
+      .catch(() => {
+        if (!cancelled) setHkuReptileAccount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isReptile, scientificName, activeOfficial?.synonyms]);
 
   async function handleOpenSimilarDragonfly(zhOrSci: string) {
     if (!onSelectOfficialSpecies) return;
@@ -1471,10 +1517,29 @@ export function SpeciesDetailModal({
                                       ? '《Collins 世界鳥類》學習種'
                                       : activeOfficial.sourceKind === 'tw_butterflies_fauna'
                                         ? '《臺灣蝶類誌》學習種'
-                                        : activeOfficial.sourceKind === 'gbif_country'
+                                        : activeOfficial.sourceKind === 'hku_reptiles'
+                                          ? 'HKU 香港爬行動物名錄補充'
+                                          : activeOfficial.sourceKind === 'gbif_country'
                                 ? `${regionMeta.flag} ${activeOfficial.checklistZh || `GBIF ${regionMeta.zhName}`}`
                                 : `AFCD 官方名錄 · ${activeOfficial.checklistZh}`}
                   </span>
+                </span>
+              )}
+              {hkuReptileAccount?.venomousStatus && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                    /non-venomous/i.test(hkuReptileAccount.venomousStatus)
+                      ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-800 dark:text-emerald-200'
+                      : /mildly/i.test(hkuReptileAccount.venomousStatus)
+                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-200'
+                        : 'border-red-500/55 bg-red-500/15 text-red-800 dark:text-red-200'
+                  }`}
+                >
+                  {/non-venomous/i.test(hkuReptileAccount.venomousStatus)
+                    ? `✓ 無毒 (${hkuReptileAccount.venomousStatus})`
+                    : /mildly/i.test(hkuReptileAccount.venomousStatus)
+                      ? `⚠️ 微毒 (${hkuReptileAccount.venomousStatus})`
+                      : `⚠️ 毒蛇 (${hkuReptileAccount.venomousStatus})`}
                 </span>
               )}
               {activeOfficial?.zhNameSource && (
@@ -1620,7 +1685,9 @@ export function SpeciesDetailModal({
                           ? 'butterflies'
                           : isSpider
                             ? 'spiders'
-                            : 'all',
+                            : isReptile
+                              ? 'reptiles'
+                              : 'all',
                   })
                 }
                 title="不關閉此物種頁即時查閱中英專有名詞詞典"
@@ -3162,6 +3229,305 @@ export function SpeciesDetailModal({
                   )}
                 </div>
               )}
+            </CollapsibleDetailCard>
+          )}
+
+          {/* HKU Reptiles of Hong Kong (94 species + Checklist Crosswalk + Lazy Photo Gallery) */}
+          {hkuReptileAccount && (
+            <CollapsibleDetailCard
+              title="HKU 香港爬行動物圖鑑檔案（Karsen 1998 更新版）"
+              subtitle={`Ecological Restoration & Conservation Lab, HKU · ${
+                hkuReptileAccount.group === 'snakes'
+                  ? '蛇亞目 Serpentes'
+                  : hkuReptileAccount.group === 'lizards'
+                    ? '蜥蜴亞目 Lacertilia'
+                    : '龜鱉目 Testudines'
+              } · ${hkuReptileAccount.family}`}
+              icon={<ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+              badge={
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono-sci text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                  {hkuReptileAccount.photos.length > 0
+                    ? `${hkuReptileAccount.photos.length} 張實拍圖`
+                    : hkuReptileAccount.originStatus || 'HKU 名錄'}
+                </span>
+              }
+              borderClassName="border-emerald-500/35"
+              bgClassName="bg-emerald-500/5"
+              ariaLabel="HKU 香港爬行動物圖鑑檔案"
+              isOpen={isSectionOpen('hkuReptile')}
+              onToggle={() => toggleSection('hkuReptile')}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[var(--text-muted)]">
+                    HKU 頁面學名：
+                    <span className="font-mono-sci italic text-[var(--text-primary)]">
+                      {hkuReptileAccount.hkuSciName}
+                    </span>
+                  </span>
+                  {hkuReptileAccount.originStatus && (
+                    <span className="rounded-full bg-[var(--bg-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                      現況：{hkuReptileAccount.originStatus}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={hkuReptileAccount.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 font-semibold text-emerald-700 hover:border-emerald-500 dark:text-emerald-300"
+                  >
+                    HKU 原頁 <ExternalLink className="h-3 w-3" />
+                  </a>
+                  {onJumpToLiterature && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToLiterature({
+                          collectionId: 'hku-reptiles',
+                          issueId: `hku-reptiles-fam-${hkuReptileAccount.family.toLowerCase()}`,
+                          page: 1,
+                          highlightTerm: hkuReptileAccount.scientificName,
+                          speciesLabel: primaryTitle,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-semibold text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300"
+                    >
+                      爬行類文獻 <ArrowUpRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {(hkuReptileAccount.sizeText ||
+                hkuReptileAccount.otherZhNames ||
+                hkuReptileAccount.otherEnNames) && (
+                <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                  {hkuReptileAccount.sizeText && (
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                      <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                        體長／背甲長 Size
+                      </p>
+                      <p className="mt-0.5 text-[var(--text-primary)]">
+                        {hkuReptileAccount.sizeText}
+                      </p>
+                    </div>
+                  )}
+                  {(hkuReptileAccount.otherZhNames ||
+                    hkuReptileAccount.otherEnNames) && (
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                      <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                        別名 Other Names
+                      </p>
+                      <p className="mt-0.5 text-[var(--text-secondary)]">
+                        {[
+                          hkuReptileAccount.otherZhNames,
+                          hkuReptileAccount.otherEnNames,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(hkuReptileAccount.karsen1998 ||
+                hkuReptileAccount.adesKendrick2004 ||
+                hkuReptileAccount.uetz) && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/8 p-2.5 text-[11px]">
+                  <p className="font-bold text-amber-900 dark:text-amber-300">
+                    HKU Checklist (2012) 三書歷史學名對照
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[var(--text-secondary)]">
+                    <span>
+                      Ades &amp; Kendrick (2004):{' '}
+                      <strong className="font-mono-sci">
+                        {hkuReptileAccount.adesKendrick2004 || '—'}
+                      </strong>
+                    </span>
+                    <span>
+                      Karsen et al. (1998):{' '}
+                      <strong className="font-mono-sci">
+                        {hkuReptileAccount.karsen1998 || '—'}
+                      </strong>
+                    </span>
+                    <span>
+                      Uetz:{' '}
+                      <strong className="font-mono-sci">
+                        {hkuReptileAccount.uetz || '—'}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {hkuReptileAccount.descriptionEn && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                    形態與辨識 Description
+                  </p>
+                  <p className="mt-1 whitespace-pre-line leading-relaxed text-[var(--text-primary)]">
+                    {hkuReptileAccount.descriptionEn}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                {hkuReptileAccount.habitatEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      生境 Habitat
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-line leading-relaxed text-[var(--text-secondary)]">
+                      {hkuReptileAccount.habitatEn}
+                    </p>
+                  </div>
+                )}
+                {hkuReptileAccount.behaviourEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      習性與行為 Behaviour
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-line leading-relaxed text-[var(--text-secondary)]">
+                      {hkuReptileAccount.behaviourEn}
+                    </p>
+                  </div>
+                )}
+                {hkuReptileAccount.dietEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      食性 Diet
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-line leading-relaxed text-[var(--text-secondary)]">
+                      {hkuReptileAccount.dietEn}
+                    </p>
+                  </div>
+                )}
+                {hkuReptileAccount.reproductionEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      繁殖 Reproduction
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-line leading-relaxed text-[var(--text-secondary)]">
+                      {hkuReptileAccount.reproductionEn}
+                    </p>
+                  </div>
+                )}
+                {hkuReptileAccount.distributionEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      分佈 Distribution
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-line leading-relaxed text-[var(--text-secondary)]">
+                      {hkuReptileAccount.distributionEn}
+                    </p>
+                  </div>
+                )}
+                {hkuReptileAccount.conservationStatusEn && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      保育現況 Conservation Status
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-line leading-relaxed text-[var(--text-secondary)]">
+                      {hkuReptileAccount.conservationStatusEn}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {hkuReptileAccount.photos.length > 0 && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (showHkuReptilePhotos) {
+                        setShowHkuReptilePhotos(false);
+                        return;
+                      }
+                      setShowHkuReptilePhotos(true);
+                      const firstId = hkuReptileAccount.photos[0]?.id;
+                      if (
+                        (hkuReptilePhotosById &&
+                          firstId &&
+                          hkuReptilePhotosById[firstId]) ||
+                        loadingHkuReptilePhotos
+                      ) {
+                        return;
+                      }
+                      setLoadingHkuReptilePhotos(true);
+                      try {
+                        const shard = await loadHkuReptilesPhotos(
+                          hkuReptileAccount.group
+                        );
+                        setHkuReptilePhotosById((prev) => ({
+                          ...(prev || {}),
+                          ...(shard.photosById || {}),
+                        }));
+                      } catch {
+                        // ignore
+                      } finally {
+                        setLoadingHkuReptilePhotos(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-500/20 dark:text-emerald-200"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    {showHkuReptilePhotos
+                      ? `收起 HKU 實拍相簿 (${hkuReptileAccount.photos.length})`
+                      : `按需展開 HKU 多角度實拍相簿 (${hkuReptileAccount.photos.length} 張)`}
+                  </button>
+
+                  {showHkuReptilePhotos &&
+                    (loadingHkuReptilePhotos ? (
+                      <p className="flex items-center gap-1.5 py-2 text-xs text-[var(--text-muted)]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                        正在按需解密 HKU{' '}
+                        {hkuReptileAccount.group === 'snakes'
+                          ? '蛇類'
+                          : hkuReptileAccount.group === 'lizards'
+                            ? '蜥蜴'
+                            : '龜鱉'}{' '}
+                        實拍圖庫…
+                      </p>
+                    ) : hkuReptilePhotosById ? (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {hkuReptileAccount.photos.map((ph) => {
+                          const uri = hkuReptilePhotosById[ph.id];
+                          if (!uri) return null;
+                          return (
+                            <button
+                              key={ph.id}
+                              type="button"
+                              onClick={() =>
+                                setZoomedHkuLarvaPhoto({
+                                  title: `${primaryTitle} — ${ph.labelZh}`,
+                                  subtitle: `${hkuReptileAccount.hkuSciName} · © Ecological Restoration & Conservation Lab, HKU`,
+                                  dataUri: uri,
+                                })
+                              }
+                              className="group flex flex-col overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left hover:border-emerald-500"
+                            >
+                              <img
+                                src={uri}
+                                alt={ph.labelZh}
+                                loading="lazy"
+                                className="h-28 w-full bg-white object-cover transition-transform group-hover:scale-[1.03]"
+                              />
+                              <span className="truncate px-2 py-1 text-[10px] font-semibold text-[var(--text-primary)]">
+                                {ph.labelZh}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null)}
+                </div>
+              )}
+              <p className="text-[10px] text-[var(--text-muted)]">
+                © Ecological Restoration &amp; Conservation Lab, School of Biological Sciences, HKU（個人加密學習存檔）
+              </p>
             </CollapsibleDetailCard>
           )}
 
