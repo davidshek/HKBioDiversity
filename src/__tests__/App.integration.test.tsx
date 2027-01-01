@@ -1861,7 +1861,7 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
           return {
             ok: true,
             json: async () => ({
-              version: '2.28.0',
+              version: '2.28.1',
               buildDate: '2027-01-02',
             }),
           };
@@ -1874,13 +1874,13 @@ describe('HK BioAtlas v2.13.0 Tree Persistence, Official HK Backbone + iNat Aux 
     );
   });
 
-  it('starts in Simple Mode (v2.28.0) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', async () => {
+  it('starts in Simple Mode (v2.28.1) showing only Eco Map + Take Notes and hides all advanced bio modules, SSSI register & Reels survey sites', async () => {
     render(<App />);
     const verBadge = screen.getByTestId('app-version-badge');
-    expect(verBadge).toHaveTextContent('v2.28.0');
+    expect(verBadge).toHaveTextContent('v2.28.1');
     fireEvent.click(verBadge);
     await waitFor(() => {
-      expect(screen.getByText('已是最新版本 v2.28.0')).toBeInTheDocument();
+      expect(screen.getByText('已是最新版本 v2.28.1')).toBeInTheDocument();
     });
     expect(screen.getByTestId('bioatlas-dragonfly-logo')).toBeInTheDocument();
     expect(screen.getByTestId('full-viewport-map')).toBeInTheDocument();

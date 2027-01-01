@@ -4881,33 +4881,35 @@ export function TreeOfLifeView({
                   aria-label="HKU 香港蜻蜓稚蟲圖鑑與對比解剖圖版"
                   className="min-w-0 max-w-full rounded-xl border border-teal-500/35 bg-teal-500/5 p-3 shadow-xs sm:p-4"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <button
                       type="button"
                       onClick={() => setShowHkuLarvaeCard((v) => !v)}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      className="flex w-full min-w-0 items-start gap-1.5 text-left sm:w-auto sm:flex-1 sm:items-center"
                     >
                       {showHkuLarvaeCard ? (
-                        <ChevronDown className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                        <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 sm:mt-0 dark:text-teal-300" />
                       ) : (
-                        <ChevronRight className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+                        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-teal-700 sm:mt-0 dark:text-teal-300" />
                       )}
-                      <span className="font-serif-editorial text-sm font-bold text-teal-900 dark:text-teal-200">
-                        HKU 香港蜻蜓稚蟲（水蠆）鑑定指南與 13 幅解剖對比圖版
-                      </span>
-                      <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-800 dark:text-teal-200">
-                        {selectedNode.rank === 'family'
-                          ? `本科收錄 ${hkuLarvaeIndex.byFamily[selectedNode.scientificName.toLowerCase()]?.length ?? 0} 種稚蟲`
-                          : `全港 ${hkuLarvaeIndex.totalSpecies} 種稚蟲`}
-                      </span>
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-serif-editorial text-sm font-bold leading-snug text-teal-900 dark:text-teal-200">
+                          HKU 香港蜻蜓稚蟲（水蠆）鑑定指南與 13 幅解剖對比圖版
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-800 dark:text-teal-200">
+                          {selectedNode.rank === 'family'
+                            ? `本科收錄 ${hkuLarvaeIndex.byFamily[selectedNode.scientificName.toLowerCase()]?.length ?? 0} 種稚蟲`
+                            : `全港 ${hkuLarvaeIndex.totalSpecies} 種稚蟲`}
+                        </span>
+                      </div>
                     </button>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-5 sm:pl-0">
                       <button
                         type="button"
                         onClick={() => void handleToggleHkuLarvaePlatesDrawer()}
-                        className="inline-flex items-center gap-1 rounded-lg border border-teal-500/40 bg-teal-500/15 px-2.5 py-1 text-[11px] font-semibold text-teal-900 hover:bg-teal-500/25 dark:text-teal-200"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-teal-500/40 bg-teal-500/15 px-2.5 py-1 text-[11px] font-semibold text-teal-900 hover:bg-teal-500/25 dark:text-teal-200"
                       >
-                        <ImageIcon className="h-3.5 w-3.5" />
+                        <ImageIcon className="h-3.5 w-3.5 shrink-0" />
                         {showHkuLarvaePlatesDrawer
                           ? '收起 13 幅對比圖版'
                           : '13 幅解剖對比圖版'}
@@ -4925,9 +4927,9 @@ export function TreeOfLifeView({
                               page: 1,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:border-teal-500 dark:text-teal-300"
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:border-teal-500 dark:text-teal-300"
                         >
-                          文獻全文 <ArrowUpRight className="h-3 w-3" />
+                          文獻全文 <ArrowUpRight className="h-3 w-3 shrink-0" />
                         </button>
                       )}
                     </div>
@@ -5022,43 +5024,47 @@ export function TreeOfLifeView({
                   aria-label="HKU 香港爬行動物圖鑑總覽"
                   className="min-w-0 max-w-full rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 shadow-xs sm:p-4"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <button
                       type="button"
                       onClick={() => setShowHkuReptilesCard((v) => !v)}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                      className="flex w-full min-w-0 items-start gap-1.5 text-left sm:w-auto sm:flex-1 sm:items-center"
                     >
                       {showHkuReptilesCard ? (
-                        <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                        <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 sm:mt-0 dark:text-emerald-300" />
                       ) : (
-                        <ChevronRight className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 sm:mt-0 dark:text-emerald-300" />
                       )}
-                      <span className="font-serif-editorial text-sm font-bold text-emerald-950 dark:text-emerald-200">
-                        HKU 香港爬行動物圖鑑（Karsen 1998 更新版 · 含毒蛇警示與歷史名錄）
-                      </span>
-                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
-                        {selectedNode.rank === 'family'
-                          ? `本科收錄 ${hkuReptilesIndex.byFamily[selectedNode.scientificName.toLowerCase()]?.length ?? 0} 種`
-                          : `全港 ${hkuReptilesIndex.totalSpecies} 種 · ${hkuReptilesIndex.totalPhotos} 圖`}
-                      </span>
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-serif-editorial text-sm font-bold leading-snug text-emerald-950 dark:text-emerald-200">
+                          HKU 香港爬行動物圖鑑（Karsen 1998 更新版 · 含毒蛇警示與歷史名錄）
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
+                          {selectedNode.rank === 'family'
+                            ? `本科收錄 ${hkuReptilesIndex.byFamily[selectedNode.scientificName.toLowerCase()]?.length ?? 0} 種`
+                            : `全港 ${hkuReptilesIndex.totalSpecies} 種 · ${hkuReptilesIndex.totalPhotos} 圖`}
+                        </span>
+                      </div>
                     </button>
                     {onJumpToLiterature && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onJumpToLiterature({
-                            collectionId: 'hku-reptiles',
-                            issueId:
-                              selectedNode.rank === 'family'
-                                ? `hku-reptiles-fam-${selectedNode.scientificName.toLowerCase()}`
-                                : 'hku-reptiles-checklist',
-                            page: 1,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-500/25 dark:text-emerald-200"
-                      >
-                        94 種對照表與全文 <ArrowUpRight className="h-3 w-3" />
-                      </button>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-5 sm:pl-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onJumpToLiterature({
+                              collectionId: 'hku-reptiles',
+                              issueId:
+                                selectedNode.rank === 'family'
+                                  ? `hku-reptiles-fam-${selectedNode.scientificName.toLowerCase()}`
+                                  : 'hku-reptiles-checklist',
+                              page: 1,
+                            })
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-500/25 dark:text-emerald-200"
+                        >
+                          94 種對照表與全文 <ArrowUpRight className="h-3 w-3 shrink-0" />
+                        </button>
+                      </div>
                     )}
                   </div>
                   {showHkuReptilesCard && (
@@ -5103,21 +5109,21 @@ export function TreeOfLifeView({
                 <button
                   type="button"
                   onClick={() => setShowMorphologyMatrixCard((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 text-left"
+                  className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-left"
                 >
-                  <div className="flex min-w-0 items-center gap-1.5">
+                  <div className="flex min-w-0 items-start gap-1.5 sm:items-center">
                     {showMorphologyMatrixCard ? (
-                      <ChevronDown className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                      <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 sm:mt-0 dark:text-emerald-300" />
                     ) : (
-                      <ChevronRight className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                      <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 sm:mt-0 dark:text-emerald-300" />
                     )}
-                    <Microscope className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
-                    <span className="truncate font-serif-editorial text-sm font-bold text-emerald-950 dark:text-emerald-200">
+                    <Microscope className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 sm:mt-0 dark:text-emerald-300" />
+                    <span className="font-serif-editorial text-sm font-bold leading-snug text-emerald-950 dark:text-emerald-200">
                       各部位形態形容詞與變化歸納（
                       {MORPHOLOGY_CLADE_LABELS[nodeMorphologyMatrix.clade].labelZh}）
                     </span>
                   </div>
-                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
+                  <span className="ml-5 shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 sm:ml-0 dark:text-emerald-200">
                     {nodeMorphologyMatrix.corpusCount} 篇專著即時歸納
                   </span>
                 </button>
@@ -5850,7 +5856,7 @@ export function TreeOfLifeView({
                         <div className="shrink-0 text-right">
                           {child.isStudyReferenceOnly ? (
                             <>
-                              <span className="inline-block rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-800 dark:text-violet-300">
+                              <span className="inline-block whitespace-nowrap rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-800 dark:text-violet-300">
                                 {child.cnStudySpeciesCount
                                   ? `中國 ${child.cnStudySpeciesCount} 種`
                                   : '學習專著'}
@@ -5861,7 +5867,7 @@ export function TreeOfLifeView({
                             </>
                           ) : (
                             <>
-                              <span className="inline-block rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-mono-sci text-[11px] font-bold text-[var(--text-primary)]">
+                              <span className="inline-block whitespace-nowrap rounded-full bg-[var(--bg-surface)] px-2 py-0.5 font-mono-sci text-[11px] font-bold text-[var(--text-primary)]">
                                 {child.speciesCount.toLocaleString()} 種
                               </span>
                               {!isGenus && (
